@@ -38,6 +38,8 @@
   "addToStatistic": "Fehler beim Hinzufügen des Cocktails zur Statistik",
   "removeFromQueue": "Fehler beim Entfernen des Cocktails von der Warteschlange",
   "updateQueueItem": "Fehler beim Aktualisieren des Eintrags",
+  "queueItemGone": "Dieser Eintrag ist nicht mehr in der Warteschlange.",
+  "queueItemMismatch": "Der Eintrag gehört zu einem anderen Cocktail.",
   "loadGlasses": "Fehler beim Laden der Gläser",
   "loadActions": "Fehler beim Laden der Zubereitungsmöglichkeiten",
   "loadIngredients": "Fehler beim Laden der Zutaten",

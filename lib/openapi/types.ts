@@ -51,6 +51,8 @@ export interface RouteSpec {
   rawResponse?: RawResponse;
   /** Success status code (default 200). */
   status?: number;
+  /** The success answer carries a weak `ETag`; a matching `If-None-Match` answers `304` without a body. */
+  notModified?: boolean;
   /** Extra documented error responses, e.g. { 404: 'Not found', 409: 'In use' }. */
   errorResponses?: Partial<Record<number, string>>;
 }

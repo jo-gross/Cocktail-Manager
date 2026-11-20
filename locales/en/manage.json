@@ -195,7 +195,25 @@
     "cocktailUnavailable": "Cocktail unavailable",
     "titleCard": "The Cocktail-Manager • {{card}}",
     "guestMenuExtras": "Only on guest menu",
-    "guestMenuExtrasHint": "On the active guest menu “{{menu}}” but not on this card"
+    "guestMenuExtrasHint": "On the active guest menu “{{menu}}” but not on this card",
+    "byOrigin": "(Origin)",
+    "queueFilter": {
+      "label": "Filter queue",
+      "all": "All",
+      "mineFirst": "Mine first",
+      "mineOnly": "Only mine"
+    },
+    "queueMine": "Mine",
+    "queueOthers": "Others",
+    "queueOrigin": "Ordered by",
+    "queueUnknownOrigin": "Unknown",
+    "queueUnnamed": "No name",
+    "queueInProgressBy": "Being made by {{names}}",
+    "queueNoOwnEntries": "No entries of yours",
+    "queueDone": "Done",
+    "queueStart": "Start making",
+    "queueStop": "Back to the queue",
+    "queueReject": "Reject"
   },
   "statistics": {
     "today": "Today",

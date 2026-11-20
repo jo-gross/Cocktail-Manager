@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FaAngleDown, FaAngleUp, FaArrowDown, FaCheck, FaEye, FaPlus, FaSearch, FaTimes } from 'react-icons/fa';
+import { FaAngleDown, FaAngleUp, FaArrowDown, FaEye, FaPlus, FaSearch } from 'react-icons/fa';
 import Link from 'next/link';
 import { BsFillGearFill } from 'react-icons/bs';
 import CocktailRecipeCardItem, { CocktailRecipeOverviewItemRef } from '../../../components/cocktails/CocktailRecipeCardItem';
@@ -12,11 +12,7 @@ import { SearchModal, SearchModalRef } from '@components/modals/SearchModal';
 import ThemeChanger from '../../../components/ThemeChanger';
 import Head from 'next/head';
 import { UserContext } from '@lib/context/UserContextProvider';
-import { formatDateTimeShort, formatTime } from '@lib/DateUtils';
-import { addCocktailToStatistic, changeQueueProcess, removeCocktailFromQueue } from '@lib/network/cocktailTracking';
-import { CocktailDetailModal } from '@components/modals/CocktailDetailModal';
-import _ from 'lodash';
-import { FaArrowTurnDown, FaArrowTurnUp } from 'react-icons/fa6';
+import { formatDateTimeShort } from '@lib/DateUtils';
 import '../../../lib/ArrayUtils';
 import { CgArrowsExpandUpLeft } from 'react-icons/cg';
 import { PageCenter } from '@components/layout/PageCenter';
@@ -26,20 +22,21 @@ import { useOffline } from '@lib/context/OfflineContextProvider';
 import { fetchCard, fetchCards, prefetchCardData } from '@lib/network/cards';
 import { prefetchAllCocktails } from '@lib/network/cocktails';
 import { fetchWorkspaceSettingsSafe } from '@lib/network/workspaces';
-import { fetchQueueSafe } from '@lib/network/queue';
 import { compareCardsForBarDay, findActiveCard, getBarDayNow, getCardDateKey } from '@lib/cards/activeCard';
 import { DEFAULT_WORKSPACE_TIMEZONE, getWorkspaceTimezone } from '@lib/workspace/workspaceLocaleSettings';
 import type { CardDto, CardSummaryDto } from '@lib/schemas/cards';
-import type { QueueItemDto } from '@lib/schemas/queue';
 import type { GuestMenuExtrasDto } from '@lib/schemas/guestMenus';
 import { getActiveGuestMenuExtras } from '@lib/network/guestMenus';
 import { tourTarget } from '@lib/tours/targets';
 import { useTourAction } from '@components/tour/TourContext';
 import { BarOnboardingOffers } from '@components/tour/BarOnboardingOffers';
 import { WorkspaceStatusBanner } from '@components/onboarding/WorkspaceStatusBanner';
+import { QueuePanel } from '@components/queue/QueuePanel';
+import { QueueViewOptions } from '@components/queue/QueueViewOptions';
+import { useLiveQueue } from '@components/queue/useLiveQueue';
+import { useQueueView } from '@components/queue/useQueueView';
 import {
   Button,
-  ButtonGroup,
   Card,
   CardBody,
   Collapse,
@@ -82,8 +79,6 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   const [showHistory, setShowHistory] = useState(false);
   const [showTime, setShowTime] = useState(false);
   const [showRating, setShowRating] = useState(false);
-  const [queueGrouping, setQueueGrouping] = useState<'ALPHABETIC' | 'NONE'>('NONE');
-  const [showFastQueueCheck, setShowFastQueueCheck] = useState(false);
   const [showSettingsAtBottom, setShowSettingsAtBottom] = useState(false);
   const [showGuestMenuExtras, setShowGuestMenuExtras] = useState(false);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(new Set());
@@ -252,8 +247,6 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
     setShowHistory(settings?.find((s) => s.setting == Setting.showHistory)?.value == 'true');
     setShowTime(settings?.find((s) => s.setting == Setting.showTime)?.value == 'true');
     setShowRating(settings?.find((s) => s.setting == Setting.showRating)?.value == 'true');
-    setQueueGrouping(settings?.find((s) => s.setting == Setting.queueGrouping)?.value as 'ALPHABETIC' | 'NONE');
-    setShowFastQueueCheck(settings?.find((s) => s.setting == Setting.showFastQueueCheck)?.value == 'true');
     setShowSettingsAtBottom(settings?.find((s) => s.setting == Setting.showSettingsAtBottom)?.value == 'true');
     setShowGuestMenuExtras(settings?.find((s) => s.setting == Setting.showGuestMenuExtras)?.value == 'true');
     initialSettingsSyncDone.current = true;
@@ -272,51 +265,16 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   }, []);
 
   // ========================
-  // Queue
+  // Queue (components/queue): live list, panel settings and the panel itself
+  const queueView = useQueueView(workspaceId as string | undefined);
+  const liveQueue = useLiveQueue(workspaceId as string | undefined, showStatisticActions && !isOffline);
+  const showQueuePanel = showStatisticActions && liveQueue.items.length > 0 && !isOffline;
   // ========================
-
-  const refreshQueue = useCallback(() => {
-    fetchQueueSafe(
-      workspaceId,
-      (items) => {
-        setCocktailQueue(items);
-        console.debug('queue', items);
-      },
-      undefined,
-      new Date().toISOString(),
-    );
-  }, [workspaceId]);
-
-  interface GroupedItem {
-    queueItemId: string;
-    cocktailId: string;
-    notes: string | undefined;
-    cocktailName: string;
-    count: number;
-    oldestTimestamp: string;
-    inProgress?: boolean;
-    total: number | undefined;
-  }
-
-  const [cocktailQueue, setCocktailQueue] = useState<QueueItemDto[]>([]);
-  const [submittingQueue, setSubmittingQueue] = useState<{ cocktailId: string; mode: 'ACCEPT' | 'REJECT' | 'IN_PROGRESS' | 'NOT_ANYMORE_IN_PROGRESS' }[]>([]);
-
-  useEffect(() => {
-    let interval: NodeJS.Timeout | undefined;
-    // Only refresh queue when online and statistic actions are enabled
-    if (showStatisticActions && !isOffline) {
-      interval = setInterval(() => {
-        refreshQueue();
-      }, 1000);
-    }
-    return () => clearInterval(interval);
-  }, [refreshQueue, showStatisticActions, isOffline]);
 
   const dropdownContentRef = React.useRef<HTMLDivElement>(null);
   const [isDropdownScrollable, setIsDropdownScrollable] = useState(false);
 
   const [showRecipeOptions, setShowRecipeOptions] = useState(false);
-  const [showQueueOptions, setShowQueueOptions] = useState(false);
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
 
   const [isMenuExpanded, setIsMenuExpanded] = useState(false);
@@ -443,7 +401,7 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   OverviewPage.pullToRefresh = async () => {
     // Only refresh queue when online
     if (!isOffline) {
-      refreshQueue();
+      void liveQueue.refresh();
     }
     if (selectedCardId != 'search' && selectedCardId != undefined) {
       fetchSelectedCard();
@@ -457,190 +415,6 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
     }
   };
 
-  function renderCocktailQueueItem(cocktailQueueItem: GroupedItem, index: number) {
-    return (
-      <div key={`cocktailQueue-item-${index}`} className={'flex w-full flex-row flex-wrap justify-between gap-2 pt-1 pb-1 lg:flex-col'}>
-        <div
-          className={'cursor-pointer'}
-          onClick={() => {
-            if (selectedCardId == 'search' || selectedCardId == undefined) {
-              setSelectedCocktail(cocktailQueueItem.cocktailId);
-            } else {
-              modalContext.openModal(
-                <CocktailDetailModal
-                  cocktailId={cocktailQueueItem.cocktailId}
-                  onRefreshRatings={() => handleCocktailCardRefresh(cocktailQueueItem.cocktailName)}
-                  queueNotes={cocktailQueueItem.notes}
-                  queueAmount={cocktailQueueItem.count}
-                  openReferer={'QUEUE'}
-                />,
-                true,
-              );
-            }
-          }}
-        >
-          <div className={'mt-1 flex flex-row flex-wrap items-center justify-between gap-1'}>
-            <div className={'font-bold'}>
-              <strong>{t('manage:overview.countTimes', { count: cocktailQueueItem.count })}</strong> {cocktailQueueItem.cocktailName}{' '}
-            </div>
-            <span className={'flex flex-wrap gap-1'}>{cocktailQueueItem.notes && <span className={'italic'}>{t('entity:withNote')}</span>}</span>
-          </div>
-          <div className={'flex flex-row flex-wrap items-center justify-between gap-1'}>
-            {cocktailQueueItem.total != undefined && cocktailQueueItem.total > 1 ? (
-              <span className={'font-thin'}>{t('manage:overview.sameTotal', { count: cocktailQueueItem.total })}</span>
-            ) : (
-              <></>
-            )}
-            <span>{t('manage:overview.since', { time: formatTime(new Date(cocktailQueueItem?.oldestTimestamp)) })}</span>
-          </div>
-          {cocktailQueueItem.notes && <span className={'long-text-format italic lg:pb-1'}>{t('manage:overview.note', { note: cocktailQueueItem.notes })}</span>}
-        </div>
-        <div className={'flex w-full flex-row gap-2 pb-1'}>
-          <Button
-            type="button"
-            variant="outline"
-            shape="square"
-            size="sm"
-            onClick={() =>
-              modalContext.openModal(
-                <CocktailDetailModal
-                  cocktailId={cocktailQueueItem.cocktailId}
-                  onRefreshRatings={() => handleCocktailCardRefresh(cocktailQueueItem.cocktailName)}
-                  queueNotes={cocktailQueueItem.notes}
-                  queueAmount={cocktailQueueItem.count}
-                  openReferer={'QUEUE'}
-                />,
-                true,
-              )
-            }
-          >
-            <FaEye />
-          </Button>
-          <ButtonGroup className="grid w-full grid-cols-3">
-            {(cocktailQueueItem.inProgress || showFastQueueCheck) && (
-              <Button
-                type="button"
-                variant="success"
-                joinItem
-                size="sm"
-                className={showFastQueueCheck && !cocktailQueueItem.inProgress ? '' : 'col-span-2'}
-                disabled={!!submittingQueue.find((i) => i.cocktailId == cocktailQueueItem.cocktailId)}
-                onClick={() =>
-                  addCocktailToStatistic({
-                    workspaceId: router.query.workspaceId as string,
-                    cocktailId: cocktailQueueItem.cocktailId,
-                    actionSource: 'QUEUE',
-                    notes: cocktailQueueItem.notes ?? '-',
-                    setSubmitting: (submitting) => {
-                      if (submitting) {
-                        setSubmittingQueue([...submittingQueue, { cocktailId: cocktailQueueItem.cocktailId, mode: 'ACCEPT' }]);
-                      } else {
-                        setSubmittingQueue(submittingQueue.filter((i) => i.cocktailId != cocktailQueueItem.cocktailId));
-                      }
-                    },
-                    onSuccess: () => {
-                      refreshQueue();
-                    },
-                  })
-                }
-              >
-                {submittingQueue.find((i) => i.cocktailId == cocktailQueueItem.cocktailId && i.mode == 'ACCEPT') && <UiLoading size="sm" />}
-                <FaCheck />
-              </Button>
-            )}
-            {!cocktailQueueItem.inProgress && (
-              <Button
-                type="button"
-                variant="info"
-                joinItem
-                size="sm"
-                className={showFastQueueCheck ? '' : 'col-span-2'}
-                disabled={!!submittingQueue.find((i) => i.cocktailId == cocktailQueueItem.cocktailId)}
-                onClick={() =>
-                  changeQueueProcess({
-                    workspaceId: router.query.workspaceId as string,
-                    cocktailQueueItemId: cocktailQueueItem.queueItemId,
-                    inProgress: true,
-                    setSubmitting: (submitting) => {
-                      if (submitting) {
-                        setSubmittingQueue([...submittingQueue, { cocktailId: cocktailQueueItem.cocktailId, mode: 'IN_PROGRESS' }]);
-                      } else {
-                        setSubmittingQueue(submittingQueue.filter((i) => i.cocktailId != cocktailQueueItem.cocktailId));
-                      }
-                    },
-                    onSuccess: () => {
-                      refreshQueue();
-                    },
-                  })
-                }
-              >
-                {submittingQueue.find((i) => i.cocktailId == cocktailQueueItem.cocktailId && i.mode == 'IN_PROGRESS') && <UiLoading size="sm" />}
-                <FaArrowTurnUp />
-              </Button>
-            )}
-            {cocktailQueueItem.inProgress ? (
-              <Button
-                type="button"
-                variant="error"
-                joinItem
-                size="sm"
-                disabled={!!submittingQueue.find((i) => i.cocktailId == cocktailQueueItem.cocktailId)}
-                onClick={() =>
-                  changeQueueProcess({
-                    workspaceId: router.query.workspaceId as string,
-                    cocktailQueueItemId: cocktailQueueItem.queueItemId,
-                    inProgress: false,
-                    setSubmitting: (submitting) => {
-                      if (submitting) {
-                        setSubmittingQueue([...submittingQueue, { cocktailId: cocktailQueueItem.cocktailId, mode: 'NOT_ANYMORE_IN_PROGRESS' }]);
-                      } else {
-                        setSubmittingQueue(submittingQueue.filter((i) => i.cocktailId != cocktailQueueItem.cocktailId));
-                      }
-                    },
-                    onSuccess: () => {
-                      refreshQueue();
-                    },
-                  })
-                }
-              >
-                {submittingQueue.find((i) => i.cocktailId == cocktailQueueItem.cocktailId && i.mode == 'NOT_ANYMORE_IN_PROGRESS') && <UiLoading size="sm" />}
-                <FaArrowTurnDown />
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="error"
-                joinItem
-                size="sm"
-                disabled={!!submittingQueue.find((i) => i.cocktailId == cocktailQueueItem.cocktailId)}
-                onClick={() =>
-                  removeCocktailFromQueue({
-                    workspaceId: router.query.workspaceId as string,
-                    cocktailId: cocktailQueueItem.cocktailId,
-                    notes: cocktailQueueItem.notes,
-                    setSubmitting: (submitting) => {
-                      if (submitting) {
-                        setSubmittingQueue([...submittingQueue, { cocktailId: cocktailQueueItem.cocktailId, mode: 'REJECT' }]);
-                      } else {
-                        setSubmittingQueue(submittingQueue.filter((i) => i.cocktailId != cocktailQueueItem.cocktailId));
-                      }
-                    },
-                    reload: () => {
-                      refreshQueue();
-                    },
-                  })
-                }
-              >
-                {submittingQueue.find((i) => i.cocktailId == cocktailQueueItem.cocktailId && i.mode == 'REJECT') && <UiLoading size="sm" />}
-                <FaTimes />
-              </Button>
-            )}
-          </ButtonGroup>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <>
       <Head>
@@ -650,109 +424,17 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
       <div className={'static min-h-screen'}>
         <WorkspaceStatusBanner className="px-2 pt-2" />
         <BarOnboardingOffers />
-        <div
-          className={`grid grid-cols-1 gap-2 p-2 ${showStatisticActions && cocktailQueue.length > 0 && !isOffline ? 'lg:grid-cols-8 xl:grid-cols-6' : ''} print:grid-cols-5 print:overflow-clip print:p-0`}
-        >
-          {showStatisticActions && cocktailQueue.length > 0 && !isOffline ? (
-            <aside
-              {...tourTarget('bar.queue')}
-              className={`sticky order-first col-span-5 flex w-full flex-col rounded-xl bg-base-300 p-2 pb-0 lg:order-last lg:col-span-2 xl:col-span-1 print:hidden ${process.env.NODE_ENV == 'development' || process.env.DEPLOYMENT == 'staging' ? 'md:top-12' : 'md:top-2'} h-fit ${process.env.NODE_ENV == 'development' || process.env.DEPLOYMENT == 'staging' ? 'max-h-[calc(100vh-3.5rem)]' : 'max-h-[calc(100vh-1rem)]'}`}
-            >
-              {showTime ? <div className={'pb-2'}>{timeComponent}</div> : <></>}
-              <div className="flex w-full flex-row flex-wrap items-center justify-center border-b border-base-content pb-1 text-center">
-                <span className="truncate">{t('nav:inProgress')}</span>
-                <span className="ml-1">{t('manage:overview.az')}</span>
-              </div>
-
-              {/*<div className={'divider'}></div>*/}
-              <div className={'flex max-h-1/3 flex-col divide-y overflow-y-auto border-b border-base-content'}>
-                {(queueGrouping == 'ALPHABETIC' || true
-                  ? _(cocktailQueue)
-                      .filter((item) => item.inProgress)
-                      .groupBy((item) => `${item.cocktail.id}||${item.notes}`)
-                      .map((items, key) => {
-                        const [cocktailId, notes] = key.split('||');
-                        return {
-                          queueItemId: items[0].id,
-                          cocktailId: cocktailId,
-                          notes: notes === 'null' || notes === '' ? undefined : notes,
-                          cocktailName: items[0].cocktail.name,
-                          count: items.length,
-                          oldestTimestamp: _.minBy(items, 'createdAt')!.createdAt,
-                          inProgress: true,
-                          total: undefined,
-                        };
-                      })
-                      .sortBy(['cocktailName', (item) => -(item.notes ?? '')])
-                  : _(cocktailQueue)
-                      .filter((item) => item.inProgress)
-                      .sortBy('createdAt')
-                      .map((item, _key) => {
-                        return {
-                          queueItemId: item.id,
-                          cocktailId: item.cocktail.id,
-                          notes: item.notes ?? undefined,
-                          cocktailName: item.cocktail.name,
-                          count: 1,
-                          oldestTimestamp: item.createdAt,
-                          inProgress: true,
-                          total: cocktailQueue.filter((i) => i.cocktail.id == item.cocktail.id && i.notes == item.notes).length,
-                        };
-                      })
-                )
-                  .value()
-                  .mapWithFallback(
-                    (cocktailQueueItem, index) => renderCocktailQueueItem(cocktailQueueItem, index),
-                    <div className={'w-full text-center font-thin italic'}>{t('common:emptyEntries')}</div>,
-                  )}
-              </div>
-              <div className={'h-2'}></div>
-              <div className="flex w-full flex-row flex-wrap items-center justify-center border-b border-base-content pb-1 text-center">
-                <span className="truncate">{t('nav:queue')}</span>
-                <span className="ml-1">{queueGrouping == 'ALPHABETIC' ? t('manage:overview.az') : t('manage:overview.time')}</span>
-              </div>
-              <div className={'flex flex-col divide-y overflow-y-auto'}>
-                {(queueGrouping == 'ALPHABETIC'
-                  ? _(cocktailQueue)
-                      .filter((item) => !item.inProgress)
-                      .groupBy((item) => `${item.cocktail.id}||${item.notes || ''}`)
-                      .map<GroupedItem>((items, key) => {
-                        const [cocktailId, notes] = key.split('||');
-                        return {
-                          queueItemId: items[0].id,
-                          cocktailId: cocktailId,
-                          notes: notes === 'null' || notes === '' ? undefined : notes,
-                          cocktailName: items[0].cocktail.name,
-                          count: items.length,
-                          oldestTimestamp: _.minBy(items, 'createdAt')!.createdAt,
-                          inProgress: false,
-                          total: undefined,
-                        };
-                      })
-                      .sortBy(['cocktailName', (item) => -(item.notes ?? '')])
-                      .value()
-                  : _(cocktailQueue)
-                      .filter((item) => !item.inProgress)
-                      .sortBy('createdAt')
-                      .reduce<GroupedItem[]>((acc, item) => {
-                        if (acc.length > 0 && acc[acc.length - 1].cocktailId === item.cocktail.id && acc[acc.length - 1].notes === (item.notes ?? undefined)) {
-                          acc[acc.length - 1].count += 1;
-                        } else {
-                          acc.push({
-                            queueItemId: item.id,
-                            cocktailId: item.cocktail.id,
-                            notes: item.notes ?? undefined,
-                            cocktailName: item.cocktail.name,
-                            count: 1,
-                            oldestTimestamp: item.createdAt,
-                            total: cocktailQueue.filter((i) => i.cocktail.id == item.cocktail.id && i.notes == item.notes).length,
-                          });
-                        }
-                        return acc;
-                      }, [])
-                ).mapWithFallback((cocktailQueueItem, index) => renderCocktailQueueItem(cocktailQueueItem, index), <div>{t('entity:queueEmpty')}</div>)}
-              </div>
-            </aside>
+        <div className={`grid grid-cols-1 gap-2 p-2 ${showQueuePanel ? 'lg:grid-cols-8 xl:grid-cols-6' : ''} print:grid-cols-5 print:overflow-clip print:p-0`}>
+          {showQueuePanel ? (
+            <QueuePanel
+              workspaceId={workspaceId as string}
+              items={liveQueue.items}
+              view={queueView}
+              refresh={liveQueue.refresh}
+              header={showTime ? timeComponent : undefined}
+              onSelectCocktail={selectedCardId == 'search' || selectedCardId == undefined ? setSelectedCocktail : undefined}
+              onRatingsChanged={handleCocktailCardRefresh}
+            />
           ) : (
             <></>
           )}
@@ -1233,67 +915,7 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
 
                     <Divider />
 
-                    <div className={`flex flex-col gap-2`}>
-                      <div className={'flex cursor-pointer flex-row items-center justify-between'} onClick={() => setShowQueueOptions(!showQueueOptions)}>
-                        <div className={'font-bold'}>{t('nav:queue')}</div>
-                        <div>{showQueueOptions ? <FaAngleUp /> : <FaAngleDown />}</div>
-                      </div>
-                      <div className={`flex flex-col gap-2 ${showQueueOptions ? '' : 'hidden'}`}>
-                        {isOffline && <span className="text-xs text-warning">{t('common:offlineUnavailable')}</span>}
-                        <FormControl>
-                          <div className={`${isOffline ? 'opacity-50' : ''}`}>{t('nav:grouping')}</div>
-                          <FormControl key={'grouping-alphabetic'}>
-                            <Label className={`flex-row items-center justify-between ${isOffline ? 'opacity-50' : ''}`}>
-                              <LabelText>{t('nav:groupByCocktailName')}</LabelText>
-                              <Radio
-                                name="queue-radio"
-                                value={'ALPHABETIC'}
-                                checked={queueGrouping == 'ALPHABETIC'}
-                                readOnly={true}
-                                disabled={isOffline}
-                                onClick={() => {
-                                  if (!isOffline) {
-                                    setQueueGrouping('ALPHABETIC');
-                                    userContext.updateUserSetting(Setting.queueGrouping, 'ALPHABETIC');
-                                  }
-                                }}
-                              />
-                            </Label>
-                            <Label className={`flex-row items-center justify-between ${isOffline ? 'opacity-50' : ''}`}>
-                              <LabelText>{t('nav:groupNoneChronological')}</LabelText>
-                              <Radio
-                                name="queue-radio"
-                                value={'NONE'}
-                                checked={queueGrouping == 'NONE' || queueGrouping == undefined}
-                                readOnly={true}
-                                disabled={isOffline}
-                                onClick={() => {
-                                  if (!isOffline) {
-                                    setQueueGrouping('NONE');
-                                    userContext.updateUserSetting(Setting.queueGrouping, 'NONE');
-                                  }
-                                }}
-                              />
-                            </Label>
-                          </FormControl>
-                        </FormControl>
-                        <FormControl>
-                          <Label className={`flex-row items-center justify-between ${isOffline ? 'opacity-50' : ''}`}>
-                            {t('settings:showFastQueueCheck')}
-                            <Toggle
-                              checked={showFastQueueCheck}
-                              readOnly={true}
-                              disabled={isOffline}
-                              onClick={() => {
-                                if (!isOffline) {
-                                  toggleBooleanSetting(Setting.showFastQueueCheck, showFastQueueCheck, setShowFastQueueCheck);
-                                }
-                              }}
-                            />
-                          </Label>
-                        </FormControl>
-                      </div>
-                    </div>
+                    <QueueViewOptions view={queueView} isOffline={isOffline} />
 
                     <Divider />
                     <div className={`flex flex-col gap-2`}>

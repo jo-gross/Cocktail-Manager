@@ -10,6 +10,11 @@ This document describes all environment variables that can be configured for the
 | -------------- | ------------------------------------- | --------------------------------------------------------- |
 | `DATABASE_URL` | PostgreSQL database connection string | `postgres://user:password@localhost:5432/cocktail_recipe` |
 
+The live queue of the bar view keeps one extra connection per app process open while a bar view is open: it
+`LISTEN`s on the Postgres channel `cm_events` (no new variable; it uses `DATABASE_URL`). That needs a session-level
+connection: behind PgBouncer in **transaction** mode `LISTEN` does not work, and the bar view falls back to loading the
+queue every 5 seconds. Several app instances against one database work without further setup.
+
 ### Authentication
 
 For authentication-related environment variables, see [Authentication Methods](AUTH.md).
@@ -30,6 +35,15 @@ For authentication-related environment variables, see [Authentication Methods](A
 | `TRUST_PROXY`         | Which proxy headers identify the client IP for rate limits (guest menu PIN attempts, public menu/image endpoints). `false`/unset: socket address only. `true` or a number N: N-th `X-Forwarded-For` entry from the right (`true` = 1 = the address your nearest proxy saw), fallback `X-Real-IP`. `cloudflare`: `CF-Connecting-IP`. | `false` | `true`, `2`, `cloudflare`               |
 
 **Reverse proxy setups (nginx, Traefik, Caddy, Cloudflare, …):** set `TRUST_PROXY`. Without it every request reaches the app from the proxy's address, so all guests share **one** rate-limit bucket (a few wrong PIN entries by one guest can briefly lock out others). Only trust as many hops as you actually run – a client can prepend arbitrary entries to `X-Forwarded-For`, which is why the entries are counted from the right. Only use `cloudflare` if the app is reachable exclusively through Cloudflare. If an `X-Forwarded-For` header arrives while `TRUST_PROXY` is unset, the server logs a one-time warning.
+
+**Live queue behind a proxy:** the bar view receives queue changes over Server-Sent Events
+(`GET /api/v1/workspaces/{workspaceId}/events`, a long-lived `text/event-stream` response with a comment line every
+25 seconds). The app sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`, which nginx honours
+without extra configuration. Proxies must not buffer the response and must allow idle reads of at least 30 seconds
+(nginx `proxy_read_timeout` defaults to 60 s, Cloudflare closes after 100 s). If the stream does not deliver within
+5 seconds, the bar view loads the queue every 5 seconds instead (with `If-None-Match`, unchanged answers are `304`)
+and tries the stream again about every 60 seconds. Each person may hold at most 5 streams per workspace and app
+process; with several app instances the limit applies per instance.
 
 **Public URL:** canonical/`og:url` links and QR codes of guest menus use `NEXT_PUBLIC_APP_URL` (inlined at build time), `NEXTAUTH_URL` or `BETTER_AUTH_URL` (runtime, see [Authentication Methods](AUTH.md)). If none is set, the origin is taken from the request's `Host`/`X-Forwarded-Host` headers (logged once as a warning) – a spoofed `Host` header could then end up in cached guest menu pages. Set `BETTER_AUTH_URL` to the public URL in production.
 
@@ -107,6 +121,9 @@ The `INSTANCE_MASTER_API_KEY` provides unrestricted access to all workspaces in 
 - Stored in secure secret management systems in production
 
 When set, this key can be used in the `Authorization: Bearer <key>` header to access any workspace endpoint with full permissions.
+
+Workspace API keys act as the person who created them: queue entries added with a key show that person as their origin
+in the bar view. Entries added with the master key have no origin.
 
 The master key also authenticates the read-only instance API for a hosting control plane (`/api/v1/instance/**`, see
 [Instance API](INSTANCE-API.md)). Without the key these routes answer `401`.

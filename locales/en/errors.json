@@ -38,6 +38,8 @@
   "addToStatistic": "Failed to add cocktail to statistics",
   "removeFromQueue": "Failed to remove cocktail from queue",
   "updateQueueItem": "Failed to update queue entry",
+  "queueItemGone": "This entry is no longer in the queue.",
+  "queueItemMismatch": "The entry belongs to another cocktail.",
   "loadGlasses": "Failed to load glasses",
   "loadActions": "Failed to load preparation methods",
   "loadIngredients": "Failed to load ingredients",

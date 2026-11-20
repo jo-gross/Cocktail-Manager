@@ -21,7 +21,8 @@ All operations are additionally covered by three generic suites:
 | Ratings, guest info | list/create/delete, bulk, overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Ratings scoped through the cocktail, value 1–5; bulk all-or-nothing |
 | Calculations | CRUD, groups, assign, export/import JSON | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Update IDOR fixed; import needs `CALCULATIONS_CREATE`, all-or-nothing; master key rejected for user-attributed writes |
 | Cards | CRUD, archive, clone | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Card row lock, stable group ids, audit logs |
-| Queue | list, add, remove, item update | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Atomic consume (`FOR UPDATE SKIP LOCKED`), `amount ≤ 50`, cocktail scoped |
+| Queue | list, add, remove, item update | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Atomic consume (`FOR UPDATE SKIP LOCKED`), `amount ≤ 50`, cocktail scoped; origin and "in progress by" set from the caller (`actorUserId`, never from the body; API keys as their creator, master key `null`), exposed as name and colour without email; remove and statistics add take an optional `queueItemId` (scoped to the workspace, 404 gone or locked, 409 `QUEUE_ITEM_MISMATCH`); list ordered by `createdAt, id` with a weak ETag (`If-None-Match` → 304); every write `pg_notify`s `cm_events` in its transaction |
+| Events | live workspace stream (`GET /events`, SSE) | ✅ | ✅ | ✅ | n/a | ✅ | ✅ | ✅ | Session members only (API keys 401); queue loaded once per change and process for all streams; no emails; heartbeat 25 s; membership re-checked every 60 s (`event: revoked`, stream closed); at most 5 streams per user and workspace (429), counted per app process: with several instances a user can hold 5 on each, by design; `no-transform` keeps compression from buffering; service worker never intercepts it |
 | Statistics (+ advanced, sets) | add, list, logs, analytics, saved sets | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Queue consume + statistic in one tx; saved sets need write scopes; name leak via foreign set items fixed; `limit ≤ 200` |
 | Units, conversions, ice, actions | CRUD, regenerate | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Regeneration in one locked tx; entity + translation atomic; explicit in-use 409s |
 | Translations, content translations, tags | read/write, categories, definitions | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Locked JSON merge; prototype-pollution guard; category order/defaults under lock |
@@ -50,4 +51,5 @@ Removed: all unversioned `/api/workspaces/**` routes and `/api/users/settings` (
 - Deleting a garnish still removes it from cocktails (cascade) — product decision.
 - Imports through API keys only check `COCKTAILS_CREATE`, not the per-entity create scopes of implicitly created glasses/ingredients.
 - `GET /statistics/cocktails` without a date range and the all-time analytics load all rows in range (performance, not isolation).
+- The OpenAPI generator drops `null` from nullable `$ref`s (e.g. `CocktailStatisticItem.cocktailCard`); new fields use `z.union([Ref, z.null()])` instead.
 - Audit logs do not exist for units, conversions, ice, actions, tags and signage (no snapshot builder / no UI entity type).

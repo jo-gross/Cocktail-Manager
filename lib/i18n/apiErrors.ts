@@ -47,6 +47,7 @@ const CODE_TO_KEY: Record<string, string> = {
   DUPLICATE_ITEMS: 'errors:duplicateItems',
   TRANSACTION_CONFLICT: 'errors:transactionConflict',
   CONFLICT: 'errors:conflict',
+  QUEUE_ITEM_MISMATCH: 'errors:queueItemMismatch',
   REFERENCE_CONFLICT: 'errors:referenceConflict',
   MASTER_KEY_NOT_ALLOWED: 'errors:masterKeyNotAllowed',
   INVALID_EXPIRY: 'errors:invalidExpiry',

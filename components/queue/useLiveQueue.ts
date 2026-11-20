@@ -1,0 +1,60 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchQueueIfChanged, type QueueSnapshot } from '@lib/network/queue';
+import type { QueueItemDto } from '@lib/schemas/queue';
+import { startLiveQueue } from '@lib/queue/liveConnection';
+
+const EMPTY_QUEUE: QueueItemDto[] = [];
+
+function usePageVisible(): boolean {
+  const [visible, setVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return visible;
+}
+
+/**
+ * The queue of a workspace, kept current through the workspace event stream (one `EventSource` per tab) while
+ * `enabled` and the tab is visible, with polling as fallback (see lib/queue/liveConnection.ts). A hidden tab closes the
+ * stream and reloads at once when it becomes visible again.
+ */
+export function useLiveQueue(workspaceId: string | undefined, enabled: boolean) {
+  // Tagged with the workspace, so switching workspaces never shows the previous queue.
+  const [queue, setQueue] = useState<{ workspaceId: string | undefined; items: QueueItemDto[] }>({ workspaceId, items: [] });
+  const etagRef = useRef<{ workspaceId: string | undefined; etag: string | null }>({ workspaceId, etag: null });
+  const currentEtag = useCallback(() => (etagRef.current.workspaceId === workspaceId ? etagRef.current.etag : null), [workspaceId]);
+  // Bumped by every applied snapshot, so a slower poll never overwrites a newer stream event.
+  const versionRef = useRef(0);
+  const visible = usePageVisible();
+
+  const apply = useCallback(
+    (snapshot: QueueSnapshot) => {
+      versionRef.current++;
+      if (snapshot.etag && snapshot.etag === currentEtag()) return;
+      etagRef.current = { workspaceId, etag: snapshot.etag };
+      setQueue({ workspaceId, items: snapshot.items });
+    },
+    [workspaceId, currentEtag],
+  );
+
+  const refresh = useCallback(async () => {
+    if (!workspaceId) return;
+    const version = versionRef.current;
+    try {
+      const snapshot = await fetchQueueIfChanged(workspaceId, currentEtag());
+      if (snapshot && versionRef.current === version) apply(snapshot);
+    } catch (error) {
+      // The next event or poll retries; no alert every few seconds while offline or signed out.
+      console.debug('Queue refresh failed', error);
+    }
+  }, [workspaceId, apply, currentEtag]);
+
+  useEffect(() => {
+    if (!workspaceId || !enabled || !visible) return;
+    return startLiveQueue({ url: `/api/v1/workspaces/${workspaceId}/events`, refresh, apply });
+  }, [workspaceId, enabled, visible, refresh, apply]);
+
+  return { items: queue.workspaceId === workspaceId ? queue.items : EMPTY_QUEUE, refresh };
+}

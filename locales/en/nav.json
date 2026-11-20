@@ -26,6 +26,7 @@
   "grouping": "Grouping",
   "groupByCocktailName": "Cocktail name (A–Z)",
   "groupNoneChronological": "None (chronological)",
+  "groupByOrigin": "Origin",
   "inProgress": "In progress",
   "advancedStatistics": "Advanced statistics",
   "section": {

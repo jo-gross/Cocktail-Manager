@@ -9,6 +9,7 @@ import prisma from '../../../prisma/prisma';
 import { createCocktailRecipeAuditLog, createLog } from '@lib/auditLog';
 import { assertIdsInWorkspace } from '@lib/api/scope';
 import { lockWorkspaceScope, runTx, type Tx } from '@lib/db/tx';
+import { notifyWorkspaceEvent } from '@lib/events/notify';
 import { assertWithinLimit, trackLimits } from '@lib/entitlements/guards';
 import { decodeStoredImage, type DecodedImage } from '@lib/images/imageResponse';
 import { nextImageCredit } from '@lib/images/imageCredit';
@@ -273,6 +274,8 @@ export async function updateCocktail(workspace: Workspace, user: User, cocktailI
     const oldLineIds = new Set(oldCocktail.steps.flatMap((step) => step.ingredients.map((line) => line.id)));
     assertOwnChildIds(input, oldStepIds, oldLineIds);
     await assertCocktailRefsInWorkspace(tx, workspace.id, input);
+    // The queue shows the cocktail name.
+    if (oldCocktail.name !== input.name) await notifyWorkspaceEvent(tx, workspace.id, 'queue');
 
     await tx.cocktailRecipe.update({
       where: { id: cocktailId, workspaceId: workspace.id },
@@ -376,6 +379,8 @@ export async function deleteCocktail(workspace: Workspace, user: User, cocktailI
     await tx.cocktailRecipeIngredient.deleteMany({ where: { cocktailRecipeStep: { cocktailRecipeId: cocktailId } } });
     await tx.cocktailRecipeStep.deleteMany({ where: { cocktailRecipeId: cocktailId } });
     await tx.cocktailRecipe.delete({ where: { id: cocktailId, workspaceId: workspace.id } });
+    // Its queue entries are deleted by the cascade.
+    await notifyWorkspaceEvent(tx, workspace.id, 'queue');
 
     await createCocktailRecipeAuditLog(tx, workspace.id, user.id, cocktailId, 'DELETE', oldCocktail, null);
   });

@@ -11,6 +11,7 @@
 import { z } from '@lib/openapi/zod';
 import { DateTimeString, WorkspaceIdParam, DeletionResult } from '@lib/schemas/common';
 import { ApiTags } from '@lib/openapi/tags';
+import { QueueItemIdField } from '@lib/schemas/queue';
 import type { ResourceApiDoc } from '@lib/openapi/types';
 
 /** Slim embedded cocktail reference — just enough to identify/label the cocktail. */
@@ -62,6 +63,7 @@ export const CocktailStatisticCreateSchema = z
     actionSource: z.string().max(100).optional().openapi({ description: 'Free-form origin tag for the statistic entry.' }),
     notes: z.string().max(500).optional().openapi({ description: 'Queue note to match when removing a queued cocktail (`-` matches an empty note).' }),
     ignoreQueue: z.boolean().optional().openapi({ description: 'When true, skips the cocktail-queue reconciliation.' }),
+    queueItemId: QueueItemIdField,
   })
   .openapi('CocktailStatisticCreateInput');
 
@@ -129,12 +131,15 @@ export const statisticsCocktailsAddApiDoc = {
       summary: 'Log a cocktail statistic',
       description:
         'Records that a cocktail was made and reconciles the cocktail queue. ' +
-        'Returns 400 when the queue contains ambiguous entries that require the caller to choose which one to remove.',
+        'Returns 400 when the queue contains ambiguous entries that require the caller to choose which one to remove. ' +
+        'With `queueItemId`, exactly that queue item is consumed.',
       params: WorkspaceIdParam,
       body: CocktailStatisticCreateSchema,
       response: CocktailStatisticItemDtoSchema,
       errorResponses: {
         400: 'Ambiguous cocktail-queue entries (specify a note to remove one), or the cocktail/card does not exist in this workspace.',
+        404: 'The queue item `queueItemId` is gone.',
+        409: 'The queue item `queueItemId` belongs to another cocktail.',
       },
     },
   },

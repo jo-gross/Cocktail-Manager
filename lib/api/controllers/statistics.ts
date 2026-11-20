@@ -9,7 +9,8 @@ import { ApiError } from '@lib/http/ApiError';
 import { actorUserId } from '@lib/http/requestAuth';
 import { assertIdsInWorkspace } from '@lib/api/scope';
 import { runTx } from '@lib/db/tx';
-import { consumeOldestQueueItem } from '@lib/api/controllers/queue';
+import { consumeOldestQueueItem, consumeQueueItemById } from '@lib/api/controllers/queue';
+import { notifyWorkspaceEvent } from '@lib/events/notify';
 import { StatisticBadRequestMessage } from '../../../models/StatisticBadRequest';
 import { toCocktailStatisticItemDto } from '@lib/api/dto/statistics';
 import { Prisma, WorkspaceSettingKey } from '@generated/prisma/client';
@@ -103,17 +104,23 @@ export async function listStatisticLogs(
  * matching queue item. Both happen in one transaction; the queue item is taken
  * with `SKIP LOCKED`, so two bartenders finishing the same cocktail each consume
  * a different item (or none when the queue ran empty) instead of failing.
+ * With `queueItemId`, exactly that item is consumed (404 when gone, 409 when it
+ * belongs to another cocktail) and nothing is recorded otherwise.
  */
 export async function addCocktailStatistic(workspace: Workspace, user: User, input: CocktailStatisticCreateInput): Promise<CocktailStatisticItemDto> {
-  const { cocktailId, actionSource, notes, ignoreQueue } = input;
+  const { cocktailId, actionSource, notes, ignoreQueue, queueItemId } = input;
   const cardId = input.cocktailCardId && input.cocktailCardId !== 'search' ? input.cocktailCardId : null;
 
   const created = await runTx(async (tx) => {
     await assertIdsInWorkspace(tx, workspace.id, { cocktail: [cocktailId], card: [cardId] });
 
+    let queueChanged = false;
     if (!ignoreQueue) {
-      if (notes) {
-        await consumeOldestQueueItem(tx, workspace.id, cocktailId, notes === '-' ? null : notes);
+      if (queueItemId) {
+        await consumeQueueItemById(tx, workspace.id, queueItemId, cocktailId);
+        queueChanged = true;
+      } else if (notes) {
+        queueChanged = (await consumeOldestQueueItem(tx, workspace.id, cocktailId, notes === '-' ? null : notes)) != null;
       } else {
         // Without notes only un-noted items may be consumed; if noted ones exist the caller must choose.
         const oldestEntries = await tx.cocktailQueue.groupBy({
@@ -126,10 +133,11 @@ export async function addCocktailStatistic(workspace: Workspace, user: User, inp
           throw new ApiError(400, 'STATISTIC_QUEUE_AMBIGUOUS', StatisticBadRequestMessage, oldestEntries);
         }
         if (oldestEntries.length > 0) {
-          await consumeOldestQueueItem(tx, workspace.id, cocktailId, null);
+          queueChanged = (await consumeOldestQueueItem(tx, workspace.id, cocktailId, null)) != null;
         }
       }
     }
+    if (queueChanged) await notifyWorkspaceEvent(tx, workspace.id, 'queue');
 
     return tx.cocktailStatisticItem.create({
       data: {

@@ -2,6 +2,8 @@
  * Request classification for the service worker runtime caching (service-worker/index.ts).
  * Kept free of Serwist/DOM types so the routing rules are unit-testable.
  *
+ * - `bypass`: not handled by the service worker at all, the browser talks to the server directly (event streams:
+ *   a stream piped through the worker would be held open by it and buffered by some browsers).
  * - `network-only`: never cached (live data, guest menus, auth flows).
  * - `api-image`: entity images under /api/v1/… → network first, cached copy only when offline.
  * - `api`: other same-origin /api/ GETs → network first, cached copy only when offline.
@@ -10,7 +12,7 @@
  * - `page`: navigations → network first (fresh HTML after deploys, offline fallback).
  * - `static`: everything else (fonts, static files, cross-origin assets) → stale-while-revalidate.
  */
-export type SwCacheStrategy = 'network-only' | 'api-image' | 'api' | 'page' | 'static';
+export type SwCacheStrategy = 'bypass' | 'network-only' | 'api-image' | 'api' | 'page' | 'static';
 
 export interface SwRequestInfo {
   url: URL;
@@ -33,6 +35,9 @@ export const SW_CACHE_NAMES = {
  */
 export const SW_LEGACY_CACHE_NAMES = ['http-cache'];
 
+/** Live workspace events (Server-Sent Events). */
+const EVENT_STREAM_PATH = /^\/api\/v1\/workspaces\/[^/]+\/events$/;
+
 const ENTITY_IMAGE_PATH = /^\/api\/v1\/workspaces\/[^/]+\/(?:cocktails|ingredients|garnishes|glasses|admin\/signage\/slides)\/[^/]+\/image$/;
 
 function isGuestMenuPath(pathname: string): boolean {
@@ -42,6 +47,8 @@ function isGuestMenuPath(pathname: string): boolean {
 
 export function classifySwRequest({ url, sameOrigin, mode }: SwRequestInfo): SwCacheStrategy {
   const { pathname } = url;
+
+  if (sameOrigin && EVENT_STREAM_PATH.test(pathname)) return 'bypass';
 
   // Queue and ratings change constantly → always from the network
   if (/\/queue$/.test(pathname) || /\/ratings$/.test(pathname)) return 'network-only';

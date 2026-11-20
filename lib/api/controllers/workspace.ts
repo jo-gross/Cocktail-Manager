@@ -10,6 +10,7 @@ import { isWorkspaceExternallyManaged } from '@lib/config/externalWorkspace';
 import { ApiError } from '@lib/http/ApiError';
 import { deleteDemoWorkspace } from '@lib/demo/cleanup';
 import { runTx, type Tx } from '@lib/db/tx';
+import { notifyWorkspaceEvent } from '@lib/events/notify';
 import { lockTemplates } from '@lib/templates/sync';
 import { toWorkspaceDto, toWorkspaceSettingsDto } from '@lib/api/dto/workspace';
 import type { User, Workspace } from '@generated/prisma/client';
@@ -95,6 +96,8 @@ export async function deleteWorkspaceInTx(tx: Tx, workspaceId: string): Promise<
     throw new ApiError(409, 'TEMPLATE_IN_USE', 'The workspace is a template and cannot be deleted');
   }
   await tx.workspace.delete({ where: { id: workspaceId } });
+  // Open bar views get the (now empty) queue; the access re-check closes their streams.
+  await notifyWorkspaceEvent(tx, workspaceId, 'queue');
 }
 
 export async function deleteWorkspace(workspace: Workspace): Promise<{ count: number }> {

@@ -41,6 +41,7 @@ import * as userSettings from '@lib/api/v1/userSettings';
 import * as workspace from '@lib/api/v1/workspace';
 import * as workspaceUsers from '@lib/api/v1/workspaceUsers';
 import * as entitlements from '@lib/api/v1/entitlements';
+import * as events from '@lib/api/v1/events';
 import * as portalHandoff from '@lib/api/v1/portalHandoff';
 
 import { actionsCollectionApiDoc, actionsItemApiDoc } from '@lib/schemas/actions';
@@ -73,6 +74,7 @@ import { instanceApiDoc, instanceUsersCollectionApiDoc, instanceWorkspacesCollec
 import { instanceUsersSessionsApiDoc, instanceWorkspacesTransferOwnershipApiDoc } from '@lib/schemas/instanceSupport';
 import { announcementsCollectionApiDoc, instanceAnnouncementsApiDoc, workspaceAnnouncementsCollectionApiDoc } from '@lib/schemas/announcements';
 import { auditLogsCollectionApiDoc } from '@lib/schemas/auditLogs';
+import { workspaceEventsApiDoc } from '@lib/schemas/events';
 import { instanceDefaultEntitlementsApiDoc, instanceWorkspaceEntitlementsApiDoc, workspaceEntitlementApiDoc } from '@lib/schemas/entitlements';
 import {
   calculationGroupsAssignApiDoc,
@@ -274,6 +276,7 @@ export const handlerBindings: HandlerBinding[] = [
   { apiDoc: queueAddApiDoc, handler: queue.addHandler },
   { apiDoc: queueRemoveApiDoc, handler: queue.removeHandler },
   { apiDoc: queueItemApiDoc, handler: queue.itemHandler },
+  { apiDoc: workspaceEventsApiDoc, handler: events.workspaceEventsHandler },
   { apiDoc: ratingsCollectionApiDoc, handler: ratings.collectionHandler },
   { apiDoc: ratingsItemApiDoc, handler: ratings.itemHandler },
   { apiDoc: signageApiDoc, handler: signage.signageHandler },

@@ -39,16 +39,22 @@ function authNote(spec: RouteSpec): string {
   return `**Required API-key permission:** \`${spec.permission}\`${description ? ` — ${description}` : ''}`;
 }
 
+const etagHeader = { ETag: { description: 'Weak validator of the answer; send it back as `If-None-Match`.', schema: { type: 'string' } } };
+
 function successResponse(spec: RouteSpec) {
   if (spec.rawResponse) {
     return {
       description: spec.rawResponse.description ?? spec.summary,
-      content: Object.fromEntries(spec.rawResponse.contentTypes.map((ct) => [ct, { schema: { type: 'string', format: 'binary' } }])),
+      // Event streams are text; everything else raw is binary (images, PDFs, …).
+      content: Object.fromEntries(
+        spec.rawResponse.contentTypes.map((ct) => [ct, { schema: ct === 'text/event-stream' ? { type: 'string' } : { type: 'string', format: 'binary' } }]),
+      ),
     };
   }
   const envelope = spec.pagination === 'cursor' ? cursorPaginatedEnvelope(spec.response!) : dataEnvelope(spec.response!);
   return {
     description: spec.summary,
+    ...(spec.notModified ? { headers: etagHeader } : {}),
     content: { 'application/json': { schema: envelope } },
   };
 }
@@ -99,6 +105,7 @@ export function buildOpenApiDocument(resources: ResourceApiDoc[]) {
 
     const responses: Record<number, unknown> = {
       [spec.status ?? 200]: successResponse(spec),
+      ...(spec.notModified ? { 304: { description: 'Not modified: the `If-None-Match` ETag still matches (no body).', headers: etagHeader } } : {}),
       400: { description: 'Validation error', content: errorContent },
       401: { description: 'Missing or invalid credentials', content: errorContent },
       403: { description: 'Insufficient permissions', content: errorContent },

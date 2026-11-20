@@ -10417,6 +10417,37 @@
             "format": "date-time",
             "example": "2026-07-04T12:00:00.000Z",
             "description": "ISO 8601 timestamp"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueActor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who queued the item; null for the master key, removed users and older items."
+          },
+          "inProgressBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QueueActor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who is making the item; null when it is not in progress."
+          },
+          "inProgressAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-07-04T12:00:00.000Z",
+            "description": "When the item was marked as in progress."
           }
         },
         "required": [
@@ -10424,7 +10455,10 @@
           "cocktail",
           "notes",
           "inProgress",
-          "createdAt"
+          "createdAt",
+          "origin",
+          "inProgressBy",
+          "inProgressAt"
         ]
       },
       "QueueCocktailRef": {
@@ -10440,6 +10474,36 @@
         "required": [
           "id",
           "name"
+        ]
+      },
+      "QueueActor": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "profile",
+              "device"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name (empty when the user has none)."
+          },
+          "color": {
+            "type": "string",
+            "description": "Badge colour (`#rrggbb`), derived deterministically from the id."
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "color"
         ]
       },
       "QueueUpdateInput": {
@@ -10496,6 +10560,12 @@
             ],
             "maxLength": 500,
             "description": "Notes to match. Empty or \"-\" matches items without notes."
+          },
+          "queueItemId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Consume exactly this queue item instead of the oldest matching one (`notes` is then ignored). 404 when the item is gone, 409 `QUEUE_ITEM_MISMATCH` when it belongs to another cocktail."
           }
         },
         "required": [
@@ -11055,6 +11125,12 @@
           "ignoreQueue": {
             "type": "boolean",
             "description": "When true, skips the cocktail-queue reconciliation."
+          },
+          "queueItemId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Consume exactly this queue item instead of the oldest matching one (`notes` is then ignored). 404 when the item is gone, 409 `QUEUE_ITEM_MISMATCH` when it belongs to another cocktail."
           }
         },
         "required": [
@@ -21028,6 +21104,95 @@
         "x-required-permission": "WORKSPACE_READ"
       }
     },
+    "/api/v1/workspaces/{workspaceId}/events": {
+      "get": {
+        "summary": "Live workspace events",
+        "description": "**Authentication:** requires a logged-in workspace-member session. API keys (workspace or the instance master key) are NOT accepted for this operation.\n\nServer-Sent Events stream (`text/event-stream`) for the bar view. Right after connecting and after every change it sends `event: queue` with `data: {\"items\": [QueueItem…], \"etag\": \"W/…\"}` (the same list and ETag as `GET /queue`). A comment line every 25 s keeps proxies from closing the connection. Access is re-checked every 60 s; a user who is no longer a member gets `event: revoked` and the stream ends. At most 5 open streams per user and workspace (counted per app process, so with several instances per instance; else 429 `TOO_MANY_STREAMS`). API keys keep polling `GET /queue` with `If-None-Match`.",
+        "tags": [
+          "Events / Stream"
+        ],
+        "security": [
+          {
+            "SessionCookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event stream; stays open until the client disconnects.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many open event streams for this user and workspace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workspaces/{workspaceId}/garnishes": {
       "get": {
         "summary": "List garnishes",
@@ -29268,7 +29433,7 @@
     "/api/v1/workspaces/{workspaceId}/queue": {
       "get": {
         "summary": "List queue",
-        "description": "**Required API-key permission:** `QUEUE_READ` — Read the cocktail queue\n\nList all cocktail queue items of a workspace.",
+        "description": "**Required API-key permission:** `QUEUE_READ` — Read the cocktail queue\n\nList all cocktail queue items of a workspace, oldest first. The answer carries a weak `ETag`; send it as `If-None-Match` to get `304 Not Modified` without a body while nothing changed.",
         "tags": [
           "Queue / Core"
         ],
@@ -29293,11 +29458,29 @@
             "description": "Workspace ID",
             "name": "workspaceId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "ETag of the last answer."
+            },
+            "required": false,
+            "description": "ETag of the last answer.",
+            "name": "if-none-match",
+            "in": "header"
           }
         ],
         "responses": {
           "200": {
             "description": "List queue",
+            "headers": {
+              "ETag": {
+                "description": "Weak validator of the answer; send it back as `If-None-Match`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -29313,6 +29496,17 @@
                   "required": [
                     "data"
                   ]
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: the `If-None-Match` ETag still matches (no body).",
+            "headers": {
+              "ETag": {
+                "description": "Weak validator of the answer; send it back as `If-None-Match`.",
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -29364,7 +29558,7 @@
     "/api/v1/workspaces/{workspaceId}/queue/{queueItemId}": {
       "put": {
         "summary": "Update queue item",
-        "description": "**Required API-key permission:** `QUEUE_UPDATE` — Update queue items\n\nUpdate the in-progress state of a queue item.",
+        "description": "**Required API-key permission:** `QUEUE_UPDATE` — Update queue items\n\nUpdate the in-progress state of a queue item. `inProgress: true` records the caller as the one making it, `false` clears it.",
         "tags": [
           "Queue / Core"
         ],
@@ -29484,7 +29678,7 @@
     "/api/v1/workspaces/{workspaceId}/queue/add": {
       "post": {
         "summary": "Add to queue",
-        "description": "**Required API-key permission:** `QUEUE_CREATE` — Add cocktails to the queue\n\nEnqueue one or more identical cocktail queue items.",
+        "description": "**Required API-key permission:** `QUEUE_CREATE` — Add cocktails to the queue\n\nEnqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator).",
         "tags": [
           "Queue / Core"
         ],
@@ -29589,7 +29783,7 @@
     "/api/v1/workspaces/{workspaceId}/queue/remove": {
       "post": {
         "summary": "Remove from queue",
-        "description": "**Required API-key permission:** `QUEUE_DELETE` — Remove cocktails from the queue\n\nAtomically remove the oldest queue item matching the given cocktail and notes (concurrent calls each remove a different item).",
+        "description": "**Required API-key permission:** `QUEUE_DELETE` — Remove cocktails from the queue\n\nAtomically remove the oldest queue item matching the given cocktail and notes (concurrent calls each remove a different item), or exactly the item `queueItemId`.",
         "tags": [
           "Queue / Core"
         ],
@@ -29685,7 +29879,17 @@
             }
           },
           "404": {
-            "description": "No matching cocktail in queue.",
+            "description": "No matching cocktail in queue, or the queue item is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The queue item belongs to another cocktail.",
             "content": {
               "application/json": {
                 "schema": {
@@ -31733,7 +31937,7 @@
     "/api/v1/workspaces/{workspaceId}/statistics/cocktails/add": {
       "post": {
         "summary": "Log a cocktail statistic",
-        "description": "**Required API-key permission:** `STATISTICS_CREATE` — Record sales statistics\n\nRecords that a cocktail was made and reconciles the cocktail queue. Returns 400 when the queue contains ambiguous entries that require the caller to choose which one to remove.",
+        "description": "**Required API-key permission:** `STATISTICS_CREATE` — Record sales statistics\n\nRecords that a cocktail was made and reconciles the cocktail queue. Returns 400 when the queue contains ambiguous entries that require the caller to choose which one to remove. With `queueItemId`, exactly that queue item is consumed.",
         "tags": [
           "Statistics / Logging"
         ],
@@ -31820,6 +32024,26 @@
           },
           "403": {
             "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The queue item `queueItemId` is gone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The queue item `queueItemId` belongs to another cocktail.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34987,6 +35211,12 @@
       "x-position": 1
     },
     {
+      "name": "Events / Stream",
+      "description": "Live workspace events (Server-Sent Events) for the bar view.",
+      "x-displayName": "Stream",
+      "x-position": 1
+    },
+    {
       "name": "Statistics / Logging",
       "description": "Cocktail statistics and logs.",
       "x-displayName": "Logging",
@@ -35200,6 +35430,12 @@
       "name": "Queue",
       "tags": [
         "Queue / Core"
+      ]
+    },
+    {
+      "name": "Events",
+      "tags": [
+        "Events / Stream"
       ]
     },
     {

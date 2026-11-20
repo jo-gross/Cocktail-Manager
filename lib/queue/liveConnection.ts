@@ -1,0 +1,126 @@
+/**
+ * Keeps the bar queue current (browser, framework-free): one `EventSource` on the workspace event stream, with
+ * polling as fallback.
+ *
+ * - The stream counts as working once its first `queue` event arrives.
+ * - No event within 5 s, a closed stream or 3 errors in a row: poll every 5 s instead.
+ * - While polling, try the stream again about every 60 s (±20 % jitter, so tablets do not retry in step); polling
+ *   stops as soon as the new stream delivers.
+ * - `revoked` (access withdrawn) ends everything: polling and retries would fail as well.
+ */
+import type { QueueSnapshot } from '@lib/network/queue';
+
+export const QUEUE_POLL_INTERVAL_MS = 5_000;
+export const QUEUE_STREAM_OPEN_TIMEOUT_MS = 5_000;
+export const QUEUE_STREAM_RETRY_MS = 60_000;
+const MAX_STREAM_ERRORS = 3;
+
+/** The parts of `EventSource` used here (replaceable in tests). */
+export interface EventSourceLike {
+  readyState: number;
+  onerror: ((event: Event) => void) | null;
+  addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void;
+  close(): void;
+}
+
+export interface LiveQueueOptions {
+  url: string;
+  /** Loads the queue once (conditional GET); called at start and while polling. */
+  refresh: () => void | Promise<void>;
+  /** Applies a snapshot from the stream. */
+  apply: (snapshot: QueueSnapshot) => void;
+  /** Defaults to the browser's `EventSource`; without one the queue is polled. */
+  createEventSource?: ((url: string) => EventSourceLike) | null;
+  random?: () => number;
+}
+
+const CLOSED = 2;
+
+/** Starts keeping the queue current; returns the function that stops it. */
+export function startLiveQueue(options: LiveQueueOptions): () => void {
+  const createEventSource =
+    options.createEventSource !== undefined
+      ? options.createEventSource
+      : typeof EventSource === 'undefined'
+        ? null
+        : (url: string) => new EventSource(url) as unknown as EventSourceLike;
+  const random = options.random ?? Math.random;
+
+  let stopped = false;
+  let source: EventSourceLike | null = null;
+  let pollTimer: ReturnType<typeof setInterval> | undefined;
+  let openTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const stopPolling = () => {
+    clearInterval(pollTimer);
+    pollTimer = undefined;
+  };
+
+  const stop = () => {
+    stopped = true;
+    source?.close();
+    source = null;
+    stopPolling();
+    clearTimeout(openTimer);
+    clearTimeout(retryTimer);
+  };
+
+  const fallBack = () => {
+    if (stopped) return;
+    source?.close();
+    source = null;
+    clearTimeout(openTimer);
+    if (!pollTimer) {
+      void options.refresh();
+      pollTimer = setInterval(() => void options.refresh(), QUEUE_POLL_INTERVAL_MS);
+    }
+    if (!retryTimer && createEventSource) {
+      retryTimer = setTimeout(
+        () => {
+          retryTimer = undefined;
+          connect();
+        },
+        QUEUE_STREAM_RETRY_MS * (0.8 + random() * 0.4),
+      );
+    }
+  };
+
+  function connect() {
+    if (stopped || !createEventSource) return;
+    const stream = createEventSource(options.url);
+    source = stream;
+    let received = false;
+    let errors = 0;
+    openTimer = setTimeout(() => {
+      if (source === stream && !received) fallBack();
+    }, QUEUE_STREAM_OPEN_TIMEOUT_MS);
+    stream.addEventListener('queue', (event) => {
+      if (source !== stream) return;
+      if (!received) {
+        received = true;
+        clearTimeout(openTimer);
+        stopPolling();
+      }
+      errors = 0;
+      try {
+        options.apply(JSON.parse(event.data) as QueueSnapshot);
+      } catch (error) {
+        console.error('Invalid queue event', error);
+      }
+    });
+    stream.addEventListener('revoked', () => {
+      if (source === stream) stop();
+    });
+    stream.onerror = () => {
+      if (source !== stream) return;
+      errors++;
+      if (stream.readyState === CLOSED || errors >= MAX_STREAM_ERRORS) fallBack();
+    };
+  }
+
+  void options.refresh();
+  if (createEventSource) connect();
+  else fallBack();
+  return stop;
+}

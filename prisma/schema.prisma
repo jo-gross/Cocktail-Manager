@@ -63,6 +63,8 @@ model User {
   WorkspaceApiKey       WorkspaceApiKey[]
   AuditLog              AuditLog[]
   guideProgress         UserGuideProgress[]
+  queuedItems           CocktailQueue[]       @relation("CocktailQueueCreatedBy")
+  queueItemsInProgress  CocktailQueue[]       @relation("CocktailQueueInProgressBy")
 
   @@map("User")
 }
@@ -683,6 +685,14 @@ model CocktailQueue {
   notes       String?
 
   inProgress Boolean @default(false)
+
+  /// Who queued the entry (session user or the creator of the API key); null for the master key and older entries.
+  createdByUserId    String?
+  createdByUser      User?     @relation("CocktailQueueCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  /// Who is making the entry; set with `inProgress`, cleared with it.
+  inProgressByUserId String?
+  inProgressByUser   User?     @relation("CocktailQueueInProgressBy", fields: [inProgressByUserId], references: [id], onDelete: SetNull)
+  inProgressAt       DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt

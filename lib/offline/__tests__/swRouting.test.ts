@@ -32,6 +32,12 @@ describe('classifySwRequest', () => {
     expect(classify('/api/public/images/my-bar/cocktail/c1')).toBe('network-only');
   });
 
+  it('leaves the live event stream to the browser (never intercepted)', () => {
+    expect(classify('/api/v1/workspaces/ws1/events')).toBe('bypass');
+    expect(classify('/api/v1/workspaces/ws1/events?x=1')).toBe('bypass');
+    expect(classify('/api/v1/workspaces/ws1/events/other')).toBe('api');
+  });
+
   it('never caches auth flows but keeps the session lookup available offline', () => {
     expect(classify('/api/auth/callback/google')).toBe('network-only');
     expect(classify('/api/auth/sign-out')).toBe('network-only');

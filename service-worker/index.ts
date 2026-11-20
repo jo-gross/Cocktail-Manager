@@ -49,9 +49,10 @@ const serwist = new Serwist({
       }),
       method: 'GET',
     },
-    // Remaining HTTP(S) GET requests (static files, fonts, external assets) → StaleWhileRevalidate
+    // Remaining HTTP(S) GET requests (static files, fonts, external assets) → StaleWhileRevalidate.
+    // `bypass` requests (event streams) match no route, so the worker leaves them to the browser.
     {
-      matcher: /^https?.*/,
+      matcher: ({ url, sameOrigin, request }) => url.protocol.startsWith('http') && classifySwRequest({ url, sameOrigin, mode: request.mode }) === 'static',
       handler: new StaleWhileRevalidate({
         cacheName: SW_CACHE_NAMES.static,
         plugins: [

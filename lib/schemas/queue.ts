@@ -20,6 +20,24 @@ export const QueueCocktailRefSchema = z
   })
   .openapi('QueueCocktailRef');
 
+export const QUEUE_ACTOR_KINDS = ['user', 'profile', 'device'] as const;
+export type QueueActorKind = (typeof QUEUE_ACTOR_KINDS)[number];
+
+/**
+ * Who queued or is making a queue item. Only `user` (a person with a session or the creator of an API key) is produced
+ * today; bar devices and profiles use the same shape later. Never contains an email.
+ */
+export const QueueActorSchema = z
+  .object({
+    kind: z.enum(QUEUE_ACTOR_KINDS),
+    id: z.string(),
+    name: z.string().openapi({ description: 'Display name (empty when the user has none).' }),
+    color: z.string().openapi({ description: 'Badge colour (`#rrggbb`), derived deterministically from the id.' }),
+  })
+  .openapi('QueueActor');
+
+export type QueueActorDto = z.infer<typeof QueueActorSchema>;
+
 /** Public queue item DTO — no Prisma-isms and no `workspaceId` (implied by the path). */
 export const QueueItemDtoSchema = z
   .object({
@@ -28,6 +46,10 @@ export const QueueItemDtoSchema = z
     notes: z.string().nullable(),
     inProgress: z.boolean(),
     createdAt: DateTimeString,
+    // Unions instead of `.nullable()`: the generator drops `null` from nullable component references.
+    origin: z.union([QueueActorSchema, z.null()]).openapi({ description: 'Who queued the item; null for the master key, removed users and older items.' }),
+    inProgressBy: z.union([QueueActorSchema, z.null()]).openapi({ description: 'Who is making the item; null when it is not in progress.' }),
+    inProgressAt: DateTimeString.nullable().openapi({ description: 'When the item was marked as in progress.' }),
   })
   .openapi('QueueItem');
 
@@ -50,10 +72,23 @@ export const QueueAddSchema = z
   })
   .openapi('QueueAddInput');
 
+/** Optional exact queue entry for "done" and "reject" (statistics add, queue remove). */
+export const QueueItemIdField = z
+  .string()
+  .min(1)
+  .max(100)
+  .optional()
+  .openapi({
+    description:
+      'Consume exactly this queue item instead of the oldest matching one (`notes` is then ignored). ' +
+      '404 when the item is gone, 409 `QUEUE_ITEM_MISMATCH` when it belongs to another cocktail.',
+  });
+
 export const QueueRemoveSchema = z
   .object({
     cocktailId: z.string().min(1).max(100),
     notes: z.string().max(MAX_QUEUE_NOTES_LENGTH).nullish().openapi({ description: 'Notes to match. Empty or "-" matches items without notes.' }),
+    queueItemId: QueueItemIdField,
   })
   .openapi('QueueRemoveInput');
 
@@ -77,9 +112,13 @@ export const queueCollectionApiDoc = {
       permission: 'QUEUE_READ',
       tags: [ApiTags.queueCore],
       summary: 'List queue',
-      description: 'List all cocktail queue items of a workspace.',
+      description:
+        'List all cocktail queue items of a workspace, oldest first. The answer carries a weak `ETag`; ' +
+        'send it as `If-None-Match` to get `304 Not Modified` without a body while nothing changed.',
       params: WorkspaceIdParam,
+      headers: z.object({ 'if-none-match': z.string().optional().openapi({ description: 'ETag of the last answer.' }) }),
       response: z.array(QueueItemDtoSchema),
+      notModified: true,
     },
   },
 } satisfies ResourceApiDoc;
@@ -92,7 +131,7 @@ export const queueAddApiDoc = {
       permission: 'QUEUE_CREATE',
       tags: [ApiTags.queueCore],
       summary: 'Add to queue',
-      description: 'Enqueue one or more identical cocktail queue items.',
+      description: 'Enqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator).',
       params: WorkspaceIdParam,
       body: QueueAddSchema,
       response: z.array(QueueItemDtoSchema),
@@ -109,11 +148,13 @@ export const queueRemoveApiDoc = {
       permission: 'QUEUE_DELETE',
       tags: [ApiTags.queueCore],
       summary: 'Remove from queue',
-      description: 'Atomically remove the oldest queue item matching the given cocktail and notes (concurrent calls each remove a different item).',
+      description:
+        'Atomically remove the oldest queue item matching the given cocktail and notes (concurrent calls each remove a different item), ' +
+        'or exactly the item `queueItemId`.',
       params: WorkspaceIdParam,
       body: QueueRemoveSchema,
       response: QueueItemDtoSchema,
-      errorResponses: { 404: 'No matching cocktail in queue.' },
+      errorResponses: { 404: 'No matching cocktail in queue, or the queue item is gone.', 409: 'The queue item belongs to another cocktail.' },
     },
   },
 } satisfies ResourceApiDoc;
@@ -126,7 +167,7 @@ export const queueItemApiDoc = {
       permission: 'QUEUE_UPDATE',
       tags: [ApiTags.queueCore],
       summary: 'Update queue item',
-      description: 'Update the in-progress state of a queue item.',
+      description: 'Update the in-progress state of a queue item. `inProgress: true` records the caller as the one making it, `false` clears it.',
       params: QueueItemParams,
       body: QueueUpdateSchema,
       response: QueueItemDtoSchema,

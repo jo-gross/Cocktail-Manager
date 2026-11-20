@@ -4,12 +4,18 @@ import { ApiV1RequestError, apiV1Mutate, alertApiV1Error } from './apiV1';
 import { addToQueue, removeFromQueue, updateQueueItem } from './queue';
 import { tourEvents } from '@lib/tours/events';
 
+/** Someone else finished or rejected the exact entry first. */
+function isQueueItemGone(error: unknown): boolean {
+  return error instanceof ApiV1RequestError && error.status === 404;
+}
+
 export async function addCocktailToStatistic({
   workspaceId,
   cocktailId,
   cardId,
   actionSource,
   notes,
+  queueItemId,
   setSubmitting,
   ignoreQueue,
   onSuccess,
@@ -20,6 +26,8 @@ export async function addCocktailToStatistic({
   cardId?: string | string[] | undefined;
   actionSource: 'SEARCH_MODAL' | 'CARD' | 'DETAIL_MODAL' | 'QUEUE';
   notes?: string;
+  /** Consume exactly this queue item (the queue panel); without it the oldest matching one. */
+  queueItemId?: string;
   ignoreQueue?: boolean;
   setSubmitting: (submitting: boolean) => void;
   onSuccess?: () => void;
@@ -33,6 +41,7 @@ export async function addCocktailToStatistic({
       actionSource,
       notes,
       ignoreQueue,
+      queueItemId,
     });
     onSuccess?.();
     tourEvents.emit('statistic.added');
@@ -40,6 +49,8 @@ export async function addCocktailToStatistic({
   } catch (error) {
     if (error instanceof ApiV1RequestError && error.code === 'STATISTIC_QUEUE_AMBIGUOUS') {
       onNotDecidableError?.(error.issues as { _min: { id: string; createdAt: Date }; cocktailId: string; notes: string }[]);
+    } else if (queueItemId && isQueueItemGone(error)) {
+      alertService.warn(i18n.t('errors:queueItemGone'));
     } else {
       alertApiV1Error(error, i18n.t('errors:addToStatistic'));
     }
@@ -83,21 +94,25 @@ export async function removeCocktailFromQueue({
   workspaceId,
   cocktailId,
   notes,
+  queueItemId,
   setSubmitting,
   reload,
 }: {
   workspaceId: string;
   cocktailId: string;
   notes?: string;
+  /** Remove exactly this queue item; without it the oldest matching one. */
+  queueItemId?: string;
   setSubmitting: (submitting: boolean) => void;
   reload?: () => void;
 }) {
   try {
     setSubmitting(true);
-    await removeFromQueue(workspaceId, { cocktailId, notes });
+    await removeFromQueue(workspaceId, { cocktailId, notes, queueItemId });
     reload?.();
   } catch (error) {
-    alertApiV1Error(error, i18n.t('errors:removeFromQueue'));
+    if (queueItemId && isQueueItemGone(error)) alertService.warn(i18n.t('errors:queueItemGone'));
+    else alertApiV1Error(error, i18n.t('errors:removeFromQueue'));
   } finally {
     setSubmitting(false);
   }
