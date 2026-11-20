@@ -106,6 +106,8 @@
   "invalidGroup": "Ungültige Gruppe",
   "groupNotFound": "Gruppe nicht gefunden",
   "groupNameTaken": "Eine Gruppe mit diesem Namen existiert bereits",
+  "stationNameTaken": "Eine Station mit diesem Namen existiert bereits",
+  "stationLimitReached": "Eine Bar kann höchstens 50 Stationen haben",
   "invalidJsonStructure": "Ungültige JSON-Struktur",
   "importCocktails": "Fehler beim Importieren der Cocktails",
   "noGroupId": "Keine Gruppen-ID",

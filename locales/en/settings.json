@@ -175,7 +175,9 @@
     "TAGS_READ": "Read tag definitions and tag categories",
     "TAGS_UPDATE": "Edit tag definitions and tag categories",
     "BACKUPS_EXPORT": "Export full workspace backups",
-    "BACKUPS_IMPORT": "Import workspace backups"
+    "BACKUPS_IMPORT": "Import workspace backups",
+    "STATIONS_READ": "Read stations",
+    "STATIONS_UPDATE": "Create, change and delete stations"
   },
   "timezone": "Time zone",
   "timezoneHelp": "Together with the day start time, determines the current bar day (active card, “out today”).",

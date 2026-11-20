@@ -83,6 +83,9 @@ export const PERMISSION_DESCRIPTIONS = {
 
   BACKUPS_EXPORT: 'Export a full workspace backup (all workspace data; access codes, preview tokens and keys are never included)',
   BACKUPS_IMPORT: 'Import a workspace backup into the workspace (creates all contained data)',
+
+  STATIONS_READ: 'Read bar stations',
+  STATIONS_UPDATE: 'Create, update, and delete bar stations',
 } satisfies Record<Permission, string>;
 
 export type PermissionName = keyof typeof PERMISSION_DESCRIPTIONS;

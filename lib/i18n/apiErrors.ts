@@ -14,6 +14,8 @@ const CODE_TO_KEY: Record<string, string> = {
   INVALID_PHASE: 'errors:invalidPhase',
   INVALID_GROUP: 'errors:invalidGroup',
   GROUP_NAME_TAKEN: 'errors:groupNameTaken',
+  STATION_NAME_TAKEN: 'errors:stationNameTaken',
+  STATION_LIMIT_REACHED: 'errors:stationLimitReached',
   GROUP_NOT_FOUND: 'errors:groupNotFound',
   GLASSES_NOT_FOUND: 'errors:glassesNotFound',
   GARNISHES_NOT_FOUND: 'errors:garnishesNotFound',

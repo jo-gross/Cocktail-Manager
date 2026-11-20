@@ -15,6 +15,7 @@
 import { z } from '@lib/openapi/zod';
 import { ApiTags } from '@lib/openapi/tags';
 import { WorkspaceIdParam, DateTimeString, DeletionResult } from '@lib/schemas/common';
+import { MAX_STATIONS } from '@lib/stations/stationRules';
 import type { ResourceApiDoc } from '@lib/openapi/types';
 
 /** Slim cocktail reference embedded in a card item (Prisma `CocktailRecipe` → `{ id, name }`). */
@@ -41,6 +42,7 @@ export const CardGroupDtoSchema = z
     name: z.string(),
     groupNumber: z.number().int().openapi({ description: 'Ordering index of the group within the card.' }),
     groupPrice: z.number().nullable().openapi({ description: 'Uniform price applied to the whole group, or null.' }),
+    stationIds: z.array(z.string()).openapi({ description: 'Ids of the bar stations the group is assigned to (empty = none).' }),
     items: z.array(CardItemDtoSchema),
   })
   .openapi('CardGroup');
@@ -91,6 +93,9 @@ export const CardGroupInputSchema = z.object({
   name: z.string().min(1).max(MAX_CARD_NAME_LENGTH),
   groupNumber: z.coerce.number().int().min(0).max(MAX_CARD_ORDER_INDEX).optional().openapi({ description: 'Ordering index; auto-assigned when omitted.' }),
   groupPrice: z.coerce.number().min(0).max(MAX_CARD_PRICE).nullish().openapi({ description: 'Uniform group price, or null.' }),
+  stationIds: z.array(CardIdString).max(MAX_STATIONS).optional().openapi({
+    description: 'Bar stations of the group (full replacement). When omitted, a group that is kept on update keeps its stations and a new group gets none.',
+  }),
   items: z.array(CardItemInputSchema).max(MAX_CARD_GROUP_ITEMS).optional().openapi({ description: 'Items in this group.' }),
 });
 
@@ -158,7 +163,10 @@ export const cardsCollectionApiDoc = {
       params: WorkspaceIdParam,
       body: CardCreateSchema,
       response: CardDtoSchema,
-      errorResponses: { 400: 'A cocktail does not exist in this workspace or appears twice in a group.', 409: 'A supplied id is already in use.' },
+      errorResponses: {
+        400: 'A cocktail or station does not exist in this workspace or a cocktail appears twice in a group.',
+        409: 'A supplied id is already in use.',
+      },
     },
   },
 } satisfies ResourceApiDoc;
@@ -182,12 +190,12 @@ export const cardsItemApiDoc = {
       tags: [ApiTags.cardsCore],
       summary: 'Update card',
       description:
-        'Replaces the card metadata and its full set of groups/items. Groups whose id belongs to this card keep their id (guest menus reference them); other groups are created, missing ones deleted.',
+        'Replaces the card metadata and its full set of groups/items. Groups whose id belongs to this card keep their id (guest menus reference them) and, unless `stationIds` is sent, their stations; other groups are created, missing ones deleted.',
       params: CardItemParams,
       body: CardUpdateSchema,
       response: CardDtoSchema,
       errorResponses: {
-        400: 'A cocktail does not exist in this workspace or appears twice in a group.',
+        400: 'A cocktail or station does not exist in this workspace or a cocktail appears twice in a group.',
         404: 'Card not found.',
         409: 'A supplied group id is already in use.',
       },
@@ -242,7 +250,7 @@ export const cardsCloneApiDoc = {
       permission: 'CARDS_CREATE',
       tags: [ApiTags.cardsLifecycle],
       summary: 'Clone card',
-      description: 'Creates a deep copy of a card (groups and items) under a new name.',
+      description: 'Creates a deep copy of a card (groups, their stations and items) under a new name.',
       params: CardItemParams,
       body: CardCloneSchema,
       response: CardDtoSchema,

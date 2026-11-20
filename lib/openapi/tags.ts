@@ -53,6 +53,7 @@ export const ApiTags = {
 
   cardsCore: 'Cards / Core',
   cardsLifecycle: 'Cards / Lifecycle',
+  stationsCore: 'Stations / Core',
 
   guestMenusCore: 'Guest Menus / Core',
   guestMenusContent: 'Guest Menus / Content',
@@ -144,6 +145,7 @@ export const OPENAPI_TAGS: OpenApiTagObject[] = [
 
   { name: ApiTags.cardsCore, ...subTag('Core', 'List, create, read, update and delete cocktail cards.', 1) },
   { name: ApiTags.cardsLifecycle, ...subTag('Lifecycle', 'Clone, archive and unarchive cards.', 2) },
+  { name: ApiTags.stationsCore, ...subTag('Core', 'Bar stations: work areas that card groups are assigned to.', 1) },
 
   { name: ApiTags.guestMenusCore, ...subTag('Core', 'Guest menus: list, create, meta data, schedule, priorities.', 1) },
   { name: ApiTags.guestMenusContent, ...subTag('Content', 'Draft document, publishing, preview and QR codes.', 2) },
@@ -229,6 +231,7 @@ export const OPENAPI_TAG_GROUPS: Array<{ name: string; tags: ApiTagName[] }> = [
   { name: 'Translations', tags: [ApiTags.contentTranslations] },
   { name: 'Units', tags: [ApiTags.unitsCore, ApiTags.unitsConversions] },
   { name: 'Cards', tags: [ApiTags.cardsCore, ApiTags.cardsLifecycle] },
+  { name: 'Stations', tags: [ApiTags.stationsCore] },
   { name: 'Guest Menus', tags: [ApiTags.guestMenusCore, ApiTags.guestMenusContent, ApiTags.guestMenusTemplates] },
   {
     name: 'Calculations',

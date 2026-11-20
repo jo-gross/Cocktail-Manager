@@ -55,6 +55,11 @@ describe('Manage overview', () => {
     expect(html.match(/href="\/workspaces\/ws\/manage\/help"/g)).toHaveLength(1);
     expect(html).toContain('data-tour="manage.help"');
     expect(html).toContain(en.overview.description.cocktails);
+    // Display: cards, stations, guest menus, monitor.
+    const display = html.slice(html.indexOf(en.section.display.replace('&', '&amp;')));
+    const displayLinks = [...display.slice(0, display.indexOf('</section>')).matchAll(/href="\/workspaces\/ws\/manage\/([a-z-]+)"/g)].map((match) => match[1]);
+    expect(displayLinks).toEqual(['cards', 'stations', 'guest-menus', 'monitor']);
+    expect(html).toContain(en.overview.description.stations);
     // Workspace = a single settings entry (members, languages and API keys live in the settings area).
     expect(html).toContain('href="/workspaces/ws/manage/settings"');
     expect(html).not.toContain('href="/workspaces/ws/manage/settings/api-keys"');
@@ -71,6 +76,7 @@ describe('Manage overview', () => {
     expect(html).toContain('href="/workspaces/ws/manage/help"');
     expect(html).not.toContain(en.section.display.replace('&', '&amp;'));
     expect(html).not.toContain('href="/workspaces/ws/manage/cards"');
+    expect(html).not.toContain('href="/workspaces/ws/manage/stations"');
     expect(html).not.toContain('href="/workspaces/ws/manage/settings"');
     expect(html).toContain('href="/workspaces/ws/manage/settings/users"');
     expect(html).toContain('href="/workspaces/ws/manage/tags"');

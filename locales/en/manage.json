@@ -213,7 +213,22 @@
     "queueDone": "Done",
     "queueStart": "Start making",
     "queueStop": "Back to the queue",
-    "queueReject": "Reject"
+    "queueReject": "Reject",
+    "station": {
+      "title": "Station",
+      "stations": "Stations",
+      "groupDisplay": "Group display",
+      "modeAll": "All",
+      "modeHighlight": "Highlight",
+      "modeOnly": "Station only",
+      "chooseStation": "Choose a station for this display.",
+      "showAll": "Show all",
+      "showOnlyStation": "Show station only",
+      "noMatch": "No group on this card belongs to the chosen station.",
+      "hiddenGroups_one": "{{count}} more group is hidden.",
+      "hiddenGroups_other": "{{count}} more groups are hidden.",
+      "groupOf": "Station: {{stations}}"
+    }
   },
   "statistics": {
     "today": "Today",
@@ -276,5 +291,52 @@
   "densityReduced": "Reduced",
   "densityWide": "Wide",
   "itemSpecialPrice": "Special price",
-  "removeItemSpecialPrice": "Remove special price"
+  "removeItemSpecialPrice": "Remove special price",
+  "stations": {
+    "title": "Stations",
+    "intro": "Stations are the work areas of the bar, for example \"Counter\" or \"Tiki\". In the card editor every group gets its stations. The bartender view can then highlight the groups of a station or show only them.",
+    "add": "Add station",
+    "newName": "Name of the new station",
+    "name": "Station name",
+    "color": "Colour",
+    "colorOf": "Colour of {{name}}",
+    "noColor": "No colour",
+    "empty": "No stations yet.",
+    "groupCount_one": "{{count}} group",
+    "groupCount_other": "{{count}} groups",
+    "dragToReorder": "Drag to reorder",
+    "moveUp": "Move {{name}} up",
+    "moveDown": "Move {{name}} down",
+    "delete": "Delete {{name}}",
+    "deleteTitle": "Delete station",
+    "deleteQuestion": "Really delete the station \"{{name}}\"?",
+    "deleteGroups_one": "{{count}} card group loses this station. The group itself stays.",
+    "deleteGroups_other": "{{count}} card groups lose this station. The groups themselves stay.",
+    "deleteNoGroups": "No card group is assigned to this station.",
+    "limitReached": "The maximum of {{count}} stations is reached.",
+    "created": "Station created",
+    "saved": "Station saved",
+    "deleted": "Station deleted",
+    "errors": {
+      "load": "Could not load the stations",
+      "save": "Could not save the station",
+      "delete": "Could not delete the station"
+    },
+    "colors": {
+      "red": "Red",
+      "orange": "Orange",
+      "amber": "Amber",
+      "lime": "Lime",
+      "green": "Green",
+      "teal": "Teal",
+      "cyan": "Cyan",
+      "blue": "Blue",
+      "indigo": "Indigo",
+      "violet": "Violet",
+      "pink": "Pink",
+      "gray": "Grey"
+    },
+    "groupStations": "Stations",
+    "groupStationsHint": "The bartender view can highlight the groups of a station or show only them."
+  }
 }

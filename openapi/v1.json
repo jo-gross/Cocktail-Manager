@@ -108,7 +108,9 @@
           "TAGS_READ",
           "TAGS_UPDATE",
           "BACKUPS_EXPORT",
-          "BACKUPS_IMPORT"
+          "BACKUPS_IMPORT",
+          "STATIONS_READ",
+          "STATIONS_UPDATE"
         ],
         "description": "Granular API-key permission scopes. See Authentication → Permissions for the full matrix."
       },
@@ -2689,7 +2691,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "maxItems": 58,
+            "maxItems": 60,
             "description": "Permission scopes to grant the key (duplicates are ignored)."
           }
         },
@@ -3539,6 +3541,13 @@
             ],
             "description": "Uniform price applied to the whole group, or null."
           },
+          "stationIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the bar stations the group is assigned to (empty = none)."
+          },
           "items": {
             "type": "array",
             "items": {
@@ -3551,6 +3560,7 @@
           "name",
           "groupNumber",
           "groupPrice",
+          "stationIds",
           "items"
         ]
       },
@@ -3648,6 +3658,16 @@
                   "minimum": 0,
                   "maximum": 1000000,
                   "description": "Uniform group price, or null."
+                },
+                "stationIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "maxItems": 50,
+                  "description": "Bar stations of the group (full replacement). When omitted, a group that is kept on update keeps its stations and a new group gets none."
                 },
                 "items": {
                   "type": "array",
@@ -3747,6 +3767,16 @@
                   "minimum": 0,
                   "maximum": 1000000,
                   "description": "Uniform group price, or null."
+                },
+                "stationIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "maxItems": 50,
+                  "description": "Bar stations of the group (full replacement). When omitted, a group that is kept on update keeps its stations and a new group gets none."
                 },
                 "items": {
                   "type": "array",
@@ -10602,6 +10632,118 @@
           "contentLocales",
           "onboardingChecklistSkipped"
         ]
+      },
+      "Station": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Colour from the fixed station palette (#rrggbb), or null for none."
+          },
+          "sortOrder": {
+            "type": "integer",
+            "description": "Position in the station list, starting at 0."
+          },
+          "groupCount": {
+            "type": "integer",
+            "description": "Number of card groups assigned to the station."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "sortOrder",
+          "groupCount"
+        ]
+      },
+      "StationCreateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Name, unique per workspace ignoring case (1–60 characters).",
+            "example": "Tresen"
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "#e5484d",
+              "#cf6a0a",
+              "#ad7d0a",
+              "#64931d",
+              "#2d9741",
+              "#0e9488",
+              "#0f91a5",
+              "#3b82f6",
+              "#6373f0",
+              "#8b5cf6",
+              "#d6409f",
+              "#7c8798",
+              null
+            ],
+            "description": "Colour from the fixed station palette (#rrggbb), or null for none.",
+            "example": "#e5484d"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "StationUpdateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Name, unique per workspace ignoring case (1–60 characters).",
+            "example": "Tresen"
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "#e5484d",
+              "#cf6a0a",
+              "#ad7d0a",
+              "#64931d",
+              "#2d9741",
+              "#0e9488",
+              "#0f91a5",
+              "#3b82f6",
+              "#6373f0",
+              "#8b5cf6",
+              "#d6409f",
+              "#7c8798",
+              null
+            ],
+            "description": "Colour from the fixed station palette (#rrggbb), or null for none.",
+            "example": "#e5484d"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 49,
+            "description": "New position in the station list (0 = first); the other stations move up or down accordingly."
+          }
+        }
       },
       "AdvancedStatisticsCocktailRanking": {
         "type": "object",
@@ -18225,7 +18367,7 @@
             }
           },
           "400": {
-            "description": "A cocktail does not exist in this workspace or appears twice in a group.",
+            "description": "A cocktail or station does not exist in this workspace or a cocktail appears twice in a group.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18390,7 +18532,7 @@
       },
       "put": {
         "summary": "Update card",
-        "description": "**Required API-key permission:** `CARDS_UPDATE` — Update cocktail cards\n\nReplaces the card metadata and its full set of groups/items. Groups whose id belongs to this card keep their id (guest menus reference them); other groups are created, missing ones deleted.",
+        "description": "**Required API-key permission:** `CARDS_UPDATE` — Update cocktail cards\n\nReplaces the card metadata and its full set of groups/items. Groups whose id belongs to this card keep their id (guest menus reference them) and, unless `stationIds` is sent, their stations; other groups are created, missing ones deleted.",
         "tags": [
           "Cards / Core"
         ],
@@ -18454,7 +18596,7 @@
             }
           },
           "400": {
-            "description": "A cocktail does not exist in this workspace or appears twice in a group.",
+            "description": "A cocktail or station does not exist in this workspace or a cocktail appears twice in a group.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18740,7 +18882,7 @@
     "/api/v1/workspaces/{workspaceId}/cards/{cardId}/clone": {
       "post": {
         "summary": "Clone card",
-        "description": "**Required API-key permission:** `CARDS_CREATE` — Create cocktail cards\n\nCreates a deep copy of a card (groups and items) under a new name.",
+        "description": "**Required API-key permission:** `CARDS_CREATE` — Create cocktail cards\n\nCreates a deep copy of a card (groups, their stations and items) under a new name.",
         "tags": [
           "Cards / Lifecycle"
         ],
@@ -30095,6 +30237,451 @@
         "x-required-permission": "WORKSPACE_UPDATE"
       }
     },
+    "/api/v1/workspaces/{workspaceId}/stations": {
+      "get": {
+        "summary": "List stations",
+        "description": "**Required API-key permission:** `STATIONS_READ` — Read bar stations\n\nLists the stations of a workspace in display order.",
+        "tags": [
+          "Stations / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "STATIONS_READ"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List stations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Station"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "STATIONS_READ"
+      },
+      "post": {
+        "summary": "Create station",
+        "description": "**Required API-key permission:** `STATIONS_UPDATE` — Create, update, and delete bar stations\n\nCreates a station at the end of the list. A workspace has at most 50 stations.",
+        "tags": [
+          "Stations / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "STATIONS_UPDATE"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StationCreateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Create station",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Station"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATION_NAME_TAKEN: a station with this name exists (case is ignored). STATION_LIMIT_REACHED: the workspace already has 50 stations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "STATIONS_UPDATE"
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/stations/{stationId}": {
+      "patch": {
+        "summary": "Update station",
+        "description": "**Required API-key permission:** `STATIONS_UPDATE` — Create, update, and delete bar stations\n\nRenames, recolours or moves a station. Omitted fields keep their value.",
+        "tags": [
+          "Stations / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "STATIONS_UPDATE"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "stationId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StationUpdateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Update station",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Station"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Station not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "STATION_NAME_TAKEN: a station with this name exists (case is ignored).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "STATIONS_UPDATE"
+      },
+      "delete": {
+        "summary": "Delete station",
+        "description": "**Required API-key permission:** `STATIONS_UPDATE` — Create, update, and delete bar stations\n\nDeletes the station and removes it from all card groups. The groups themselves stay.",
+        "tags": [
+          "Stations / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "STATIONS_UPDATE"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "stationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Delete station",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DeletionResult"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Station not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "STATIONS_UPDATE"
+      }
+    },
     "/api/v1/workspaces/{workspaceId}/statistics/advanced/cocktails": {
       "get": {
         "summary": "Advanced cocktail ranking",
@@ -35157,6 +35744,12 @@
       "x-position": 2
     },
     {
+      "name": "Stations / Core",
+      "description": "Bar stations: work areas that card groups are assigned to.",
+      "x-displayName": "Core",
+      "x-position": 1
+    },
+    {
       "name": "Guest Menus / Core",
       "description": "Guest menus: list, create, meta data, schedule, priorities.",
       "x-displayName": "Core",
@@ -35401,6 +35994,12 @@
       "tags": [
         "Cards / Core",
         "Cards / Lifecycle"
+      ]
+    },
+    {
+      "name": "Stations",
+      "tags": [
+        "Stations / Core"
       ]
     },
     {

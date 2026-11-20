@@ -71,6 +71,9 @@ export function selectTemplateContent(data: BackupImportData, mode: TemplateAppl
   const garnishes = new Set([...picked.garnishes, ...recipeGarnishes.map((row) => row.garnishId)]);
   const ingredientRows = data.ingredient.filter((row) => ingredients.has(row.id));
   const tags = new Set([...cocktailRows, ...ingredientRows].flatMap((row) => row.tags));
+  // Stations only come along with a card group that uses them.
+  const groupStations = data.cocktailCardGroupStations?.filter((row) => groups.has(row.groupId));
+  const stations = new Set(groupStations?.map((row) => row.stationId));
 
   return {
     ...data,
@@ -102,6 +105,8 @@ export function selectTemplateContent(data: BackupImportData, mode: TemplateAppl
     // Guest menus built on a selected card come along (without custom designs: they fall back to the built-in template).
     guestMenus: data.guestMenus?.filter((menu) => menu.sourceMode === 'FIXED_CARD' && menu.sourceCardId != null && cards.has(menu.sourceCardId)),
     guestMenuTemplates: [],
+    barStations: data.barStations?.filter((row) => stations.has(row.id)),
+    cocktailCardGroupStations: groupStations,
   };
 }
 

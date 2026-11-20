@@ -31,6 +31,9 @@ import { tourTarget } from '@lib/tours/targets';
 import { useTourAction } from '@components/tour/TourContext';
 import { BarOnboardingOffers } from '@components/tour/BarOnboardingOffers';
 import { WorkspaceStatusBanner } from '@components/onboarding/WorkspaceStatusBanner';
+import { CardGroupList } from '@components/bar/CardGroupList';
+import { StationViewOptions } from '@components/bar/StationViewOptions';
+import { useCardGroupDisplay, useStationView } from '@components/bar/useCardGroupDisplay';
 import { QueuePanel } from '@components/queue/QueuePanel';
 import { QueueViewOptions } from '@components/queue/QueueViewOptions';
 import { useLiveQueue } from '@components/queue/useLiveQueue';
@@ -39,9 +42,6 @@ import {
   Button,
   Card,
   CardBody,
-  Collapse,
-  CollapseContent,
-  CollapseTitle,
   Divider,
   Dropdown,
   DropdownContent,
@@ -53,9 +53,6 @@ import {
   Toggle,
   Tooltip,
 } from '@components/ui';
-
-/** Collapse state key of the virtual "Nur auf Gästekarte" group. */
-const GUEST_MENU_EXTRAS_GROUP_ID = '__guest-menu-extras';
 
 const OverviewPage: NextPageWithPullToRefresh = () => {
   const modalContext = useContext(ModalContext);
@@ -81,7 +78,6 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   const [showRating, setShowRating] = useState(false);
   const [showSettingsAtBottom, setShowSettingsAtBottom] = useState(false);
   const [showGuestMenuExtras, setShowGuestMenuExtras] = useState(false);
-  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Set<string>>(new Set());
 
   const [cocktailCards, setCocktailCards] = useState<CardSummaryDto[]>([]);
   const [loadingCards, setLoadingCards] = useState(true);
@@ -167,6 +163,10 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
     showGuestMenuExtras && selectedCard && guestMenuExtras?.cardId === selectedCard.id && guestMenuExtras.extras.cocktailIds.length > 0
       ? guestMenuExtras.extras
       : undefined;
+
+  // Stations: which groups of the card are shown, highlighted and open (choice per workspace in this browser)
+  const stationView = useStationView(typeof workspaceId === 'string' ? workspaceId : undefined);
+  const cardGroupDisplay = useCardGroupDisplay(selectedCard, stationView.stations, stationView.display);
 
   // Prefetch complete card data and cocktails for offline use
   useEffect(() => {
@@ -496,133 +496,20 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
                       <CocktailRecipeCardSkeleton key={`card-skeleton-${index}`} showImage={showImage} />
                     ))}
                   </div>
-                ) : (selectedCard?.groups ?? []).length == 0 ? (
+                ) : selectedCard ? (
+                  <CardGroupList
+                    card={selectedCard}
+                    guestMenuExtras={visibleGuestMenuExtras}
+                    stations={stationView.stations}
+                    state={cardGroupDisplay}
+                    lessItems={lessItems}
+                    itemOptions={{ showImage, showTags, showStatisticActions, showDescription, showNotes, showHistory, showRating }}
+                    itemRefs={cocktailItemRefs}
+                  />
+                ) : (
                   <PageCenter>
                     <div className={'text-center'}>{t('entity:noGroupsOnCard')}</div>
                   </PageCenter>
-                ) : (
-                  selectedCard?.groups
-                    ?.sort((a, b) => a.groupNumber - b.groupNumber)
-                    .map((group) => (
-                      <Collapse
-                        key={`card-${selectedCard.id}-group-${group.id}`}
-                        arrow
-                        open={!collapsedGroupIds.has(group.id)}
-                        className="rounded-xl print:p-1"
-                      >
-                        <CollapseTitle
-                          className="text-center text-2xl font-bold"
-                          onClick={() =>
-                            setCollapsedGroupIds((previous) => {
-                              const next = new Set(previous);
-                              if (next.has(group.id)) {
-                                next.delete(group.id);
-                              } else {
-                                next.add(group.id);
-                              }
-                              return next;
-                            })
-                          }
-                        >
-                          {group.name}
-                          {group.groupPrice != undefined ? t('common:groupPriceSuffix', { price: group.groupPrice }) : ''}
-                        </CollapseTitle>
-                        <CollapseContent>
-                          <div
-                            className={`grid ${lessItems ? '2xl:grid-cols-5' : '2xl:grid-cols-6'} ${lessItems ? 'xl:grid-cols-3' : 'xl:grid-cols-4'} ${lessItems ? 'md:grid-cols-2' : 'md:grid-cols-3'} ${lessItems ? 'xs:grid-cols-1' : 'xs:grid-cols-2'} grid-cols-1 gap-3 p-0`}
-                          >
-                            {group.items.length == 0 ? (
-                              <div className={'col-span-full text-center'}>{t('common:emptyEntriesPresent')}</div>
-                            ) : (
-                              group.items
-                                ?.sort((a, b) => a.itemNumber - b.itemNumber)
-                                .map((groupItem, index) => {
-                                  const cocktailId = groupItem.cocktail?.id;
-                                  if (cocktailId != undefined) {
-                                    return (
-                                      <CocktailRecipeCardItem
-                                        key={`card-${selectedCard.id}-group-${group.id}-cocktail-${cocktailId}-${index}`}
-                                        ref={(el) => {
-                                          cocktailItemRefs.current[cocktailId] = el;
-                                        }}
-                                        showImage={showImage}
-                                        showTags={showTags}
-                                        showDetailsOnClick={true}
-                                        showPrice={groupItem.specialPrice == undefined && group.groupPrice == undefined}
-                                        specialPrice={groupItem.specialPrice ?? group.groupPrice ?? undefined}
-                                        cocktailRecipe={cocktailId}
-                                        showStatisticActions={showStatisticActions}
-                                        showDescription={showDescription}
-                                        showNotes={showNotes}
-                                        showHistory={showHistory}
-                                        showRating={showRating}
-                                      />
-                                    );
-                                  } else {
-                                    return (
-                                      <div
-                                        key={`card-${selectedCard.id}-group-${group.id}-cocktail-missing-${index}`}
-                                        className="text-center text-sm opacity-70"
-                                      >
-                                        {t('manage:overview.cocktailUnavailable')}
-                                      </div>
-                                    );
-                                  }
-                                })
-                            )}
-                          </div>
-                        </CollapseContent>
-                      </Collapse>
-                    ))
-                )}
-                {!loadingGroups && selectedCard && visibleGuestMenuExtras ? (
-                  <Collapse arrow open={!collapsedGroupIds.has(GUEST_MENU_EXTRAS_GROUP_ID)} className="rounded-xl print:p-1">
-                    <CollapseTitle
-                      className="text-center text-2xl font-bold"
-                      onClick={() =>
-                        setCollapsedGroupIds((previous) => {
-                          const next = new Set(previous);
-                          if (next.has(GUEST_MENU_EXTRAS_GROUP_ID)) {
-                            next.delete(GUEST_MENU_EXTRAS_GROUP_ID);
-                          } else {
-                            next.add(GUEST_MENU_EXTRAS_GROUP_ID);
-                          }
-                          return next;
-                        })
-                      }
-                    >
-                      {t('manage:overview.guestMenuExtras')}
-                      <div className="text-sm font-normal opacity-70">
-                        {t('manage:overview.guestMenuExtrasHint', { menu: visibleGuestMenuExtras.menus.map((menu) => menu.name).join(', ') })}
-                      </div>
-                    </CollapseTitle>
-                    <CollapseContent>
-                      <div
-                        className={`grid ${lessItems ? '2xl:grid-cols-5' : '2xl:grid-cols-6'} ${lessItems ? 'xl:grid-cols-3' : 'xl:grid-cols-4'} ${lessItems ? 'md:grid-cols-2' : 'md:grid-cols-3'} ${lessItems ? 'xs:grid-cols-1' : 'xs:grid-cols-2'} grid-cols-1 gap-3 p-0`}
-                      >
-                        {visibleGuestMenuExtras.cocktailIds.map((cocktailId) => (
-                          <CocktailRecipeCardItem
-                            key={`card-${selectedCard.id}-guest-menu-extra-${cocktailId}`}
-                            ref={(el) => {
-                              cocktailItemRefs.current[cocktailId] = el;
-                            }}
-                            showImage={showImage}
-                            showTags={showTags}
-                            showDetailsOnClick={true}
-                            showPrice={true}
-                            cocktailRecipe={cocktailId}
-                            showStatisticActions={showStatisticActions}
-                            showDescription={showDescription}
-                            showNotes={showNotes}
-                            showHistory={showHistory}
-                            showRating={showRating}
-                          />
-                        ))}
-                      </div>
-                    </CollapseContent>
-                  </Collapse>
-                ) : (
-                  <></>
                 )}
               </div>
             )}
@@ -912,6 +799,13 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
                         </FormControl>
                       </div>
                     </div>
+
+                    {stationView.stations.length > 0 ? (
+                      <>
+                        <Divider />
+                        <StationViewOptions stations={stationView.stations} preference={stationView.preference} setPreference={stationView.setPreference} />
+                      </>
+                    ) : null}
 
                     <Divider />
 

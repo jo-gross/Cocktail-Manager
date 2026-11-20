@@ -47,6 +47,7 @@ const FOREIGN_ID_OVERRIDES: Record<string, Override> = {
   [`POST ${WS}/cocktails/export/json`]: { body: (ids) => ({ cocktailIds: [ids.cocktailId], ids: [ids.cocktailId] }) },
   [`POST ${WS}/calculations/groups/assign`]: { body: (ids) => ({ calculationIds: [ids.calculationId], groupId: ids.groupId }) },
   [`PUT ${WS}/guest-menus/reorder`]: { body: (ids) => ({ ids: [ids.menuId], menuIds: [ids.menuId] }) },
+  [`POST ${WS}/cards`]: { body: (ids) => ({ groups: [{ name: 'Foreign station', stationIds: [ids.stationId] }] }) },
 };
 
 /** Operations whose path params are not tenant-entity ids (or name the caller's own data). */

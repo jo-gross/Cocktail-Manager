@@ -175,7 +175,9 @@
     "TAGS_READ": "Tag-Definitionen und Tag-Kategorien lesen",
     "TAGS_UPDATE": "Tag-Definitionen und Tag-Kategorien bearbeiten",
     "BACKUPS_EXPORT": "Vollständige Workspace-Backups exportieren",
-    "BACKUPS_IMPORT": "Workspace-Backups importieren"
+    "BACKUPS_IMPORT": "Workspace-Backups importieren",
+    "STATIONS_READ": "Stationen lesen",
+    "STATIONS_UPDATE": "Stationen anlegen, ändern und löschen"
   },
   "timezone": "Zeitzone",
   "timezoneHelp": "Bestimmt zusammen mit dem Tagesbeginn, welcher Bartag gerade ist (aktive Karte, „heute aus“).",

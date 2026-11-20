@@ -213,7 +213,22 @@
     "queueDone": "Erledigt",
     "queueStart": "Wird gemacht",
     "queueStop": "Zurück in die Warteschlange",
-    "queueReject": "Ablehnen"
+    "queueReject": "Ablehnen",
+    "station": {
+      "title": "Station",
+      "stations": "Stationen",
+      "groupDisplay": "Gruppenanzeige",
+      "modeAll": "Alle",
+      "modeHighlight": "Hervorheben",
+      "modeOnly": "Nur Station",
+      "chooseStation": "Für diese Anzeige eine Station wählen.",
+      "showAll": "Alle anzeigen",
+      "showOnlyStation": "Nur Station anzeigen",
+      "noMatch": "Auf dieser Karte gehört keine Gruppe zur gewählten Station.",
+      "hiddenGroups_one": "{{count}} weitere Gruppe ist ausgeblendet.",
+      "hiddenGroups_other": "{{count}} weitere Gruppen sind ausgeblendet.",
+      "groupOf": "Station: {{stations}}"
+    }
   },
   "statistics": {
     "today": "Heute",
@@ -276,5 +291,52 @@
   "densityReduced": "Reduziert",
   "densityWide": "Breit",
   "itemSpecialPrice": "Sonderpreis",
-  "removeItemSpecialPrice": "Sonderpreis entfernen"
+  "removeItemSpecialPrice": "Sonderpreis entfernen",
+  "stations": {
+    "title": "Stationen",
+    "intro": "Stationen sind die Arbeitsbereiche der Bar, zum Beispiel „Tresen“ oder „Tiki“. Im Karten-Editor bekommt jede Gruppe ihre Stationen. In der Bartender-Ansicht lassen sich die Gruppen einer Station dann hervorheben oder allein anzeigen.",
+    "add": "Station hinzufügen",
+    "newName": "Name der neuen Station",
+    "name": "Name der Station",
+    "color": "Farbe",
+    "colorOf": "Farbe von {{name}}",
+    "noColor": "Keine Farbe",
+    "empty": "Noch keine Stationen angelegt.",
+    "groupCount_one": "{{count}} Gruppe",
+    "groupCount_other": "{{count}} Gruppen",
+    "dragToReorder": "Ziehen zum Sortieren",
+    "moveUp": "{{name}} nach oben",
+    "moveDown": "{{name}} nach unten",
+    "delete": "{{name}} löschen",
+    "deleteTitle": "Station löschen",
+    "deleteQuestion": "Soll die Station „{{name}}“ wirklich gelöscht werden?",
+    "deleteGroups_one": "{{count}} Kartengruppe verliert diese Station. Die Gruppe selbst bleibt erhalten.",
+    "deleteGroups_other": "{{count}} Kartengruppen verlieren diese Station. Die Gruppen selbst bleiben erhalten.",
+    "deleteNoGroups": "Der Station ist keine Kartengruppe zugeordnet.",
+    "limitReached": "Die Höchstzahl von {{count}} Stationen ist erreicht.",
+    "created": "Station angelegt",
+    "saved": "Station gespeichert",
+    "deleted": "Station gelöscht",
+    "errors": {
+      "load": "Stationen konnten nicht geladen werden",
+      "save": "Station konnte nicht gespeichert werden",
+      "delete": "Station konnte nicht gelöscht werden"
+    },
+    "colors": {
+      "red": "Rot",
+      "orange": "Orange",
+      "amber": "Bernstein",
+      "lime": "Limette",
+      "green": "Grün",
+      "teal": "Petrol",
+      "cyan": "Türkis",
+      "blue": "Blau",
+      "indigo": "Indigo",
+      "violet": "Violett",
+      "pink": "Pink",
+      "gray": "Grau"
+    },
+    "groupStations": "Stationen",
+    "groupStationsHint": "Die Bartender-Ansicht kann die Gruppen einer Station hervorheben oder allein anzeigen."
+  }
 }

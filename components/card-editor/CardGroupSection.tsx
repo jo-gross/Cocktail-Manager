@@ -8,6 +8,8 @@ import CocktailRecipeCardItem from '@components/cocktails/CocktailRecipeCardItem
 import { SearchModal } from '@components/modals/SearchModal';
 import { DeleteConfirmationModal } from '@components/modals/DeleteConfirmationModal';
 import type { CocktailSummaryDto } from '@lib/schemas/cocktails';
+import type { StationDto } from '@lib/schemas/stations';
+import { StationToggleChips } from '@components/stations/StationChip';
 import { useTranslation } from 'react-i18next';
 import { Button, ButtonGroup, Card, CardBody, Collapse, CollapseContent, CollapseTitle, Input, InputAddon } from '@components/ui';
 import { FormField } from '@components/forms/FormField';
@@ -36,6 +38,9 @@ interface CardGroupSectionProps {
   onFieldChange: React.ChangeEventHandler<HTMLInputElement>;
   onFieldBlur: React.FocusEventHandler<HTMLInputElement>;
   onRemoveGroup: () => void;
+  /** Stations of the bar; the selection is only shown when there are any. */
+  stations?: StationDto[];
+  onStationsChange?: (stationIds: string[]) => void;
   onReorderItems: (items: CardEditorGroup['items']) => void;
   openModal: (modal: React.ReactNode) => void;
 }
@@ -55,6 +60,8 @@ export function CardGroupSection({
   onFieldChange,
   onFieldBlur,
   onRemoveGroup,
+  stations = [],
+  onStationsChange,
   onReorderItems,
   openModal,
 }: CardGroupSectionProps) {
@@ -119,6 +126,19 @@ export function CardGroupSection({
       </ButtonGroup>
     </FormField>
   );
+
+  const stationsField =
+    stations.length > 0 ? (
+      <FormField label={t('stations.groupStations')} hint={t('stations.groupStationsHint')}>
+        <StationToggleChips
+          stations={stations}
+          selectedIds={group.stationIds ?? []}
+          disabled={isArchived}
+          label={`${t('stations.groupStations')}: ${group.name || t('group')}`}
+          onChange={(stationIds) => onStationsChange?.(stationIds)}
+        />
+      </FormField>
+    ) : null;
 
   // Reordering happens via the drag handle (touch, mouse, keyboard) – no extra up/down buttons.
   const actionButtons = !isArchived ? (
@@ -210,6 +230,7 @@ export function CardGroupSection({
             {actionButtons}
           </div>
         )}
+        {stationsField}
 
         <FieldArray name={`groups.${groupIndex}.items`}>
           {({ push: pushItem, remove: removeItem }) => (

@@ -11,7 +11,7 @@ import { ManageProfileButton } from '@components/manage/ManageProfileButton';
 import { NotificationBadge } from '@components/manage/NotificationBadge';
 import { WorkspaceLogo } from '@components/workspaces/WorkspaceLogo';
 import { FaCalculator, FaCocktail, FaGlassMartiniAlt, FaUsers } from 'react-icons/fa';
-import { LuCitrus, LuHistory, LuLifeBuoy, LuMonitorPlay, LuShieldAlert } from 'react-icons/lu';
+import { LuCitrus, LuHistory, LuLifeBuoy, LuMapPin, LuMonitorPlay, LuShieldAlert } from 'react-icons/lu';
 import { PiBeerBottleBold, PiCards } from 'react-icons/pi';
 import { FaGear } from 'react-icons/fa6';
 import { IoMdStats } from 'react-icons/io';
@@ -187,6 +187,12 @@ export default function ManagePage() {
                   link={`/workspaces/${workspaceId}/manage/cards`}
                   tourTarget="manage.cards"
                   badge={newBadge('manage.cards')}
+                />
+                <ManageLink
+                  icon={<LuMapPin />}
+                  title={t('nav:stations')}
+                  description={t('nav:overview.description.stations')}
+                  link={`/workspaces/${workspaceId}/manage/stations`}
                 />
                 <ManageLink
                   icon={<MdOutlineMenuBook />}

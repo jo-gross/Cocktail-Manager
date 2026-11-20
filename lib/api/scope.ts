@@ -30,6 +30,7 @@ const finders = {
     db.tagCategory.findMany({ where: { id: { in: ids }, workspaceId }, select: { id: true } }),
   signageSlide: (db: Db, ids: string[], workspaceId: string): IdRows =>
     db.signageSlide.findMany({ where: { id: { in: ids }, workspaceId }, select: { id: true } }),
+  station: (db: Db, ids: string[], workspaceId: string): IdRows => db.barStation.findMany({ where: { id: { in: ids }, workspaceId }, select: { id: true } }),
 } as const;
 
 export type ScopedEntity = keyof typeof finders;
@@ -48,6 +49,7 @@ const LABELS: Record<ScopedEntity, string> = {
   guestMenu: 'Guest menu',
   tagCategory: 'Tag category',
   signageSlide: 'Signage slide',
+  station: 'Station',
 };
 
 export type IdRefs = Partial<Record<ScopedEntity, Iterable<string | null | undefined>>>;

@@ -63,6 +63,9 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
     data: { name: name('card'), workspaceId, groups: { create: { name: name('card group'), items: { create: { cocktailId: cocktail.id } } } } },
     include: { groups: true },
   });
+  const station = await prisma.barStation.create({
+    data: { workspaceId, name: name('station'), color: '#e5484d', groups: { create: { groupId: card.groups[0]!.id } } },
+  });
   const calculationGroup = await prisma.cocktailCalculationGroup.create({ data: { name: name('calc group'), workspaceId } });
   const calculation = await prisma.cocktailCalculation.create({
     data: {
@@ -120,6 +123,7 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
       ratingId: rating.id,
       cardId: card.id,
       cardGroupId: card.groups[0]!.id,
+      stationId: station.id,
       groupId: calculationGroup.id,
       calculationId: calculation.id,
       queueItemId: queueItem.id,

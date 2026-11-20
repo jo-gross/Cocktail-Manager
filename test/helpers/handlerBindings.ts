@@ -30,6 +30,7 @@ import * as onboarding from '@lib/api/v1/onboarding';
 import * as queue from '@lib/api/v1/queue';
 import * as ratings from '@lib/api/v1/ratings';
 import * as signage from '@lib/api/v1/signage';
+import * as stations from '@lib/api/v1/stations';
 import * as statistics from '@lib/api/v1/statistics';
 import * as statisticsAdvanced from '@lib/api/v1/statisticsAdvanced';
 import * as tags from '@lib/api/v1/tags';
@@ -136,6 +137,7 @@ import { portalHandoffApiDoc } from '@lib/schemas/portalHandoff';
 import { meApiDoc } from '@lib/schemas/me';
 import { queueAddApiDoc, queueCollectionApiDoc, queueItemApiDoc, queueRemoveApiDoc } from '@lib/schemas/queue';
 import { ratingsCollectionApiDoc, ratingsItemApiDoc } from '@lib/schemas/ratings';
+import { stationsCollectionApiDoc, stationsItemApiDoc } from '@lib/schemas/stations';
 import {
   signageApiDoc,
   signageGuestMenuSlideItemApiDoc,
@@ -286,6 +288,8 @@ export const handlerBindings: HandlerBinding[] = [
   { apiDoc: signageGuestMenuSlidesApiDoc, handler: signage.guestMenuSlidesHandler },
   { apiDoc: signageGuestMenuSlideItemApiDoc, handler: signage.guestMenuSlideItemHandler },
   { apiDoc: signageKeyApiDoc, handler: signage.signageKeyHandler },
+  { apiDoc: stationsCollectionApiDoc, handler: stations.collectionHandler },
+  { apiDoc: stationsItemApiDoc, handler: stations.itemHandler },
   { apiDoc: statisticsCocktailsCollectionApiDoc, handler: statistics.cocktailsCollectionHandler },
   { apiDoc: statisticsCocktailsAddApiDoc, handler: statistics.cocktailsAddHandler },
   { apiDoc: statisticsCocktailsItemApiDoc, handler: statistics.cocktailsItemHandler },

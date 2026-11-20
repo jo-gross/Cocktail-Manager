@@ -260,6 +260,7 @@ model Workspace {
   GuestMenuTemplate                 GuestMenuTemplate[]
   TagCategory                       TagCategory[]
   TagDefinition                     TagDefinition[]
+  BarStation                        BarStation[]
   entitlement                       WorkspaceEntitlement?
 
   @@index([updatedAt])
@@ -539,13 +540,40 @@ model CocktailCard {
 }
 
 model CocktailCardGroup {
-  id             String                  @id @default(cuid())
-  groupNumber    Int                     @default(autoincrement())
+  id             String                     @id @default(cuid())
+  groupNumber    Int                        @default(autoincrement())
   name           String
   cocktailCardId String
   groupPrice     Float?
-  cocktailCard   CocktailCard            @relation(fields: [cocktailCardId], references: [id], onDelete: Cascade)
+  cocktailCard   CocktailCard               @relation(fields: [cocktailCardId], references: [id], onDelete: Cascade)
   items          CocktailCardGroupItem[]
+  stations       CocktailCardGroupStation[]
+}
+
+/// Work area of a bar ("Tresen", "Tiki", …). Card groups are assigned to stations; the bartender view highlights or
+/// filters by them (docs/plans/DEVICE-ACCESS-PLAN.md §7). Names are unique per workspace, ignoring case (enforced under
+/// the `stations` workspace lock, see lib/api/controllers/stations.ts).
+model BarStation {
+  id          String                     @id @default(cuid())
+  workspaceId String
+  workspace   Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  /// Hex value from the fixed palette in lib/stations/palette.ts; null = no colour.
+  color       String?
+  sortOrder   Int                        @default(0)
+  groups      CocktailCardGroupStation[]
+
+  @@index([workspaceId])
+}
+
+model CocktailCardGroupStation {
+  groupId   String
+  group     CocktailCardGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  stationId String
+  station   BarStation        @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, stationId])
+  @@index([stationId])
 }
 
 model CocktailCardGroupItem {
@@ -780,6 +808,8 @@ enum Permission {
   TAGS_UPDATE
   BACKUPS_EXPORT
   BACKUPS_IMPORT
+  STATIONS_READ
+  STATIONS_UPDATE
 }
 
 model WorkspaceApiKey {
