@@ -14,7 +14,7 @@ import type { DeviceSessionDto } from '@lib/schemas/devices';
 import { getTranslations, getWorkspace } from '@lib/network/workspaces';
 import { upsertUserSettingRequest } from '@lib/network/userSettings';
 import { ApiV1RequestError, alertApiV1Error } from '@lib/network/apiV1';
-import { fetchDeviceSession, unpairThisDevice } from '@lib/network/devices';
+import { fetchDeviceSession, lockOperator, signInOperator, unpairThisDevice } from '@lib/network/devices';
 import { getActiveLocale, i18n } from '@lib/i18n/client';
 import { normalizeLocale, type AppLocale } from '@lib/i18n/locales';
 import { resolveLabelOrNull } from '@lib/i18n/labelFallback';
@@ -24,9 +24,18 @@ import type { UserSettingUpdateInput } from '@lib/schemas/userSettings';
 import { clearOfflineData } from '@lib/offline/invalidation';
 import { classifyRequestError } from '@lib/network/requestErrors';
 import { waitForPageToStay } from '@lib/pageLifecycle';
-import { onUnauthorized } from '@lib/devices/accessEvents';
+import { onOperatorEnded, onUnauthorized } from '@lib/devices/accessEvents';
 import { readDeviceHint, subscribeDeviceHint, writeDeviceHint } from '@lib/devices/deviceHint';
-import { devicePrincipalOf, deviceWorkspaceDto, readDeviceSettings, writeDeviceSetting, type ClientPrincipal, type ViewSetting } from '@lib/devices/clientMode';
+import { announceOperatorChange, onOperatorChangeElsewhere } from '@lib/devices/operatorSignal';
+import {
+  devicePrincipalOf,
+  deviceWorkspaceDto,
+  readDeviceSettings,
+  roleAllows,
+  writeDeviceSetting,
+  type ClientPrincipal,
+  type ViewSetting,
+} from '@lib/devices/clientMode';
 
 interface AlertBoundaryProps {
   children: React.ReactNode;
@@ -63,6 +72,12 @@ export function AuthBoundary(props: AlertBoundaryProps) {
   /** The device answer the workspace copy was made from. */
   const appliedDevice = useRef<DeviceSessionDto | undefined>(undefined);
   const lastDeviceCheck = useRef(0);
+  /**
+   * Sign-ins and locks of an operator applied in this tab. A `GET /api/device` asked before one of them may answer from
+   * before its cookie (the `operator` event of a sign-in can arrive before the sign-in's own answer), so it is asked again
+   * instead of applied.
+   */
+  const operatorChanges = useRef(0);
   const [queueStationId, setQueueStationId] = useState<string | null>(null);
 
   const [workspace, setWorkspace] = useState<WorkspaceDto | undefined>();
@@ -170,7 +185,12 @@ export function AuthBoundary(props: AlertBoundaryProps) {
     deviceCheckRequested.current = true;
     const check = (async () => {
       try {
-        const next = await fetchDeviceSession();
+        let asked: number;
+        let next: DeviceSessionDto | null;
+        do {
+          asked = operatorChanges.current;
+          next = await fetchDeviceSession();
+        } while (asked !== operatorChanges.current);
         applyDeviceSession(next);
         return next !== null;
       } catch (error) {
@@ -187,6 +207,29 @@ export function AuthBoundary(props: AlertBoundaryProps) {
       if (deviceCheck.current === check) deviceCheck.current = null;
     }
   }, [applyDeviceSession]);
+
+  /** Signs a profile in on this device; refusals (`PIN_INVALID`, locks) are thrown for the PIN pad. */
+  const signInDeviceOperator = useCallback(
+    async (profileId: string, pin: string) => {
+      applyDeviceSession(await signInOperator(profileId, pin));
+      operatorChanges.current += 1;
+      announceOperatorChange();
+    },
+    [applyDeviceSession],
+  );
+
+  /** Locks: the operator of this device signs out (every tab follows). */
+  const lockDeviceOperator = useCallback(async () => {
+    try {
+      applyDeviceSession(await lockOperator());
+      operatorChanges.current += 1;
+    } catch (error) {
+      // Offline: the server ends the session by itself; the device shows the picker after its next check.
+      console.debug('AuthBoundary -> lockOperator', error);
+      await refreshDevice();
+    }
+    announceOperatorChange();
+  }, [applyDeviceSession, refreshDevice]);
 
   const unpairDevice = useCallback(async () => {
     // Before the request: the device's own stream reports the revocation as soon as it happens.
@@ -218,6 +261,20 @@ export function AuthBoundary(props: AlertBoundaryProps) {
       if (Date.now() - lastDeviceCheck.current < DEVICE_RECHECK_THROTTLE_MS) return;
       void refreshDevice();
     });
+  }, [deviceMode, refreshDevice]);
+
+  // The operator ended (an answer said so) or another tab of this device changed it: reload the device.
+  useEffect(() => {
+    if (!deviceMode) return;
+    const recheck = () => {
+      if (!deviceCheck.current) void refreshDevice();
+    };
+    const stopEnded = onOperatorEnded(recheck);
+    const stopElsewhere = onOperatorChangeElsewhere(recheck);
+    return () => {
+      stopEnded();
+      stopElsewhere();
+    };
   }, [deviceMode, refreshDevice]);
 
   useEffect(() => {
@@ -351,6 +408,8 @@ export function AuthBoundary(props: AlertBoundaryProps) {
           devicePending,
           refreshDevice,
           unpairDevice,
+          signInOperator: signInDeviceOperator,
+          lockOperator: lockDeviceOperator,
           viewSettings,
           queueStationId,
           setQueueStationId,
@@ -364,25 +423,9 @@ export function AuthBoundary(props: AlertBoundaryProps) {
           patchTranslations,
 
           isUserPermitted: (role: Role) => {
-            const userRole = workspace?.members.find((m) => m.userId == user?.id)?.role;
-            if (!userRole) return false;
-
-            switch (userRole) {
-              case Role.USER:
-                const userRoles: Role[] = [Role.USER];
-                return userRoles.includes(role);
-              case Role.MANAGER:
-                const managerRoles: Role[] = [Role.MANAGER, Role.USER];
-                return managerRoles.includes(role);
-              case Role.ADMIN:
-                const adminRoles: Role[] = [Role.ADMIN, Role.MANAGER, Role.USER];
-                return adminRoles.includes(role);
-              case Role.OWNER:
-                const ownerRoles: Role[] = [Role.OWNER, Role.ADMIN, Role.MANAGER, Role.USER];
-                return ownerRoles.includes(role);
-              default:
-                return false;
-            }
+            // A device: the role of its operator (never above MANAGER); without an operator none.
+            if (deviceMode && device) return roleAllows(device.operator?.role, role);
+            return roleAllows(workspace?.members.find((m) => m.userId == user?.id)?.role, role);
           },
           updateUserSetting: (setting: string, value: string | null) => {
             if (deviceMode && device) {

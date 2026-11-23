@@ -5,7 +5,8 @@
  * away, then one event per change, a heartbeat comment every 25 s and re-checks the principal every 60 s; a principal
  * that lost access gets `event: revoked` and the stream ends. Streams of a device also re-check at once when a
  * `device` notification names it: revoked or expired devices end immediately, changed devices get `event: device`
- * (`{ deviceId }`) and reload their configuration.
+ * (`{ deviceId }`) and reload their configuration. An `operator` notification sends `event: operator` (`{ deviceId }`):
+ * every tab of the device reloads its operator (the stream itself belongs to the device and stays open).
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import prisma from '../../prisma/prisma';
@@ -91,6 +92,9 @@ export async function serveWorkspaceEventStream(
     },
     deviceId: principal.deviceId,
     onDeviceChanged: () => check(true),
+    onOperatorChanged: () => {
+      if (!closed && principal.deviceId) res.write(formatSseEvent('operator', { deviceId: principal.deviceId }));
+    },
   });
   if (!registration.ok) {
     sendFail(res, 429, registration.reason, 'Too many open event streams for this workspace');

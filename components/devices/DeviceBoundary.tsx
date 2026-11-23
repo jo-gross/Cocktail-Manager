@@ -1,13 +1,17 @@
-import React, { useContext, useEffect } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'react-i18next';
 import { FaSignInAlt } from 'react-icons/fa';
 import { UserContext } from '@lib/context/UserContextProvider';
-import { deviceRouteDecision } from '@lib/devices/clientMode';
+import { deviceRole, deviceRouteDecision } from '@lib/devices/clientMode';
 import { PageCenter } from '@components/layout/PageCenter';
 import { Button, Card, CardBody, Loading } from '@components/ui';
+import { AutoLockWarning } from './AutoLockWarning';
 import { DeviceModeBar } from './DeviceModeBar';
+import { ProfilePicker } from './ProfilePicker';
+import { useDeviceEvents } from './useDeviceEvents';
+import { useOperatorAutoLock } from './useOperatorAutoLock';
 
 function BlockedView({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
   return (
@@ -26,8 +30,12 @@ function BlockedView({ title, text, children }: { title: string; text: string; c
 /**
  * The app shell of a paired bar device (docs/DEVICES.md). Without device mode it renders its children unchanged.
  *
- * - Reachable: the bar view of the device's own bar (cards, order view, search, cocktail details), the pairing page and
- *   the sign-in on the start page (`/?login`). Every other page shows "Bitte persönlich anmelden".
+ * - Reachable: the bar view of the device's own bar (cards, order view, search, cocktail details), with a MANAGER
+ *   operator also the content pages, the pairing page and the sign-in on the start page (`/?login`). Every other page
+ *   shows "Bitte persönlich anmelden".
+ * - Operators: the profile picker opens when the operator ends (lock, timeout, revocation) and on load of a device that
+ *   requires one; 30 seconds before the inactivity lock a warning shows. A new operator remounts the page, so nothing
+ *   of the previous one stays in it.
  * - A plan without devices shows "Für dieses Gerät ist ein Bar-Tarif nötig", a suspended bar its own notice; the
  *   device stays paired in both cases.
  */
@@ -36,12 +44,29 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const userContext = useContext(UserContext);
   const session = userContext.device;
-  const decision = session && router.isReady ? deviceRouteDecision(router.pathname, router.query, session.workspace.id) : null;
+  const decision = session && router.isReady ? deviceRouteDecision(router.pathname, router.query, session.workspace.id, deviceRole(session)) : null;
   const barHref = session ? `/workspaces/${session.workspace.id}` : '/';
+  const operatorKey = session?.operator?.profileId ?? 'anonymous';
+  const isBarView = router.pathname === '/workspaces/[workspaceId]';
 
   useEffect(() => {
     if (decision === 'barView') void router.replace(barHref);
   }, [decision, barHref, router]);
+
+  // The picker opens when the operator ends, and on load of a device that requires an operator.
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [observedOperator, setObservedOperator] = useState<string | null | undefined>(undefined);
+  const currentOperator = session ? (session.operator?.profileId ?? null) : undefined;
+  if (currentOperator !== observedOperator) {
+    setObservedOperator(currentOperator);
+    if (currentOperator === undefined || currentOperator !== null) setPickerOpen(false);
+    else if (session!.profilesAvailable && (observedOperator === undefined ? session!.device.requireOperator : observedOperator !== null)) setPickerOpen(true);
+  }
+
+  const autoLock = useOperatorAutoLock(session, userContext.refreshDevice);
+  // Pages without the live queue still hear about their operator at once, and an open picker about its profiles and
+  // the PIN lock of the device (lifted by a manager).
+  useDeviceEvents(session?.workspace.id, (Boolean(session?.operator) || pickerOpen) && !isBarView, userContext.refreshDevice);
 
   // On a browser believed to be a device, workspace pages wait until the session (and without one the device) is known,
   // so a device never sees a page it may not open. Browsers that were never paired load at once, as before devices.
@@ -61,6 +86,15 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const header = (
+    <>
+      <DeviceModeBar onOpenPicker={() => setPickerOpen(true)} />
+      {pickerOpen ? <ProfilePicker session={session} onClose={() => setPickerOpen(false)} /> : null}
+      {autoLock.secondsLeft !== null && !pickerOpen ? (
+        <AutoLockWarning secondsLeft={autoLock.secondsLeft} onKeepWorking={() => void autoLock.keepWorking()} />
+      ) : null}
+    </>
+  );
   const signInButton = (
     <Button type="button" className="min-h-12 w-full" onClick={() => void router.push('/?login')}>
       <FaSignInAlt aria-hidden />
@@ -78,7 +112,7 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
   if (decision === 'signIn') {
     return (
       <>
-        <DeviceModeBar />
+        {header}
         <BlockedView title={t('devices:mode.signInRequiredTitle')} text={t('devices:mode.signInRequiredText')}>
           {signInButton}
           {barButton}
@@ -89,7 +123,7 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
   if (decision === 'otherWorkspace') {
     return (
       <>
-        <DeviceModeBar />
+        {header}
         <BlockedView title={t('devices:mode.otherWorkspaceTitle')} text={t('devices:mode.otherWorkspaceText', { workspace: session.workspace.name })}>
           {barButton}
           {signInButton}
@@ -99,12 +133,12 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
   }
 
   // Pairing page and sign-in: no device header, no plan check (re-pairing and signing in stay possible).
-  if (router.pathname !== '/workspaces/[workspaceId]') return <>{children}</>;
+  if (!router.pathname.startsWith('/workspaces/[workspaceId]')) return <>{children}</>;
 
   if (!session.plan.devicesIncluded) {
     return (
       <>
-        <DeviceModeBar />
+        {header}
         <BlockedView title={t('devices:mode.planRequiredTitle')} text={t('devices:mode.planRequiredText')}>
           {signInButton}
         </BlockedView>
@@ -114,7 +148,7 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
   if (session.plan.status === 'SUSPENDED') {
     return (
       <>
-        <DeviceModeBar />
+        {header}
         <BlockedView title={t('devices:mode.suspendedTitle')} text={t('devices:mode.suspendedText')}>
           {signInButton}
         </BlockedView>
@@ -124,8 +158,8 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <DeviceModeBar />
-      {children}
+      {header}
+      <React.Fragment key={operatorKey}>{children}</React.Fragment>
     </>
   );
 }

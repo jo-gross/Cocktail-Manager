@@ -66,5 +66,6 @@
   "help": "Hilfe & Tutorials",
   "profileMenu": "Profilmenü für {{name}}",
   "openTodos_one": "{{count}} offener Checklistenpunkt",
-  "openTodos_other": "{{count}} offene Checklistenpunkte"
+  "openTodos_other": "{{count}} offene Checklistenpunkte",
+  "ownBarProfile": "Mein Bar-Profil"
 }

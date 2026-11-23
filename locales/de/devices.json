@@ -100,6 +100,10 @@
     "loadError": "Die Geräte konnten nicht geladen werden.",
     "saveError": "Das Gerät konnte nicht gespeichert werden.",
     "revokeError": "Das Gerät konnte nicht widerrufen werden.",
+    "pinLocked": "PIN-Eingabe gesperrt bis {{time}}",
+    "unlockPin": "PIN-Sperre aufheben",
+    "pinUnlocked": "PIN-Sperre aufgehoben",
+    "unlockPinError": "Die PIN-Sperre konnte nicht aufgehoben werden.",
     "codeError": "Der Gerätecode konnte nicht erstellt werden.",
     "pairError": "Dieses Gerät konnte nicht eingerichtet werden.",
     "paired": "Dieses Gerät arbeitet jetzt als Bar-Gerät."
@@ -161,7 +165,15 @@
     "keepAwake": "Bildschirm wach halten",
     "createCode": "Code erstellen",
     "save": "Speichern",
-    "pair": "Einrichten und abmelden"
+    "pair": "Einrichten und abmelden",
+    "maxRole": "Höchste Rolle von Bedienern",
+    "maxRoleHint": "Mitglieder arbeiten auf dem Gerät mit ihrer Rolle, höchstens mit dieser. Admin und Inhaber gelten auf Geräten nie.",
+    "maxRoles": {
+      "USER": "Nutzer (Bar)",
+      "MANAGER": "Manager (Inhalte pflegen)"
+    },
+    "autoLock": "Automatisch sperren nach",
+    "autoLockHint": "Bediener werden nach dieser Zeit ohne Aktivität abgemeldet."
   },
   "code": {
     "title": "Gerätecode",
@@ -174,5 +186,27 @@
     "copied": "Code kopiert",
     "qrAlt": "QR-Code zum Koppeln des Geräts",
     "done": "Fertig"
+  },
+  "operator": {
+    "pickerTitle": "Wer arbeitet?",
+    "continueAnonymous": "Anonym weiter",
+    "viewOnly": "Nur ansehen",
+    "noProfiles": "Für dieses Gerät gibt es noch keine Profile.",
+    "loadError": "Die Profile konnten nicht geladen werden.",
+    "enterPin": "PIN eingeben",
+    "pinEntered_one": "{{count}} Ziffer eingegeben",
+    "pinEntered_other": "{{count}} Ziffern eingegeben",
+    "wrongPin": "PIN falsch",
+    "profileLocked": "Zu viele falsche PINs. Dieses Profil ist noch {{time}} gesperrt.",
+    "deviceLocked": "Zu viele falsche PINs auf diesem Gerät. Die PIN-Eingabe ist noch {{time}} gesperrt.",
+    "lockedShort": "Gesperrt {{time}}",
+    "back": "Zurück zur Profilauswahl",
+    "erase": "Ziffer löschen",
+    "submitPin": "Anmelden",
+    "switch": "Profil wechseln",
+    "lock": "Sperren",
+    "manage": "Verwaltung",
+    "autoLockWarning": "Sperrt in {{time}} wegen Inaktivität",
+    "keepWorking": "Weiterarbeiten"
   }
 }

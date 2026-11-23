@@ -8,6 +8,7 @@ import { requestOptionsForOperation } from '@test/helpers/requestBuilder';
 import { asMasterKey, bearerToken, minimumRequiredRole, roleBelowMinimum, sessionCookie } from '@test/helpers/authFixtures';
 import { findUserByRole, seedApiKey, seedWorkspace } from '@test/helpers/dbFixtures';
 import { deviceCookie, seedDevice } from '@test/helpers/devices';
+import { operatorCookies, seedOperatorSession, seedProfile } from '@test/helpers/profiles';
 import { deviceTierAllows, type DeviceTier } from '@lib/devices/access';
 import prisma from '../../../../prisma/prisma';
 import usersHandler from '../../../../pages/api/users/index';
@@ -252,38 +253,166 @@ describe('v1 auth matrix: bar devices (integration)', () => {
 
   it('documents the device tier of every operation it applies to (docs/DEVICES.md); all others refuse devices', async () => {
     const tiers = Object.fromEntries((await flattenOperations()).filter((op) => op.spec.device).map((op) => [label(op), op.spec.device]));
-    const W = 'GET /workspaces/{workspaceId}';
-    expect(tiers).toEqual({
-      [`${W}/announcements`]: 'read',
-      [`${W}/cards`]: 'read',
-      [`${W}/cards/{cardId}`]: 'read',
-      [`${W}/cocktails`]: 'read',
-      [`${W}/cocktails/{cocktailId}`]: 'read',
-      [`${W}/cocktails/{cocktailId}/image`]: 'read',
-      [`${W}/cocktails/{cocktailId}/ratings`]: 'read',
-      [`${W}/entitlement`]: 'read',
-      [`${W}/events`]: 'read',
-      [`${W}/garnishes`]: 'read',
-      [`${W}/garnishes/{garnishId}`]: 'read',
-      [`${W}/garnishes/{garnishId}/image`]: 'read',
-      [`${W}/glasses`]: 'read',
-      [`${W}/glasses/{glassId}`]: 'read',
-      [`${W}/glasses/{glassId}/image`]: 'read',
-      [`${W}/guest-menus/active/extras`]: 'read',
-      [`${W}/ingredients`]: 'read',
-      [`${W}/ingredients/{ingredientId}`]: 'read',
-      [`${W}/ingredients/{ingredientId}/image`]: 'read',
-      [`${W}/queue`]: 'read',
-      [`${W}/stations`]: 'read',
-      [`${W}/translations`]: 'read',
-      [`${W}/units`]: 'read',
-      [`${W}/units/conversions`]: 'read',
-      'POST /workspaces/{workspaceId}/queue/add': 'order',
-      'PUT /workspaces/{workspaceId}/queue/{queueItemId}': 'bar',
-      'POST /workspaces/{workspaceId}/queue/remove': 'bar',
-      'POST /workspaces/{workspaceId}/statistics/cocktails/add': 'bar',
-      [`${W}/statistics/own-bookings`]: 'bar',
-    });
+    const W = '/workspaces/{workspaceId}';
+    const read = [
+      'GET announcements',
+      'GET cards',
+      'GET cards/{cardId}',
+      'GET cocktails',
+      'GET cocktails/{cocktailId}',
+      'GET cocktails/{cocktailId}/image',
+      'GET cocktails/{cocktailId}/ratings',
+      'GET entitlement',
+      'GET events',
+      'GET garnishes',
+      'GET garnishes/{garnishId}',
+      'GET garnishes/{garnishId}/image',
+      'GET glasses',
+      'GET glasses/{glassId}',
+      'GET glasses/{glassId}/image',
+      'GET guest-menus/active/extras',
+      'GET ingredients',
+      'GET ingredients/{ingredientId}',
+      'GET ingredients/{ingredientId}/image',
+      'GET queue',
+      'GET stations',
+      'GET translations',
+      'GET units',
+      'GET units/conversions',
+    ];
+    const order = ['POST queue/add'];
+    const bar = [
+      'PUT queue/{queueItemId}',
+      'POST queue/remove',
+      'POST statistics/cocktails/add',
+      'GET statistics/own-bookings',
+      // "Heute aus" (decided after stage D3).
+      'PUT cocktails/{cocktailId}/availability',
+    ];
+    // Content of a MANAGER (docs/plans/DEVICE-ACCESS-PLAN.md §4.4) up to the role MANAGER: never deleting content
+    // (ADMIN), units and actions (ADMIN), exports, imports, settings, members, keys, devices, profiles or the signage key.
+    const manage = [
+      // Cocktails
+      'POST cocktails',
+      'PUT cocktails/{cocktailId}',
+      'PUT cocktails/{cocktailId}/archive',
+      'PUT cocktails/{cocktailId}/unarchive',
+      'POST cocktails/{cocktailId}/clone',
+      'GET cocktails/check',
+      'GET cocktails/{cocktailId}/guest-info',
+      // Ingredients, glasses, garnishes, allergens
+      'POST ingredients',
+      'PUT ingredients/{ingredientId}',
+      'POST ingredients/{ingredientId}/clone',
+      'GET ingredients/{ingredientId}/references',
+      'GET ingredients/check',
+      'POST glasses',
+      'PUT glasses/{glassId}',
+      'POST glasses/{glassId}/clone',
+      'GET glasses/{glassId}/references',
+      'GET glasses/check',
+      'POST garnishes',
+      'PUT garnishes/{garnishId}',
+      'POST garnishes/{garnishId}/clone',
+      'GET garnishes/check',
+      'GET guest-info/overview',
+      'PUT guest-info/bulk',
+      // Ice, actions (read), tags, translations of the content
+      'GET ice',
+      'POST ice',
+      'GET ice/{iceId}',
+      'PUT ice/{iceId}',
+      'GET actions',
+      'GET tags',
+      'GET tags/categories',
+      'POST tags/categories',
+      'PUT tags/categories',
+      'PUT tags/categories/{categoryId}',
+      'DELETE tags/categories/{categoryId}',
+      'POST tags/categories/defaults',
+      'GET tags/definitions',
+      'PUT tags/definitions',
+      'GET translations/content',
+      'PUT translations/content',
+      // Cards (with the stations of their groups), stations
+      'POST cards',
+      'PUT cards/{cardId}',
+      'PUT cards/{cardId}/archive',
+      'PUT cards/{cardId}/unarchive',
+      'POST cards/{cardId}/clone',
+      'POST stations',
+      'PATCH stations/{stationId}',
+      'DELETE stations/{stationId}',
+      // Calculations
+      'GET calculations',
+      'POST calculations',
+      'GET calculations/{calculationId}',
+      'PUT calculations/{calculationId}',
+      'GET calculations/groups',
+      'POST calculations/groups',
+      'PUT calculations/groups/{groupId}',
+      'DELETE calculations/groups/{groupId}',
+      'POST calculations/groups/assign',
+      // Guest menus with publishing
+      'GET guest-menus',
+      'POST guest-menus',
+      'GET guest-menus/{menuId}',
+      'PATCH guest-menus/{menuId}',
+      'DELETE guest-menus/{menuId}',
+      'PUT guest-menus/{menuId}/draft',
+      'POST guest-menus/{menuId}/duplicate',
+      'GET guest-menus/{menuId}/preview',
+      'POST guest-menus/{menuId}/preview-token/regenerate',
+      'POST guest-menus/{menuId}/publish',
+      'POST guest-menus/{menuId}/unpublish',
+      'GET guest-menus/{menuId}/qr.svg',
+      'PUT guest-menus/reorder',
+      'GET guest-menus/templates',
+      'POST guest-menus/templates',
+      'GET guest-menus/templates/{templateId}',
+      'PUT guest-menus/templates/{templateId}',
+      'DELETE guest-menus/templates/{templateId}',
+      'GET guest-menus/templates/built-in',
+      // Monitor content (not its key)
+      'GET admin/signage',
+      'PUT admin/signage',
+      'POST admin/signage/slides',
+      'PATCH admin/signage/slides',
+      'DELETE admin/signage/slides/{slideId}',
+      'PATCH admin/signage/slides/{slideId}/guest-menu',
+      'GET admin/signage/slides/{slideId}/image',
+      'POST admin/signage/slides/guest-menu',
+      // Deleting bookings
+      'DELETE statistics/cocktails/{cocktailStatisticId}',
+      'DELETE statistics/logs/{cocktailStatisticId}',
+    ];
+    const pinned = Object.fromEntries(
+      (
+        [
+          ['read', read],
+          ['order', order],
+          ['bar', bar],
+          ['manage', manage],
+        ] as const
+      ).flatMap(([tier, operations]) =>
+        operations.map((operation) => {
+          const [method, path] = operation.split(' ');
+          return [`${method} ${W}/${path}`, tier];
+        }),
+      ),
+    );
+    expect(tiers).toEqual(pinned);
+  });
+
+  it('every tier asks for no more than its role: `read`, `order` and `bar` for USER, `manage` up to MANAGER', async () => {
+    const failures = (await flattenOperations())
+      .filter((op) => op.spec.device)
+      .filter((op) => {
+        const minimum = minimumRequiredRole(op.spec.roles);
+        return op.spec.device === 'manage' ? minimum !== 'USER' && minimum !== 'MANAGER' : minimum !== 'USER';
+      })
+      .map((op) => `${label(op)} (${op.spec.device}, min ${minimumRequiredRole(op.spec.roles)})`);
+    expect(failures).toEqual([]);
   });
 
   it('refuses a device of the workspace for every operation without a device tier (401), without reading its cookie', async () => {
@@ -300,7 +429,7 @@ describe('v1 auth matrix: bar devices (integration)', () => {
       if (result.status !== 401) failures.push(`${label(op)} → ${describeResult(result)}`);
     }
 
-    expect(checked).toBeGreaterThan(150);
+    expect(checked).toBeGreaterThan(80);
     expect(failures).toEqual([]);
     // A read cookie would have recorded the use.
     expect((await prisma.workspaceDevice.findUniqueOrThrow({ where: { id: device.id } })).lastSeenAt).toEqual(lastSeenAt);
@@ -403,6 +532,94 @@ describe('v1 auth matrix: bar devices (integration)', () => {
 
     expect(operations.length).toBeGreaterThan(0);
     expect(failures).toEqual([]);
+  });
+});
+
+/**
+ * Operators of bar devices (docs/DEVICES.md "Operators"): a profile signed in with its PIN replaces the base access of
+ * the device. Staff without an account and USER members reach `bar`, MANAGER members `manage` (capped by the device's
+ * `maxRole`); every operation without a tier stays refused, settings included.
+ */
+describe('v1 auth matrix: operators of bar devices (integration)', () => {
+  const isStream = (op: FlatOperation) => op.basePath === '/workspaces/{workspaceId}/events';
+
+  /** One operator per kind, on a device that reads only by itself (`VIEW`), so the tiers come from the operators. */
+  async function seedOperators(): Promise<{ workspaceId: string; operators: Array<[string, DeviceTier, Record<string, string>]> }> {
+    const seeded = await seedWorkspace({ users: (['USER', 'MANAGER', 'ADMIN', 'OWNER'] as Role[]).map((role) => ({ role })) });
+    const workspaceId = seeded.workspace.id;
+    const device = await seedDevice(workspaceId, { baseAccess: 'VIEW', requireOperator: true });
+    const capped = await seedDevice(workspaceId, { maxRole: 'USER' });
+    const staff = await seedProfile(workspaceId, { name: 'Staff' });
+    const user = await seedProfile(workspaceId, { linkedUserId: findUserByRole(seeded, 'USER').user.id, name: 'User' });
+    const manager = await seedProfile(workspaceId, { linkedUserId: findUserByRole(seeded, 'MANAGER').user.id, name: 'Manager' });
+    const owner = await seedProfile(workspaceId, { linkedUserId: findUserByRole(seeded, 'OWNER').user.id, name: 'Owner' });
+    const on = async (target: { id: string; token: string }, profileId: string) =>
+      operatorCookies(target.token, await seedOperatorSession(target.id, profileId));
+    return {
+      workspaceId,
+      operators: [
+        ['staff without an account', 'bar', await on(device, staff.id)],
+        ['USER member', 'bar', await on(device, user.id)],
+        ['MANAGER member', 'manage', await on(device, manager.id)],
+        ['OWNER member (never above MANAGER)', 'manage', await on(device, owner.id)],
+        ['MANAGER member capped to USER by maxRole', 'bar', await on(capped, manager.id)],
+      ],
+    };
+  }
+
+  it('operators reach the tier of their role and are refused above it (403)', async () => {
+    const { workspaceId, operators } = await seedOperators();
+    const failures: string[] = [];
+    let refused = 0;
+
+    for (const op of await workspaceOperations()) {
+      const required = op.spec.device;
+      if (!bindingFor(op) || !required || isStream(op)) continue;
+      for (const [name, granted, headers] of operators) {
+        const result = await call(op, workspaceId, headers);
+        const refusedByTier = result.status === 403 && /device access does not allow/.test(JSON.stringify(result.json));
+        if (deviceTierAllows(granted, required)) {
+          // Placeholder ids/bodies make handlers answer 400/404 — anything but an auth rejection is fine.
+          if (result.status === 401 || result.status === 403) failures.push(`${label(op)} (${required}) as ${name} → ${describeResult(result)}`);
+        } else {
+          refused++;
+          if (!refusedByTier) failures.push(`${label(op)} (${required}) as ${name} should be refused → ${describeResult(result)}`);
+        }
+      }
+    }
+
+    expect(refused).toBeGreaterThan(150);
+    expect(failures).toEqual([]);
+  });
+
+  it('refuses every operation without a device tier for every operator (401), settings included, without reading the cookies', async () => {
+    const { workspaceId, operators } = await seedOperators();
+    const before = await prisma.deviceOperatorSession.findMany({ orderBy: { id: 'asc' } });
+    const failures: string[] = [];
+
+    for (const op of await workspaceOperations()) {
+      if (!bindingFor(op) || op.spec.device) continue;
+      for (const [name, , headers] of operators) {
+        const result = await call(op, workspaceId, headers);
+        if (result.status !== 401) failures.push(`${label(op)} as ${name} → ${describeResult(result)}`);
+      }
+    }
+
+    expect(failures).toEqual([]);
+    expect(await prisma.deviceOperatorSession.findMany({ orderBy: { id: 'asc' } })).toEqual(before);
+  });
+
+  it('drops an operator session that is not of this device and its bar: the request runs as the device alone', async () => {
+    const seeded = await seedWorkspace({ users: [{ role: 'MANAGER' }] });
+    const other = await seedWorkspace({ users: [{ role: 'MANAGER' }] });
+    const device = await seedDevice(seeded.workspace.id);
+    const foreignProfile = await seedProfile(other.workspace.id, { linkedUserId: findUserByRole(other, 'MANAGER').user.id });
+    // Such a session cannot be signed in; a forged one is ignored.
+    const forged = await seedOperatorSession(device.id, foreignProfile.id);
+    const createGlass = (await workspaceOperations()).find((op) => op.method === 'POST' && op.basePath === '/workspaces/{workspaceId}/glasses')!;
+    const result = await call(createGlass, seeded.workspace.id, operatorCookies(device.token, forged));
+    expect(result.status).toBe(403);
+    expect(result.headers['X-CM-Operator']).toBe('ended');
   });
 });
 

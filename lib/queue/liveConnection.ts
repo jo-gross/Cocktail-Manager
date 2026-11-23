@@ -8,7 +8,8 @@
  *   stops as soon as the new stream delivers.
  * - `revoked` (access withdrawn) ends everything: polling and retries would fail as well. Its reason goes to
  *   `onRevoked` (a bar device then re-checks itself).
- * - `device` (the configuration of this bar device changed) calls `onDeviceChanged`.
+ * - `device` (the configuration of this bar device changed) calls `onDeviceChanged`, `operator` (its operator signed in,
+ *   locked or ended) `onOperatorChanged`.
  */
 import type { QueueSnapshot } from '@lib/network/queue';
 
@@ -38,6 +39,8 @@ export interface LiveQueueOptions {
   onRevoked?: (reason: string) => void;
   /** `event: device`: the configuration of this bar device changed. */
   onDeviceChanged?: () => void;
+  /** `event: operator`: the operator of this bar device changed. */
+  onOperatorChanged?: () => void;
 }
 
 function revokedReason(data: string | undefined): string {
@@ -131,6 +134,9 @@ export function startLiveQueue(options: LiveQueueOptions): () => void {
     });
     stream.addEventListener('device', () => {
       if (source === stream) options.onDeviceChanged?.();
+    });
+    stream.addEventListener('operator', () => {
+      if (source === stream) options.onOperatorChanged?.();
     });
     stream.onerror = () => {
       if (source !== stream) return;

@@ -6,7 +6,7 @@
  * write transaction.
  */
 import prisma from '../../../prisma/prisma';
-import { createCocktailRecipeAuditLog, createLog } from '@lib/auditLog';
+import { createCocktailRecipeAuditLog, createLog, type AuditActor } from '@lib/auditLog';
 import { assertIdsInWorkspace } from '@lib/api/scope';
 import { lockWorkspaceScope, runTx, type Tx } from '@lib/db/tx';
 import { notifyWorkspaceEvent } from '@lib/events/notify';
@@ -18,6 +18,7 @@ import { normalizeString } from '@lib/StringUtils';
 import { ApiError } from '@lib/http/ApiError';
 import { toCocktailDto, toCocktailSummaryDto } from '@lib/api/dto/cocktails';
 import type { Prisma, User, Workspace } from '@generated/prisma/client';
+import type { Actor } from '@lib/http/requestAuth';
 import { WorkspaceSettingKey } from '@generated/prisma/client';
 import { loadWorkspaceLocaleSettings } from '@lib/workspace/workspaceLocaleSettings.server';
 import { getNextBarDayStart } from '@lib/cards/activeCard';
@@ -391,7 +392,7 @@ export async function deleteCocktail(workspace: Workspace, user: User, cocktailI
 /** Flag changes (archive, availability) are not part of the recipe snapshot, so they are logged as a plain field diff. */
 async function updateCocktailFlags(
   workspace: Workspace,
-  user: User,
+  author: AuditActor,
   cocktailId: string,
   data: { isArchived?: boolean; unavailableUntil?: Date | null },
 ): Promise<void> {
@@ -416,12 +417,12 @@ async function updateCocktailFlags(
       ...('unavailableUntil' in data ? { unavailableUntil: row.unavailableUntil?.toISOString() ?? null } : {}),
     });
     await limits?.check();
-    await createLog(tx, workspace.id, user.id, 'CocktailRecipe', cocktailId, 'UPDATE', pick(old), pick(updated));
+    await createLog(tx, workspace.id, author, 'CocktailRecipe', cocktailId, 'UPDATE', pick(old), pick(updated));
   });
 }
 
 export async function archiveCocktail(workspace: Workspace, user: User, cocktailId: string, isArchived: boolean): Promise<CocktailDto> {
-  await updateCocktailFlags(workspace, user, cocktailId, { isArchived });
+  await updateCocktailFlags(workspace, user.id, cocktailId, { isArchived });
 
   const updated = await getCocktail(workspace, cocktailId);
   if (!updated) throw new ApiError(500, 'INTERNAL_ERROR', 'Cocktail could not be loaded after archive');
@@ -430,11 +431,12 @@ export async function archiveCocktail(workspace: Workspace, user: User, cocktail
 
 /**
  * "Heute aus": marks the cocktail unavailable until the next bar day starts
- * (workspace timezone + statisticDayStartTime), or clears the flag.
+ * (workspace timezone + statisticDayStartTime), or clears the flag. A bar write: on a device it is attributed like
+ * queue entries and bookings (the device, and its operator's profile only while the bar attributes profiles).
  */
 export async function setCocktailAvailability(
   workspace: Workspace,
-  user: User,
+  actor: Actor,
   cocktailId: string,
   unavailable: boolean,
   now = new Date(),
@@ -450,7 +452,7 @@ export async function setCocktailAvailability(
     unavailableUntil = getNextBarDayStart(now, { timezone, dayStartTime: dayStartSetting?.value });
   }
 
-  await updateCocktailFlags(workspace, user, cocktailId, { unavailableUntil });
+  await updateCocktailFlags(workspace, actor, cocktailId, { unavailableUntil });
 
   const updated = await getCocktail(workspace, cocktailId);
   if (!updated) throw new ApiError(500, 'INTERNAL_ERROR', 'Cocktail could not be loaded after availability change');

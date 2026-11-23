@@ -2,8 +2,9 @@
  * The hand-wired device routes (docs/DEVICES.md), outside the v1 document:
  * - `POST /api/device/pair`: public, same-origin only, limited by failed attempts per IP and the global failure budget; pairs
  *   the browser with a code and sets the `cm-device` cookie. Every failure answers the same.
- * - `GET /api/device`: the device of the browser for the bar view (device, bar basics, stations, plan), or `null`.
- * - `POST /api/device/unpair`: the device revokes itself and the cookie is cleared.
+ * - `GET /api/device`: the device of the browser for the bar view (device, bar basics, stations, plan, operator), or `null`.
+ * - `POST /api/device/unpair`: a MANAGER operator unpairs the device; the cookies are cleared.
+ * The operator routes (`/api/device/profiles`, `/api/device/operator`) live in lib/devices/operatorHandlers.ts.
  *
  * None of them reads the personal session: the device cookie is the only credential here.
  */
@@ -19,11 +20,15 @@ import { ApiError } from '@lib/http/ApiError';
 import { runTx } from '@lib/db/tx';
 import { notifyDeviceEvent } from '@lib/events/notify';
 import { devicePlanState } from '@lib/entitlements/guards';
-import { DEVICE_WORKSPACE_SETTINGS, DevicePairSchema, type DeviceSessionDto } from '@lib/schemas/devices';
+import { endDeviceOperatorSessions } from '@lib/profiles/lifecycle';
+import { DEVICE_WORKSPACE_SETTINGS, DevicePairSchema, type DeviceOperatorDto, type DeviceSessionDto } from '@lib/schemas/devices';
 import { auditDeviceRevocation } from './audit';
 import { clearDeviceCookie, hasDeviceCookie, serializeDeviceCookie } from './cookie';
 import { authenticateDevice, devicePrincipal, type ActiveDevice } from './deviceAuth';
+import { loadDeviceProfiles } from './deviceProfiles';
 import { secondsUntil } from './lifetime';
+import { clearOperatorCookie, readOperatorToken } from './operatorCookie';
+import { activeOperatorLocksAt, authenticateOperator, type ActiveOperator } from './operatorSession';
 import { pairWithCode, PAIRING_FAILURE_WINDOW_MS } from './pairing';
 
 /**
@@ -78,9 +83,23 @@ async function pair(req: NextApiRequest, res: NextApiResponse) {
   }
 }
 
-/** The configuration a paired browser runs with (see `DeviceSessionDto`). */
-export async function loadDeviceSession(device: ActiveDevice): Promise<DeviceSessionDto> {
-  const [settings, stations, plan] = await Promise.all([
+/** The operator as the device shows it: the profile's name and colour, its role and when it locks. */
+export function operatorDto(active: ActiveOperator, now = new Date()): DeviceOperatorDto {
+  const { operator } = active;
+  return {
+    profileId: operator.profileId,
+    name: operator.name,
+    color: operator.color,
+    role: operator.role,
+    attributed: operator.attributed,
+    autoLockSeconds: active.autoLockSeconds,
+    lockInSeconds: secondsUntil(activeOperatorLocksAt(active), now),
+  };
+}
+
+/** The configuration a paired browser runs with (see `DeviceSessionDto`), with its operator. */
+export async function loadDeviceSession(device: ActiveDevice, operator: ActiveOperator | null = null): Promise<DeviceSessionDto> {
+  const [settings, stations, plan, profiles] = await Promise.all([
     prisma.workspaceSetting.findMany({ where: { workspaceId: device.workspaceId, setting: { in: [...DEVICE_WORKSPACE_SETTINGS] } } }),
     prisma.barStation.findMany({
       where: { workspaceId: device.workspaceId },
@@ -88,8 +107,9 @@ export async function loadDeviceSession(device: ActiveDevice): Promise<DeviceSes
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     }),
     devicePlanState(device.workspaceId),
+    loadDeviceProfiles(device),
   ]);
-  const principal = devicePrincipal(device);
+  const principal = devicePrincipal(device, operator?.operator);
   return {
     device: {
       id: device.id,
@@ -110,6 +130,7 @@ export async function loadDeviceSession(device: ActiveDevice): Promise<DeviceSes
       id: device.workspace.id,
       name: device.workspace.name,
       setupCompletedAt: device.workspace.setupCompletedAt ? device.workspace.setupCompletedAt.toISOString() : null,
+      publicSlug: device.workspace.publicSlug,
       settings: Object.fromEntries(settings.map((setting) => [setting.setting, setting.value])),
     },
     stations: stations.map((station) => ({
@@ -120,34 +141,55 @@ export async function loadDeviceSession(device: ActiveDevice): Promise<DeviceSes
       groupCount: station._count.groups,
     })),
     plan,
+    operator: operator ? operatorDto(operator) : null,
+    profilesAvailable: profiles.length > 0,
   };
 }
 
 async function session(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'no-store');
+  const secure = isSecureRequest(req);
   const authenticated = await authenticateDevice(req);
   if (!authenticated) {
-    // An unknown, revoked or expired device: the browser forgets it.
-    if (hasDeviceCookie(req)) appendSetCookie(res, clearDeviceCookie(isSecureRequest(req)));
+    // An unknown, revoked or expired device: the browser forgets it (and its operator).
+    if (hasDeviceCookie(req)) appendSetCookie(res, clearDeviceCookie(secure));
+    if (readOperatorToken(req)) appendSetCookie(res, clearOperatorCookie(secure));
     return sendOk(res, null);
   }
   if (authenticated.renewedCookie) appendSetCookie(res, authenticated.renewedCookie);
-  return sendOk(res, await loadDeviceSession(authenticated.device));
+  const lookup = await authenticateOperator(req, authenticated.device);
+  if (lookup.kind === 'ended') appendSetCookie(res, clearOperatorCookie(secure));
+  return sendOk(res, await loadDeviceSession(authenticated.device, lookup.kind === 'active' ? lookup.active : null));
 }
 
 async function unpair(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'no-store');
   if (!isSameOriginRequest(req)) return sendFail(res, 403, 'FORBIDDEN', 'Cross-origin requests are not allowed');
+  const secure = isSecureRequest(req);
   const authenticated = await authenticateDevice(req);
-  appendSetCookie(res, clearDeviceCookie(isSecureRequest(req)));
-  if (!authenticated) return sendOk(res, { unpaired: false });
+  if (!authenticated) {
+    appendSetCookie(res, clearDeviceCookie(secure));
+    return sendOk(res, { unpaired: false });
+  }
 
+  // Only a MANAGER operator unpairs; anybody else at the bar could otherwise take the device out of service.
   const { device } = authenticated;
+  const lookup = await authenticateOperator(req, device);
+  if (lookup.kind === 'ended') appendSetCookie(res, clearOperatorCookie(secure));
+  const operator = lookup.kind === 'active' ? lookup.active.operator : null;
+  if (operator?.role !== 'MANAGER') {
+    return sendFail(res, 403, 'OPERATOR_REQUIRED', 'Unpairing the device needs an operator with the role MANAGER, or a personal sign-in');
+  }
+
+  appendSetCookie(res, clearDeviceCookie(secure));
+  appendSetCookie(res, clearOperatorCookie(secure));
   const unpaired = await runTx(async (tx) => {
     const now = new Date();
     const { count } = await tx.workspaceDevice.updateMany({ where: { id: device.id, revokedAt: null }, data: { revokedAt: now } });
     if (count === 0) return false;
-    await auditDeviceRevocation(tx, device.workspaceId, { userId: null, deviceId: device.id }, device, 'unpaired', now);
+    await endDeviceOperatorSessions(tx, device.workspaceId, device.id, 'REVOKED', now);
+    const actor = { userId: operator.linkedUserId, deviceId: device.id, profileId: operator.attributed ? operator.profileId : null };
+    await auditDeviceRevocation(tx, device.workspaceId, actor, device, 'unpaired', now);
     await notifyDeviceEvent(tx, device.workspaceId, device.id);
     return true;
   });

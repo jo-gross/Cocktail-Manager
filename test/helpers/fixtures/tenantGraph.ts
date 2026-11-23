@@ -7,6 +7,7 @@ import prisma from '../../../prisma/prisma';
 import { createDefaultGuestMenuDocument } from '@lib/guest-menu/schema';
 import type { SeededWorkspace } from '../dbFixtures';
 import { seedDevice, seedPairingCode } from '../devices';
+import { seedProfile } from '../profiles';
 import type { Prisma } from '@generated/prisma/client';
 
 export interface TenantGraph {
@@ -111,6 +112,7 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
   });
   const device = await seedDevice(workspaceId, { name: name('device'), stationIds: [station.id], pairedByUserId: owner.user.id });
   const pairingCode = await seedPairingCode(workspaceId, { device: { name: name('code device'), stationIds: [station.id] }, createdById: owner.user.id });
+  const profile = await seedProfile(workspaceId, { name: name('profile'), stationIds: [station.id] });
 
   return {
     marker,
@@ -142,17 +144,20 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
       keyId: apiKey.id,
       deviceId: device.id,
       codeId: pairingCode.id,
+      profileId: profile.id,
     },
   };
 }
 
 /**
- * Fingerprint of every application table (except volatile auth bookkeeping).
+ * Fingerprint of every application table (except volatile auth bookkeeping: sessions, and the last activity of
+ * operator sessions on bar devices, which writes are expected to record).
  * Two equal fingerprints mean no row was inserted, changed or deleted.
  */
 export async function databaseFingerprint(): Promise<string> {
   const tables = await prisma.$queryRaw<Array<{ tablename: string }>>`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'session', 'Session', 'verification', 'Verification')
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'session', 'Session', 'verification', 'Verification', 'DeviceOperatorSession')
     ORDER BY tablename
   `;
   const parts = tables.map(

@@ -5,14 +5,17 @@ import { Role, User, Workspace, Permission } from '@generated/prisma/client';
 import { constants as HttpStatus } from 'http2';
 import { auth } from '@lib/auth';
 import { fail } from '@lib/http/responses';
-import { appendSetCookie, readCookie } from '@lib/http/cookies';
+import { appendSetCookie, isSecureRequest, readCookie } from '@lib/http/cookies';
 import { authenticateApiKey, checkMasterApiKey } from './jwtApiKeyMiddleware';
 import { hasPermission } from '@lib/permissions/apiKeyPermissions';
 import { MASTER_API_KEY_USER_ID, setRequestApiKeyPermissions, setRequestDevice } from '@lib/http/requestAuth';
 import { workspaceAccessError, type WorkspaceAccessVia } from '@lib/entitlements/guards';
-import { deviceTierAllows, type DeviceTier } from '@lib/devices/access';
+import { deviceTierAllows, effectiveDeviceRole, type DeviceTier } from '@lib/devices/access';
+import { runWithAuditAttribution } from '@lib/devices/auditAttribution';
 import { hasDeviceCookie } from '@lib/devices/cookie';
-import { authenticateDevice, deviceActorUser } from '@lib/devices/deviceAuth';
+import { authenticateDevice, deviceActorUser, devicePrincipal } from '@lib/devices/deviceAuth';
+import { clearOperatorCookie, OPERATOR_ENDED_HEADER } from '@lib/devices/operatorCookie';
+import { authenticateOperator, recordOperatorActivity } from '@lib/devices/operatorSession';
 
 type WorkspaceHandler = (req: NextApiRequest, res: NextApiResponse, user: User, workspace: Workspace) => void;
 
@@ -133,28 +136,44 @@ export function withAuthentication(fn: (fnReq: NextApiRequest, fnRes: NextApiRes
 
 /**
  * Device branch (docs/DEVICES.md), reached only without a personal session and only for operations with a device
- * tier: the device must be active, paired with this workspace (else 403) and reach the tier (else 403). The plan gate
- * runs with `via: 'device'` (feature `devices`, workspace status). Handlers act as the device's synthetic user;
- * `requestActor` gives them `{ userId: null, deviceId }`.
+ * tier: the device must be active, paired with this workspace (else 403), and its operator (if one is signed in) is
+ * checked with every end condition. The effective tier and role of the device and its operator must reach the
+ * operation's tier and its session roles (else 403); the plan gate runs with `via: 'device'` (feature `devices`,
+ * workspace status).
+ *
+ * Handlers act as the member of a member profile (so foreign keys to the user and the audit work), else as the
+ * device's synthetic user. `requestActor` gives the attribution of queue entries and bookings, and audit entries
+ * written during the request also name the device (and the profile while the bar attributes profiles).
  */
-async function withDevice(req: NextApiRequest, res: NextApiResponse, workspaceId: string, tier: DeviceTier, fn: WorkspaceHandler) {
+async function withDevice(req: NextApiRequest, res: NextApiResponse, workspaceId: string, tier: DeviceTier, allowedRoles: Role[], fn: WorkspaceHandler) {
   const authenticated = await authenticateDevice(req);
   if (!authenticated) {
     return authFail(res, HttpStatus.HTTP_STATUS_UNAUTHORIZED, 'UNAUTHENTICATED', 'not authenticated');
   }
   if (authenticated.renewedCookie) appendSetCookie(res, authenticated.renewedCookie);
 
-  const { device, principal } = authenticated;
+  const { device } = authenticated;
   if (device.workspaceId !== workspaceId) {
     return authFail(res, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'The device is not paired with this workspace');
   }
-  if (!deviceTierAllows(principal.access, tier)) {
+  // An ended operator does not refuse the request: it runs as the device alone, and the client learns about it.
+  const lookup = await authenticateOperator(req, device);
+  if (lookup.kind === 'ended') {
+    appendSetCookie(res, clearOperatorCookie(isSecureRequest(req)));
+    res.setHeader(OPERATOR_ENDED_HEADER, 'ended');
+  }
+  const active = lookup.kind === 'active' ? lookup.active : null;
+  const principal = devicePrincipal(device, active?.operator);
+  if (!deviceTierAllows(principal.access, tier) || !allowedRoles.includes(effectiveDeviceRole(principal.operator))) {
     return authFail(res, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'The device access does not allow this operation');
   }
   if (await refusedByEntitlements(req, res, workspaceId, 'device')) return;
 
+  // Writes are real interaction; the client reports other interaction itself (`POST /api/device/operator/activity`).
+  if (active && req.method !== 'GET' && req.method !== 'HEAD') await recordOperatorActivity(active);
   setRequestDevice(req, principal);
-  return fn(req, res, deviceActorUser(device), device.workspace);
+  const attribution = { deviceId: device.id, profileId: principal.operator?.attributed ? principal.operator.profileId : null };
+  return runWithAuditAttribution(attribution, () => fn(req, res, active?.member ?? deviceActorUser(device), device.workspace));
 }
 
 // Overload for with API key permission
@@ -289,7 +308,7 @@ export function withWorkspaceSession(
 
     const lookup = await lookupSessionUser(req);
     if (lookup.kind === 'none' && options.device && hasDeviceCookie(req)) {
-      return withDevice(req, res, workspaceId, options.device, fn);
+      return withDevice(req, res, workspaceId, options.device, allowedRoles, fn);
     }
     if (lookup.kind === 'none') {
       return authFail(res, HttpStatus.HTTP_STATUS_UNAUTHORIZED, 'UNAUTHENTICATED', 'not authenticated');

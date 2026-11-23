@@ -188,7 +188,7 @@ const ManageGlassesOverviewPage: NextPageWithPullToRefresh = () => {
       title={t('nav:glasses')}
       actions={
         <div className={'flex items-center gap-2'}>
-          {selectedIds.size > 0 && (
+          {selectedIds.size > 0 && !userContext.device && (
             <Dropdown align="end">
               <Button type="button" variant="outline" size="sm" className="md:h-10 md:min-h-10 md:px-4" tabIndex={0}>
                 <FaFileDownload />
@@ -210,38 +210,40 @@ const ManageGlassesOverviewPage: NextPageWithPullToRefresh = () => {
               </DropdownContent>
             </Dropdown>
           )}
-          <Dropdown align="end">
-            <Button type="button" variant="outline" size="sm" className="md:h-10 md:min-h-10 md:px-4" tabIndex={0}>
-              <FaFileUpload />
-              {t('manage:importExport')}
-              <FaChevronDown />
-            </Button>
-            <DropdownContent tabIndex={0} className="z-[1] mt-2 block w-52">
-              <Menu
-                size="sm"
-                className="gap-1 [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-field [&_button]:px-3 [&_button]:py-2 [&_button]:text-left [&_button]:hover:bg-base-200"
-              >
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!workspaceId) return;
-                      modalContext.openModal(
-                        <EntityImportModal
-                          workspaceId={workspaceId as string}
-                          entityType="glasses"
-                          onImportComplete={() => fetchGlasses(workspaceId, setGlasses, setLoading)}
-                        />,
-                      );
-                    }}
-                  >
-                    <FaFileUpload />
-                    {t('manage:importFromJson')}
-                  </button>
-                </li>
-              </Menu>
-            </DropdownContent>
-          </Dropdown>
+          {userContext.device ? null : (
+            <Dropdown align="end">
+              <Button type="button" variant="outline" size="sm" className="md:h-10 md:min-h-10 md:px-4" tabIndex={0}>
+                <FaFileUpload />
+                {t('manage:importExport')}
+                <FaChevronDown />
+              </Button>
+              <DropdownContent tabIndex={0} className="z-[1] mt-2 block w-52">
+                <Menu
+                  size="sm"
+                  className="gap-1 [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-field [&_button]:px-3 [&_button]:py-2 [&_button]:text-left [&_button]:hover:bg-base-200"
+                >
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!workspaceId) return;
+                        modalContext.openModal(
+                          <EntityImportModal
+                            workspaceId={workspaceId as string}
+                            entityType="glasses"
+                            onImportComplete={() => fetchGlasses(workspaceId, setGlasses, setLoading)}
+                          />,
+                        );
+                      }}
+                    >
+                      <FaFileUpload />
+                      {t('manage:importFromJson')}
+                    </button>
+                  </li>
+                </Menu>
+              </DropdownContent>
+            </Dropdown>
+          )}
           {userContext.isUserPermitted(Role.MANAGER) && (
             <Link href={`/workspaces/${workspaceId}/manage/glasses/create`}>
               <Button variant="primary" shape="square" size="sm" className="md:h-10 md:min-h-10 md:w-10">

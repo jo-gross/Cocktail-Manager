@@ -96,7 +96,7 @@ const permissionCategories: Record<string, { label: string; permissions: Permiss
   },
   DEVICES: {
     label: 'DEVICES',
-    permissions: [Permission.DEVICES_READ, Permission.DEVICES_UPDATE],
+    permissions: [Permission.DEVICES_READ, Permission.DEVICES_UPDATE, Permission.PROFILES_READ, Permission.PROFILES_UPDATE],
   },
 };
 
@@ -169,6 +169,8 @@ const permissionLabels: Record<Permission, string> = {
   [Permission.STATIONS_UPDATE]: 'STATIONS_UPDATE',
   [Permission.DEVICES_READ]: 'DEVICES_READ',
   [Permission.DEVICES_UPDATE]: 'DEVICES_UPDATE',
+  [Permission.PROFILES_READ]: 'PROFILES_READ',
+  [Permission.PROFILES_UPDATE]: 'PROFILES_UPDATE',
 };
 
 export default function ApiKeyPermissionSelector(props: ApiKeyPermissionSelectorProps) {

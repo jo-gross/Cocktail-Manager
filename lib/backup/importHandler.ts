@@ -24,6 +24,8 @@ import { parseTranslationCatalog } from '@lib/translations/workspaceTranslations
 import { isStationColor } from '@lib/stations/palette';
 import { MAX_STATIONS, stationNameKey } from '@lib/stations/stationRules';
 import { STATIONS_LOCK } from '@lib/api/controllers/stations';
+import { loadDeviceDefaults } from '@lib/profiles/defaults.server';
+import { applyDeviceDefaultsChange } from '@lib/profiles/lifecycle';
 
 /** Long (large backups with images) but bounded; validation happens before the transaction. */
 const IMPORT_TRANSACTION_TIMEOUT_MS = 10 * 60 * 1000;
@@ -361,6 +363,8 @@ export async function executeBackupImport(
   await lockWorkspaceScope(tx, workspaceId, 'unit-conversions');
   await lockWorkspaceScope(tx, workspaceId, STATIONS_LOCK);
 
+  // Device defaults in the backup take effect like `PUT settings` (devices follow, no record without attribution).
+  const deviceDefaultsBefore = await loadDeviceDefaults(workspaceId, tx);
   if (options.settings === 'merge') {
     await mergeSettings(tx, workspaceId, prepared.settings);
   } else {
@@ -372,6 +376,7 @@ export async function executeBackupImport(
       });
     }
   }
+  await applyDeviceDefaultsChange(tx, workspaceId, deviceDefaultsBefore, await loadDeviceDefaults(workspaceId, tx));
 
   const unitIdsByName = new Map<string, string>();
   const ensureUnit = async (name: string): Promise<string> => {

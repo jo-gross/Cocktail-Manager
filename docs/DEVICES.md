@@ -5,13 +5,16 @@ a personal account: cards, recipes, search, the queue and bookings. A device is 
 never sees member data and never reaches settings. Persons always win: while someone is signed in on the tablet, the
 device steps aside and returns after the sign-out.
 
-Code: `lib/devices/` (access and tiers, pairing codes, secrets, cookie, lifetime, authentication, pairing, the
-hand-wired routes, client mode), the device branch in `middleware/api/authenticationMiddleware.tsx`, the management in
-`lib/schemas/devices.ts`, `lib/api/controllers/devices.ts` and `lib/api/v1/devices.ts`, the client in
-`components/devices/`, `components/layout/AuthBoundary` and `pages/geraet.tsx`. See also
-[Entitlements](ENTITLEMENTS.md), [Instance API](INSTANCE-API.md) and [ENV.md](ENV.md).
+Staff switch on a device with a profile and a PIN: the device then works with the rights of its **operator**. Staff
+without an account have bar rights; members act with their own role, at most MANAGER, and MANAGER operators keep the
+bar's content right on the device (see [Operators](#operators-profiles-with-pin)).
 
-Stage D4 adds operators (profiles with PIN) on top of this; see [Extension points](#extension-points-stage-d4).
+Code: `lib/devices/` (access and tiers, pairing codes, secrets, cookies, lifetime, authentication, pairing, operator
+sessions, PIN entry, the hand-wired routes, client mode), `lib/profiles/` (PIN rules, failure budgets, the bar's device
+defaults, archiving), the device branch in `middleware/api/authenticationMiddleware.tsx`, the management in
+`lib/schemas/devices.ts`, `lib/schemas/profiles.ts`, `lib/api/controllers/devices.ts`, `lib/api/controllers/profiles.ts`
+and `lib/api/v1/`, the client in `components/devices/`, `components/profiles/`, `components/layout/AuthBoundary` and
+`pages/geraet.tsx`. See also [Entitlements](ENTITLEMENTS.md), [Instance API](INSTANCE-API.md) and [ENV.md](ENV.md).
 
 ## Access
 
@@ -30,30 +33,37 @@ Stage D4 adds operators (profiles with PIN) on top of this; see [Extension point
   | Operation without a `device` tier, a device cookie and no session | `401 UNAUTHENTICATED` "not authenticated" (as for anonymous callers) |
   | Unknown, malformed, revoked or expired device | `401 UNAUTHENTICATED` |
   | Device of another workspace | `403 FORBIDDEN` "The device is not paired with this workspace" |
-  | Device tier below the operation's tier | `403 FORBIDDEN` "The device access does not allow this operation" |
+  | Tier (or role) of the device and its operator below the operation's | `403 FORBIDDEN` "The device access does not allow this operation" |
   | Plan: feature `devices` missing, `READ_ONLY`, `SUSPENDED` | `402` (see [Plans](#plans)) |
 
-- **Inside handlers** a device acts as the synthetic user `device:<id>` (no `User` row). `actorUserId` stores it as
-  `null` in user columns, and `requestActor` gives `{ userId: null, deviceId }` for the queue, bookings and the audit
-  log. `ctx.device` carries the device principal (id, workspace, tier, name, stations).
+- **Inside handlers** a device acts as the synthetic user `device:<id>` (no `User` row); with the operator of a member
+  profile it acts as that member (see [Operators](#operators-profiles-with-pin)). `actorUserId` stores the synthetic
+  user as `null` in user columns, and `requestActor` gives the attribution for the queue, bookings and the audit log
+  (see [Attribution and privacy](#attribution-and-privacy)). `ctx.device` carries the device principal (id, workspace,
+  tier, name, stations, operator).
 - **Routes for persons** (`withAuthentication`: the own account, workspace list and creation, joining, user settings,
   join requests) never accept devices.
 
 ## Tiers
 
-Every API operation decides its device tier in its `RouteSpec` (`device: 'read' | 'order' | 'bar'`). Without the field
-the operation refuses devices: an allow list, not a block list. The OpenAPI document lists the tier as `x-device-tier`
-and the security scheme `DeviceCookieAuth`. Tiers are ordered: `read` < `order` < `bar` < `manage`; a device passes the
-operations of its own and every lower tier.
+Every API operation decides its device tier in its `RouteSpec` (`device: 'read' | 'order' | 'bar' | 'manage'`). Without
+the field the operation refuses devices: an allow list, not a block list. The OpenAPI document lists the tier as
+`x-device-tier` and the security scheme `DeviceCookieAuth`. Tiers are ordered: `read` < `order` < `bar` < `manage`; a
+device passes the operations of its own and every lower tier. On top of the tier, the role the operation asks of
+sessions must fit the device: USER without an operator, else the operator's role (the auth matrix checks that `read`,
+`order` and `bar` ask for USER and `manage` for at most MANAGER).
 
-| Base access of the device | Tier | May |
+| Who uses the device | Tier | May |
 | --- | --- | --- |
-| `VIEW` | `read` | Cards, recipes with ingredients, glasses, garnishes and images, search, units, translations, the active guest menu's extras, announcements, the plan status, stations, the queue and its live events |
-| `ORDER` | `order` | additionally queue cocktails |
-| `BAR` (default) | `bar` | additionally "in progress", done and reject, booking, and the device's own bookings of the bar day |
-| `requireOperator` set | `read` | whatever the base access (operators come with stage D4) |
+| Base access `VIEW`, no operator | `read` | Cards, recipes with ingredients, glasses, garnishes and images, search, units, translations, the active guest menu's extras, announcements, the plan status, stations, the queue and its live events |
+| Base access `ORDER`, no operator | `order` | additionally queue cocktails |
+| Base access `BAR` (default), no operator | `bar` | additionally "in progress", done and reject, booking, "heute aus", and the device's own bookings of the bar day |
+| `requireOperator` set, no operator | `read` | whatever the base access |
+| Operator: staff without an account, or a member with the role USER | `bar` | whatever the base access |
+| Operator: a member with the role MANAGER or above, capped by the device's `maxRole` | `manage` | additionally the content of the bar like a MANAGER (below) |
 
-`manage` exists for stage D4 (operators of MANAGER members) and is never reached in this stage; no operation uses it.
+ADMIN and OWNER never take effect on a device: operations that need them (deleting content, units, preparation
+actions, settings) have no tier.
 
 ### Every operation with a device tier
 
@@ -63,45 +73,54 @@ devices. The integration test `authMatrix.integration.test.ts` pins this list, s
 | Operation | Tier |
 | --- | --- |
 | `GET announcements` | `read` |
-| `GET cards` | `read` |
-| `GET cards/{cardId}` | `read` |
-| `GET cocktails` | `read` |
-| `GET cocktails/{cocktailId}` | `read` |
-| `GET cocktails/{cocktailId}/image` | `read` |
-| `GET cocktails/{cocktailId}/ratings` | `read` |
+| `GET cards`, `GET cards/{cardId}` | `read` |
+| `GET cocktails`, `GET cocktails/{cocktailId}`, `GET cocktails/{cocktailId}/image`, `GET cocktails/{cocktailId}/ratings` | `read` |
 | `GET entitlement` | `read` |
 | `GET events` (live stream) | `read` |
-| `GET garnishes` | `read` |
-| `GET garnishes/{garnishId}` | `read` |
-| `GET garnishes/{garnishId}/image` | `read` |
-| `GET glasses` | `read` |
-| `GET glasses/{glassId}` | `read` |
-| `GET glasses/{glassId}/image` | `read` |
+| `GET garnishes`, `GET garnishes/{garnishId}`, `GET garnishes/{garnishId}/image` | `read` |
+| `GET glasses`, `GET glasses/{glassId}`, `GET glasses/{glassId}/image` | `read` |
 | `GET guest-menus/active/extras` | `read` |
-| `GET ingredients` | `read` |
-| `GET ingredients/{ingredientId}` | `read` |
-| `GET ingredients/{ingredientId}/image` | `read` |
+| `GET ingredients`, `GET ingredients/{ingredientId}`, `GET ingredients/{ingredientId}/image` | `read` |
 | `GET queue` | `read` |
 | `GET stations` | `read` |
 | `GET translations` | `read` |
-| `GET units` | `read` |
-| `GET units/conversions` | `read` |
+| `GET units`, `GET units/conversions` | `read` |
 | `POST queue/add` | `order` |
-| `PUT queue/{queueItemId}` ("in progress") | `bar` |
-| `POST queue/remove` (reject) | `bar` |
-| `POST statistics/cocktails/add` (done, booking) | `bar` |
-| `GET statistics/own-bookings` | `bar` |
+| `PUT queue/{queueItemId}` ("in progress"), `POST queue/remove` (reject) | `bar` |
+| `POST statistics/cocktails/add` (done, booking), `GET statistics/own-bookings` | `bar` |
+| `PUT cocktails/{cocktailId}/availability` ("heute aus") | `bar` |
 
-Deliberately without a tier (a device needs a personal sign-in), among others:
+The `manage` tier: the content a MANAGER keeps (docs/plans/DEVICE-ACCESS-PLAN.md §4.4), up to the role MANAGER.
+
+| Area | Operations (`manage`) |
+| --- | --- |
+| Cocktails | `POST cocktails`, `PUT cocktails/{cocktailId}`, `PUT …/archive`, `PUT …/unarchive`, `POST …/clone`, `GET cocktails/check`, `GET cocktails/{cocktailId}/guest-info` |
+| Ingredients | `POST ingredients`, `PUT ingredients/{ingredientId}`, `POST …/clone`, `GET …/references`, `GET ingredients/check` |
+| Glasses | `POST glasses`, `PUT glasses/{glassId}`, `POST …/clone`, `GET …/references`, `GET glasses/check` |
+| Garnishes | `POST garnishes`, `PUT garnishes/{garnishId}`, `POST …/clone`, `GET garnishes/check` |
+| Allergens and alcohol | `GET guest-info/overview`, `PUT guest-info/bulk` |
+| Ice, preparation actions | `GET ice`, `POST ice`, `GET ice/{iceId}`, `PUT ice/{iceId}`, `GET actions` (writing actions needs ADMIN) |
+| Tags | `GET tags`, `GET/POST/PUT tags/categories`, `PUT/DELETE tags/categories/{categoryId}`, `POST tags/categories/defaults`, `GET/PUT tags/definitions` |
+| Translations of the content | `GET translations/content`, `PUT translations/content` (the entity forms save them) |
+| Cards (with the stations of their groups) | `POST cards`, `PUT cards/{cardId}`, `PUT …/archive`, `PUT …/unarchive`, `POST …/clone` |
+| Stations | `POST stations`, `PATCH stations/{stationId}`, `DELETE stations/{stationId}` |
+| Calculations | `GET/POST calculations`, `GET/PUT calculations/{calculationId}`, `GET/POST calculations/groups`, `PUT/DELETE calculations/groups/{groupId}`, `POST calculations/groups/assign` |
+| Guest menus (with publishing) | `GET/POST guest-menus`, `GET/PATCH/DELETE guest-menus/{menuId}`, `PUT …/draft`, `POST …/duplicate`, `GET …/preview`, `POST …/preview-token/regenerate`, `POST …/publish`, `POST …/unpublish`, `GET …/qr.svg`, `PUT guest-menus/reorder`, `GET/POST guest-menus/templates`, `GET/PUT/DELETE guest-menus/templates/{templateId}`, `GET guest-menus/templates/built-in` |
+| Monitor content (not its key) | `GET/PUT admin/signage`, `POST/PATCH admin/signage/slides`, `DELETE admin/signage/slides/{slideId}`, `PATCH admin/signage/slides/{slideId}/guest-menu`, `GET admin/signage/slides/{slideId}/image`, `POST admin/signage/slides/guest-menu` |
+| Bookings | `DELETE statistics/cocktails/{cocktailStatisticId}`, `DELETE statistics/logs/{cocktailStatisticId}` |
+
+Deliberately without a tier (a personal sign-in is needed), among others:
 
 - `GET /api/v1/workspaces/{workspaceId}` (it lists the members) and `GET settings`: a device reads the settings it
   needs (time zone, bar-day start, currency, prices, content languages) from `GET /api/device`.
-- Members, join requests and codes, API keys, devices and pairing codes, audit logs, every settings page.
-- Statistics (lists, logs, advanced), calculations, exports, imports, backups, templates, signage, guest menu
-  management, the portal handoff.
-- `POST cocktails/{cocktailId}/ratings` (new ratings) and `PUT cocktails/{cocktailId}/availability` ("heute aus"). The
-  latter is an open question for stage D4 (operators).
-- Every write to recipes, cards, stations and other content (stage D4 adds `manage` for MANAGER operators).
+- Every settings page and setting, members, join requests and codes, API keys, devices and pairing codes, profiles,
+  audit logs.
+- Statistics (lists, logs, advanced, saved sets): no evaluations of persons on a device.
+- Deleting content (ADMIN): cocktails, ingredients, glasses, garnishes, ice, calculations, cards. Units, conversions and
+  writing preparation actions (ADMIN).
+- Exports and imports (JSON, PDF, print HTML, table tents), backups, templates (applying start content), the signage
+  key, the portal handoff, onboarding.
+- Ratings: `POST cocktails/{cocktailId}/ratings` (new ratings) and deleting them.
 
 ## Lifetime
 
@@ -184,17 +203,25 @@ clears the offline data and signs the person out, so the browser works as the de
 Hand-wired, outside the OpenAPI document, `Cache-Control: no-store`; they never read the personal session.
 
 - **`GET /api/device`:** `{ data: DeviceSession | null }`. `null` without a device; an unknown, revoked or expired cookie
-  is also cleared. The session holds:
-  - `device`: id, name, effective `access`, `baseAccess`, `requireOperator`, `stationIds` (in order), `groupMode`,
-    `allowShowAll`, `queueFilter`, `language`, `theme`, `keepAwake`, `expiresAt`;
-  - `workspace`: id, name, `setupCompletedAt` and only the settings `timezone`, `statisticDayStartTime`, `currency`,
-    `usePrices`, `contentLocales`;
+  is also cleared (and the operator cookie with it). The session holds:
+  - `device`: id, name, effective `access` (with the operator), `baseAccess`, `requireOperator`, `stationIds` (in order),
+    `groupMode`, `allowShowAll`, `queueFilter`, `language`, `theme`, `keepAwake`, `expiresAt`;
+  - `workspace`: id, name, `setupCompletedAt`, `publicSlug` and only the settings `timezone`, `statisticDayStartTime`,
+    `currency`, `usePrices`, `contentLocales`;
   - `stations` of the bar (id, name, colour, order, number of groups);
-  - `plan`: `{ status, devicesIncluded }` (always `ACTIVE`/`true` with `ENTITLEMENTS_MODE=off`, without a query).
+  - `plan`: `{ status, devicesIncluded }` (always `ACTIVE`/`true` with `ENTITLEMENTS_MODE=off`, without a query);
+  - `operator`: the signed-in profile (`profileId`, `name`, `color`, `role` USER or MANAGER, `attributed`,
+    `autoLockSeconds`, `lockInSeconds`) or `null`; `profilesAvailable`: whether the picker has profiles to offer.
 
-  Never members, emails or user ids.
-- **`POST /api/device/unpair`** (same origin only): the device revokes itself (audit entry of the device, reason
-  `unpaired`), its streams end and the cookie is cleared: `{ unpaired: true }`, or `false` without an active device.
+  Never members, emails or user ids. Reading it is no activity of the operator, and an operator session that is over
+  ends here (its cookie is cleared).
+- **`POST /api/device/unpair`** (same origin only): only an operator with the role MANAGER unpairs the device (else
+  `403 OPERATOR_REQUIRED`, the device stays paired; a person signed in on the tablet revokes it under Einstellungen →
+  Geräte). The device is revoked (audit entry with the member, the device and, while attributed, the profile; reason
+  `unpaired`), its operator session and streams end and both cookies are cleared: `{ unpaired: true }`, or `false`
+  without an active device.
+- The operator routes `/api/device/profiles` and `/api/device/operator` are described under
+  [Operators](#operators-profiles-with-pin).
 
 ## Management (Einstellungen → Geräte)
 
@@ -206,6 +233,7 @@ Sessions with role MANAGER and above; workspace API keys with `DEVICES_READ` (li
 | `GET devices?status=all\|active` | Devices, active ones first, then by name; revoked and expired ones stay listed |
 | `PATCH devices/{deviceId}` | Rename or configure; omitted fields keep their value; `409 DEVICE_REVOKED` for revoked devices |
 | `DELETE devices/{deviceId}` | Revoke at once; `{ count }` is 0 when it was revoked already |
+| `POST devices/{deviceId}/unlock` | "PIN-Sperre aufheben": lift the PIN lock of the device and reset its count of wrong PINs (see [PIN](#pin)); `409 DEVICE_REVOKED` for revoked devices |
 | `POST devices/revoke-all` | "Alle Geräte abmelden": every device that is not revoked yet |
 | `GET devices/pairing-codes` | Open codes (neither revoked, expired nor used up), without the code itself |
 | `POST devices/pairing-codes` | Create a code (see above) |
@@ -213,14 +241,19 @@ Sessions with role MANAGER and above; workspace API keys with `DEVICES_READ` (li
 | `POST devices/pair-browser` | Pair the calling browser |
 
 - **Revocation is soft** (`revokedAt`): the device stays listed, and its queue entries, bookings and audit entries keep
-  their origin. It takes effect on the next request and at once on open streams.
+  their origin. It takes effect on the next request and at once on open streams; its operator session ends with it.
+- **Configuration** includes the highest role of operators (`maxRole`: USER or MANAGER, default MANAGER) and the
+  inactivity lock of operators (`autoLockSeconds`, 60–3600, or the bar's default).
 - Station ids of a body must belong to the workspace (`400 INVALID_REFERENCE`); the first station is the one queue
   entries of the device get.
 - **Audit and notification:** every change writes an entry to the audit log of the bar (`WorkspaceDevice` or
-  `DevicePairingCode`; revocations as `UPDATE` with `reason`: `revoked`, `revoked all`, `unpaired`, `paired again`) and
-  notifies the `device` topic in its transaction. Changing or deleting a station notifies every device of the bar.
+  `DevicePairingCode`; revocations as `UPDATE` with `reason`: `revoked`, `revoked all`, `unpaired`, `paired again`;
+  lifted PIN locks with `reason: pin unlocked`) and notifies the device in its transaction (`device` topic; a lifted PIN
+  lock the `operator` topic, so the picker offers PIN entry again at once). Changing or deleting a station notifies
+  every device of the bar.
 - The device list shows name, status, access, stations, last use, browser, when the access ends (see
-  [Lifetime](#lifetime)), who paired it and when. It never contains the token hash or emails. Revoked and expired
+  [Lifetime](#lifetime)), who paired it and when, and while PIN entry is locked "PIN-Eingabe gesperrt bis 21:43" with
+  the action "PIN-Sperre aufheben" (`pinLockedUntil`). It never contains the token hash or emails. Revoked and expired
   devices are listed after ticking "Widerrufene und abgelaufene anzeigen".
 
 ## Live events and open streams
@@ -236,20 +269,156 @@ makes the open streams of that device check their access at once instead of with
 | Plan refuses (feature missing, `SUSPENDED`) | `{ reason: '<error code>' }`, e.g. `WORKSPACE_SUSPENDED`, stream ends |
 | Still allowed (configuration changed) | `event: device`, `{ deviceId }`: the client reloads `GET /api/device` |
 
-Persons' streams are not affected. Notifications use `pg_notify` on commit, so other app instances react as well.
+An `operator` notification (`{ workspaceId, topic: 'operator', deviceId }`, `deviceId: null` for every device of the
+bar) sends `event: operator` (`{ deviceId }`) to the streams of the device without ending them: the client reloads
+`GET /api/device`, so every tab follows a new operator or returns to the profile picker. Persons' streams are not
+affected. Notifications use `pg_notify` on commit, so other app instances react as well.
 
-## Attribution
+## Operators (profiles with PIN)
 
-- **Queue:** entries of a device have `origin: { kind: 'device', id, name, color }` and "in progress" by a device
-  `inProgressBy` of the same kind (`createdByDeviceId`, `inProgressByDeviceId`). A device's entries get its first
-  station (a `stationId` in the body is ignored); persons may name one of the bar's stations. `stationId` appears in the
-  DTO only when set. "Own" entries of a device are those it queued or makes.
-- **Bookings:** `deviceId` on the statistic row, `user: null`; the DTO carries `device: { id, name }` only for bookings
-  of a device. The logs search also matches device names.
-- **Audit log:** a `deviceId` column; the DTO carries `device: { id, name }` only for entries of a device.
-- **Names** are loaded with one query, and only when rows reference a device (a Prisma `include` would query the device
-  table on every read, also in bars without devices). The queue ETag includes device names only when present.
-  Revoked devices keep their names in the history.
+A **profile** is a person who signs in on the bar's devices: staff without an account (bar rights only, no member, no
+seat) or the profile of a member. A profile whose PIN was entered on a device is the device's **operator** until the
+session ends.
+
+### Profiles
+
+- **Staff** (Einstellungen → Profile, sessions with MANAGER, API keys with `PROFILES_READ`/`PROFILES_UPDATE`): name
+  (1–40 characters), colour of the station palette, PIN and optional stations. Managers edit, archive, restore, reset the
+  PIN (they type a new one and never see PINs) and unlock. At most 200 profiles per bar are not archived
+  (`409 PROFILE_LIMIT_REACHED`).
+- **Members** keep their own profile under "Mein Bar-Profil" (`GET/PUT/DELETE profiles/me`, personal sessions only, any
+  role): name, colour and PIN; one per member and bar. Managers see it read-only with its member and may only unlock it
+  (`409 PROFILE_MANAGED_BY_MEMBER`). A member who leaves or is removed takes the profile along (archived in the same
+  transaction); a member removed elsewhere (e.g. the account deleted) is noticed by the next request of the operator or
+  the next PIN entry, which ends the session and archives the profile. A member profile never turns into one without an
+  account (`isMemberProfile`).
+- **Stations:** devices with stations show only profiles without stations or with a station of the device; devices
+  without stations show every profile. PIN entry follows the same rule.
+- **Audit:** creating, changing, archiving, PIN resets, locks and unlocks (`WorkspaceProfile`); never a PIN or its hash.
+
+### PIN
+
+- Digits only, from the bar's `minPinLength` (4–8, default 4) up to 8 (`400 PIN_TOO_SHORT`). A longer minimum applies to
+  new and changed PINs; existing shorter PINs keep working until they change.
+- bcrypt with cost 10 (like the guest menu PIN), never logged or returned. `pinVersion` rises with every change or reset,
+  which ends every session of the profile.
+- **Failure budgets in the database** (not per IP: the tablets of a bar share one address), checked and counted in one
+  transaction per attempt under a per-device advisory lock, so parallel attempts cannot overshoot:
+  - per profile: every 5th wrong PIN since the last success locks it, for 5, then 15, then 60 minutes; a success or a
+    manager's unlock resets the count;
+  - per device: 20 wrong PINs within 10 minutes (from the first failure of the window) lock PIN entry on the whole device
+    for 10 minutes; successes do not reset it, so a known PIN buys no further guesses. A guest typing wrong PINs must not
+    lock the staff out during service: a manager lifts the lock under Einstellungen → Geräte ("PIN-Sperre aufheben",
+    `POST devices/{deviceId}/unlock`, under the same per-device lock as the attempts).
+  - While locked, attempts are refused before the PIN is checked and count no further. Every lock is audited.
+- **One answer for every failure:** a wrong PIN, an unknown, archived or foreign profile, one of another station, a
+  removed member: `400 PIN_INVALID` "The PIN is wrong" (the PIN is compared against a random hash then, so the timing
+  tells nothing). Only locks are told: `429 PROFILE_LOCKED` or `429 DEVICE_PIN_LOCKED` with `Retry-After` and
+  `issues.retryAfterSeconds`.
+
+### Operator sessions
+
+Hand-wired routes, outside the OpenAPI document, `Cache-Control: no-store`, never reading the personal session; writes
+are same-origin only:
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/device/profiles` | The picker: profiles of the device (name, colour, `lockedForSeconds`) and `deviceLockedForSeconds` |
+| `POST /api/device/operator` `{ profileId, pin }` | PIN entry (above); signs the profile in, ends the previous operator of the device (`SWITCH`) and sets `cm-operator`; answers like `GET /api/device`. Stays possible while the bar is `READ_ONLY` |
+| `DELETE /api/device/operator` | "Sperren": ends the session (`LOCK`) and clears the cookie |
+| `POST /api/device/operator/activity` | The client reports interaction; answers the operator with `lockInSeconds`, or `null` |
+
+- **Cookie `cm-operator`:** a 256-bit token, httpOnly, `SameSite=Lax`, path `/`, `Secure` on https, `Max-Age` 12 hours;
+  the database keeps its SHA-256 (`DeviceOperatorSession.tokenHash`). It counts only together with the `cm-device` cookie
+  of the device it was issued to.
+- **End conditions,** checked on every device request (`lib/devices/operatorRules.ts`): no activity for the device's
+  `autoLockSeconds`, else the bar's `deviceAutoLockSeconds` (60–3600, default 300) (`TIMEOUT`); 12 hours after the PIN
+  (`MAX_AGE`); the profile archived (`REVOKED`); `pinVersion` changed (`PIN_CHANGED`); the member gone
+  (`MEMBER_REMOVED`); the device revoked or expired (the device itself is refused, its session ends with the
+  revocation). A request whose operator is over runs as the device alone: its answer clears the cookie and carries
+  `X-CM-Operator: ended`, and the client reloads the device.
+- **Activity:** writes of the operator and the client's activity signal (touch, keys, scrolling, at most every 30 seconds)
+  move `lastActivityAt`, which is written at most every 30 seconds. Reads, the event stream and `GET /api/device` are no
+  activity, so an open bar view locks.
+- **Effective role:** staff USER; a member their live role (`WorkspaceUser`), capped by the device's `maxRole` and never
+  above MANAGER. Requests of a member operator act as the member; the request principal carries
+  `operator: { profileId, linkedUserId, role, … }`.
+- **Live:** every change of an operator (sign-in, lock, a timeout noticed by a request, PIN reset, archiving, member
+  removed or role changed), of the profiles a device offers, of the bar's device defaults and a lifted PIN lock notify
+  the `operator` topic of `cm_events`; the streams of the device send `event: operator`, so every tab reloads the
+  device and returns to the picker at once. The stream is also open on pages without the live queue while an operator
+  is signed in or the picker shows. Tabs of the same browser also signal each other through `localStorage`
+  (`cm.operatorChanged`), also when the stream is not available.
+- **What is kept of a session** (see [Attribution and privacy](#attribution-and-privacy)): without attribution a session
+  is deleted as soon as it ends, so only active sessions exist; with attribution ended sessions keep their time and
+  reason (`endReason`) and are deleted 90 days after they started. The retention sweep runs opportunistically after a
+  sign-in and at most once per hour per process (`lib/devices/operatorRetention.ts`); for bars without attribution it
+  also removes what is left over (sessions ended before the switch, sessions over without a request that noticed it).
+
+### Device defaults of the bar
+
+`WorkspaceSetting` keys, validated like the other settings, part of backups, changed by sessions with ADMIN (like the
+settings page; workspace API keys with `WORKSPACE_UPDATE` and the master key may as well), shown to managers. When one
+of them changes (`PUT settings` or a backup import), the same transaction notifies every device of the bar (`operator`
+topic), so the tablets apply the new attribution, lock time and "own" queue entries at once; switching the attribution
+off deletes the bar's ended operator sessions and clears the last sign-ins of its profiles.
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `deviceAutoLockSeconds` | 60–3600 | 300 |
+| `minPinLength` | 4–8 | 4 |
+| `attributeProfiles` | `true`, `false` | `false` |
+
+### On the device
+
+- **Profile picker** (`ProfilePicker`, full screen, large tiles): opens when the operator ends (lock, timeout,
+  revocation, another tab) and on load of a device with `requireOperator`; "Anonym weiter" (or "Nur ansehen" with
+  `requireOperator`) closes it. The PIN pad (`PinPad`) has big digits, shows dots only, and counts down the lock of a
+  profile or of the device.
+- **Auto-lock** (`useOperatorAutoLock`): a warning 30 seconds before ("Sperrt in 0:25 wegen Inaktivität", any touch keeps
+  working); at the end the client asks the server, which ends the session, and the picker opens.
+- **Operator switches** remount the page, so nothing of the previous operator stays in it; role checks follow the new
+  operator. View settings, language and theme stay per device; tours stay off on devices.
+
+## Attribution and privacy
+
+Who made a drink is a monitoring of the performance and conduct of employees. In Germany that touches the GDPR (data
+minimisation, purpose limitation, informing the staff) and, where there is a works council, its right of
+co-determination (§ 87 (1) no. 6 BetrVG). The bar therefore decides with the setting **"Personen zuordnen"**
+(`attributeProfiles`, Einstellungen → Geräte → Gerätestandards der Bar, ADMIN), off by default. The settings page says
+so next to the switch.
+
+> **Note for operators (not legal advice):** before you turn the attribution on, inform your staff what is stored and
+> why, and involve the works council if there is one. With the attribution off, the bar does not record who did what: a
+> sign-in on a device is deleted as soon as it ends. With it on, who was signed in on which device and when is kept for
+> 90 days (as a history it is not shown anywhere in the app). Switching it off deletes those sign-ins and the profiles'
+> "Zuletzt angemeldet"; bookings and history entries already stored keep their profile. PIN locks and unlocks and
+> content changes of members stay in the audit log in both cases, as security and accountability records.
+
+| Stored for writes on a device | Attribution off (default) | Attribution on |
+| --- | --- | --- |
+| Queue: origin and "in progress by" | the device | the device and the profile (and the member of a member profile); the entry shows the profile's name and colour |
+| Bookings (`CocktailStatisticItem`) | the device; `userId` stays `null`, also for member profiles | the device, the profile and `userId` = the member of a member profile (`null` for staff) |
+| "Heute aus" (audit entry) | the device | the device, the profile and the member |
+| Content changes (`manage`, audit entries) | the device and the **member** (content changes stay accountable) | additionally the profile |
+| Operator sessions (who was signed in where and when) | only while active: deleted when they end | ended ones kept with time and reason for 90 days |
+| Last sign-in of a profile (`lastUsedAt`, "Zuletzt angemeldet" on the profiles page) | not written, not shown; switching off clears it | written with every PIN sign-in |
+
+- **Queue:** origins of the kind `device` (`createdByDeviceId`, `inProgressByDeviceId`, name of the device, colour from
+  its id) or, while attributed, `profile` (`createdByProfileId`, `inProgressByProfileId`, name and colour of the
+  profile). A device's entries get its first station (a `stationId` in the body is ignored); persons may name one of the
+  bar's stations. `stationId` appears in the DTO only when set. "Own" entries of a device are those of its operator
+  while attributed, else those the device queued or makes.
+- **Bookings:** `deviceId` on the statistic row; the DTO carries `device: { id, name }` only for bookings of a device and
+  `profile: { id, name }` only for attributed bookings. "Buchungs-Logs" shows the profile (with its device), the device
+  or the person. The logs search also matches device and profile names. Device mode shows no evaluations of persons.
+- **Audit log:** `deviceId` and `profileId` columns; the DTO carries `device` and `profile` only when set. Content
+  changes of an operator run as the member (`user.id` = `linkedUserId`), so `userId` names the member and foreign keys to
+  the user (calculations' `updatedByUserId`) work; the device and, while attributed, the profile are added to every
+  audit entry written during the request (`lib/devices/auditAttribution.ts`, a request context).
+- **Names** of devices and profiles are loaded with one query each, and only when rows reference them (a Prisma
+  `include` would query their tables on every read, also in bars without devices). The queue ETag includes them only
+  when present. Revoked devices and archived profiles keep their names in the history.
 
 ## Plans
 
@@ -287,11 +456,18 @@ Persons' streams are not affected. Notifications use `pg_notify` on commit, so o
     the hint is set again; only a browser that is no device either goes to the start page with the usual message.
 - **`proxy.ts`** lets `/workspaces/*` pass with the device cookie.
 - **Routes** (`DeviceBoundary`, `deviceRouteDecision`): the bar view of its own bar (cards, order view, search,
-  cocktail details), `/geraet`, `/signage` and the error pages. `/` leads to the bar view unless the person wants to
-  sign in (`/?login`). Everything else shows "Bitte persönlich anmelden" with a sign-in button; another bar shows which
-  bar the device belongs to.
-- **Header** (`DeviceModeBar`): device name, "Anonym", and a menu with "Heutige Buchungen" (from `bar`), "Persönlich
-  anmelden" and "Gerät entkoppeln" (with a confirmation).
+  cocktail details), `/geraet`, `/signage` and the error pages; with a MANAGER operator also the content pages
+  (`OPERATOR_MANAGE_ROUTES`: the manage overview, cocktails, ingredients, garnishes, glasses, allergens, tags, cards,
+  stations, guest menus, monitor and calculations). `/` leads to the bar view unless the person wants to sign in
+  (`/?login`). Everything else (settings, also the translation center, members, statistics, logs, help) shows "Bitte
+  persönlich anmelden" with a sign-in button; another bar shows which bar the device belongs to. On the content pages
+  exports, imports, histories, start content, rating removal, the signage key and the monitor link are not offered, and
+  the pages take the bar's settings from the device (`GET /api/device`) instead of `GET settings`; role checks of the
+  pages use the operator's role (`isUserPermitted`). Tours and the setup checklist stay off.
+- **Header** (`DeviceModeBar`): device name, the operator chip (colour and name; "Anonym" without one, tappable while
+  profiles exist), "Sperren" with an operator, and a menu with "Profil wechseln", "Heutige Buchungen" (from `bar`),
+  "Verwaltung" (MANAGER operators), "Persönlich anmelden" and "Gerät entkoppeln" (MANAGER operators, with a
+  confirmation).
 - **Configuration drives** the station display (`groupMode` and `allowShowAll` of the device; "Nur Station" without
   `allowShowAll` shows a hint and no "Alle anzeigen" when no group matches), the default queue filter (Alle, Eigene
   zuerst, Nur eigene, **Meine Station**), language and theme. "Meine Station" is offered to persons as well, for their
@@ -300,9 +476,9 @@ Persons' streams are not affected. Notifications use `pg_notify` on commit, so o
 - **Tier in the UI:** `read` shows no queue or booking buttons, `order` queues but does not work the queue, `bar` does
   everything of the bar view. The manage gear, the theme changer, the station choice, history, PDF export and new
   ratings in the cocktail details, tours and "Abo verwalten" are not shown on devices.
-- **Live queue:** always on in device mode; `event: device` reloads the configuration, `event: revoked` re-checks the
-  device and ends device mode when it is gone (toast "Dieses Gerät wurde abgemeldet", offline data cleared, back to the
-  start page).
+- **Live queue:** always on in device mode; `event: device` and `event: operator` reload the device, `event: revoked`
+  re-checks the device and ends device mode when it is gone (toast "Dieses Gerät wurde abgemeldet", offline data
+  cleared, back to the start page).
 - **Kiosk comfort:** the screen stays on (`navigator.wakeLock`, device setting `keepAwake`, default on); after
   10 minutes without interaction the bar view closes dialogs and returns to the active card.
 - **Offline:** the bar data cache of the service worker is allowed for devices (`GET /api/device` is cached like the
@@ -313,36 +489,38 @@ Persons' streams are not affected. Notifications use `pg_notify` on commit, so o
 ## Security notes
 
 - A device sees no member emails or ids, no audit log, no settings beyond the five it needs, and none of the person
-  routes. Tenant isolation is tested with a device caller over every operation it may reach.
-- Tokens are stored as SHA-256, pairing codes as keyed HMAC. Rotating `BETTER_AUTH_SECRET` invalidates open pairing
-  codes; paired devices keep working.
-- CSRF: `SameSite=Lax` plus the same-origin check of `pair` and `unpair`; the other device requests are the app's own
-  JSON requests.
+  routes. Tenant isolation is tested with a device caller and with a MANAGER operator over every operation they may
+  reach; a profile of another bar can neither sign in nor act on a device.
+- Tokens (device and operator) are stored as SHA-256, pairing codes as keyed HMAC, PINs as bcrypt. Rotating
+  `BETTER_AUTH_SECRET` invalidates open pairing codes; paired devices keep working.
+- CSRF: `SameSite=Lax` plus the same-origin check of `pair`, `unpair` and the operator routes; the other device requests
+  are the app's own JSON requests.
 - The unsigned session fallback of the middleware never applies to devices; the device cookie is the only device
-  credential.
-
-## Extension points (stage D4)
-
-- `effectiveDeviceTier` (`lib/devices/access.ts`) gets the operator: MANAGER members reach `manage`, capped by the
-  device's `maxRole`, and an operator lifts `requireOperator`.
-- `maxRole` (`USER`/`MANAGER`), `autoLockSeconds` (60–3600 or the bar's default) and `requireOperator` are stored and
-  configurable already.
-- `ClientPrincipal` and `DevicePrincipal` leave room for `operator`; `QueueActorKind` already has `profile`; the
-  `Actor` of attribution and the audit columns take a profile next to the device.
-- The `device` topic and the immediate stream re-check carry operator lock and PIN changes the same way.
+  credential, the operator cookie counts only with it.
 
 ## Tests
 
-- Unit: `lib/devices/__tests__/` (code normalisation, generation and HMAC, device tokens, tier ordering and effective
-  access, lifetime, cookie attributes and the same-origin check, schemas, client mapping and routes, the load path of
-  `AuthBoundary` with and without the hint),
+- Unit: `lib/devices/__tests__/` (code normalisation, generation and HMAC, device tokens, tier ordering, effective
+  access and operator roles, end conditions of operator sessions, lifetime, cookie attributes and the same-origin check,
+  schemas, client mapping and routes with operators, the load path of `AuthBoundary` with and without the hint and with
+  operators, the client's auto-lock), `lib/profiles/__tests__/` (PIN rules, lockout escalation, device defaults),
   `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a device), `lib/entitlements/__tests__/snapshot.test.ts`
   (optional `devices` limit).
 - Integration: `lib/__tests__/api/v1/devices.integration.test.ts` (pairing: single use, multi-use, expired, wrong
   code, uniform failures, cross-site, failures per IP, successful pairings using no allowance, the global budget at
   its boundary, plan; the device's own routes; lifetime and cap;
-  revocation of requests and streams; attribution and stations; management; master key; plan rules; bars without
-  devices answer as before and read no device table), the device caller in `authMatrix.integration.test.ts` (pinned
-  tier list; every operation without a tier refuses without reading the cookie; lower tiers; other workspaces;
-  revoked, expired and unknown devices; routes for persons) and `tenantIsolation.integration.test.ts`, and the
-  device part of `entitlements.integration.test.ts` (`ENTITLEMENTS_MODE=off`).
+  revocation of requests and streams; attribution and stations; management, with the lifted PIN lock (lock state,
+  reset, audit, notification, role and permission); master key; plan rules; bars without devices and profiles answer
+  as before and read no device or profile table),
+  `lib/__tests__/api/v1/profiles.integration.test.ts` (PIN: correct, wrong, uniform failures, profile and device
+  lockouts, parallel attempts; reset ends sessions; auto-lock with the bar default and the device's value; 12-hour
+  maximum; member removed or leaving; archived profiles; revoked devices; effective roles and `manage`; writes of member
+  operators attributed to the member with device and profile in the audit; attribution off and on for queue, bookings,
+  "heute aus" and audit; management and own profiles; the ADMIN rule of the device defaults; ended sessions deleted at
+  once without attribution, also when it is switched off by a setting or a backup import, and kept with their reason
+  for 90 days with it; device defaults notifying every device of the bar; the `operator`
+  topic), the device and operator callers in `authMatrix.integration.test.ts` (pinned tier list; tiers ask for no more
+  than their role; every operation without a tier refuses devices and operators without reading their cookies; lower
+  tiers; other workspaces; revoked, expired and unknown devices; routes for persons) and
+  `tenantIsolation.integration.test.ts`, and the device part of `entitlements.integration.test.ts`
+  (`ENTITLEMENTS_MODE=off`).

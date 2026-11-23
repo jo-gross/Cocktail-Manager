@@ -9,8 +9,11 @@ import prisma from '../../../prisma/prisma';
 import { isWorkspaceExternallyManaged } from '@lib/config/externalWorkspace';
 import { ApiError } from '@lib/http/ApiError';
 import { deleteDemoWorkspace } from '@lib/demo/cleanup';
-import { runTx, type Tx } from '@lib/db/tx';
+import { runTx, type Db, type Tx } from '@lib/db/tx';
 import { notifyWorkspaceEvent } from '@lib/events/notify';
+import { isDeviceDefaultSetting } from '@lib/profiles/defaults';
+import { loadDeviceDefaults } from '@lib/profiles/defaults.server';
+import { applyDeviceDefaultsChange } from '@lib/profiles/lifecycle';
 import { lockTemplates } from '@lib/templates/sync';
 import { toWorkspaceDto, toWorkspaceSettingsDto } from '@lib/api/dto/workspace';
 import type { User, Workspace } from '@generated/prisma/client';
@@ -105,6 +108,15 @@ export async function deleteWorkspace(workspace: Workspace): Promise<{ count: nu
   return { count: 1 };
 }
 
+/** 403 unless the session user is an ADMIN or OWNER of the workspace (for settings that need more than the route's role). */
+export async function assertAdminMember(workspace: Workspace, user: User): Promise<void> {
+  const membership = await prisma.workspaceUser.findUnique({
+    where: { workspaceId_userId: { workspaceId: workspace.id, userId: user.id } },
+    select: { role: true },
+  });
+  if (membership?.role !== 'ADMIN' && membership?.role !== 'OWNER') throw new ApiError(403, 'FORBIDDEN', 'This setting needs the role ADMIN');
+}
+
 export async function getWorkspaceSettings(workspace: Workspace): Promise<WorkspaceSettingsDto> {
   const settings = await prisma.workspaceSetting.findMany({ where: { workspaceId: workspace.id } });
   return toWorkspaceSettingsDto(settings);
@@ -117,11 +129,22 @@ export async function updateWorkspaceSetting(workspace: Workspace, input: Worksp
     throw new ApiError(400, 'INVALID_SETTING', 'Use GET/PUT /translations to manage the translation catalog');
   }
 
-  await prisma.workspaceSetting.upsert({
-    where: { workspaceId_setting: { workspaceId: workspace.id, setting: input.setting } },
-    create: { workspaceId: workspace.id, setting: input.setting, value: input.value ?? null },
-    update: { value: input.value ?? null },
-  });
+  const write = (db: Db) =>
+    db.workspaceSetting.upsert({
+      where: { workspaceId_setting: { workspaceId: workspace.id, setting: input.setting } },
+      create: { workspaceId: workspace.id, setting: input.setting, value: input.value ?? null },
+      update: { value: input.value ?? null },
+    });
+  if (isDeviceDefaultSetting(input.setting)) {
+    // The bar's devices follow at once; switching the attribution off deletes the record of ended sign-ins.
+    await runTx(async (tx) => {
+      const before = await loadDeviceDefaults(workspace.id, tx);
+      await write(tx);
+      await applyDeviceDefaultsChange(tx, workspace.id, before, await loadDeviceDefaults(workspace.id, tx));
+    });
+  } else {
+    await write(prisma);
+  }
 
   const settings = await prisma.workspaceSetting.findMany({ where: { workspaceId: workspace.id } });
   return toWorkspaceSettingsDto(settings);

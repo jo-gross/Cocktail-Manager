@@ -7,7 +7,7 @@
  */
 import type { IncomingMessage } from 'http';
 import type { Permission } from '@generated/prisma/client';
-import type { DeviceTier } from '@lib/devices/access';
+import type { DeviceTier, OperatorRole } from '@lib/devices/access';
 
 /** `all` = instance master key. */
 export type RequestApiKeyPermissions = readonly Permission[] | 'all';
@@ -29,19 +29,31 @@ export const MASTER_API_KEY_USER_ID = 'master-api-key';
 /** Synthetic user ids of bar devices start with this (no User row exists); cuids never contain a colon. */
 export const DEVICE_USER_ID_PREFIX = 'device:';
 
-/**
- * A bar device that authenticated the request (docs/DEVICES.md). Stage D4 adds the operator (profile with PIN), which
- * can raise `access`.
- */
+/** The operator signed in on a device: a profile whose PIN was entered there (docs/DEVICES.md "Operators"). */
+export interface DeviceOperator {
+  sessionId: string;
+  profileId: string;
+  /** The member a member profile belongs to (requests act as them); null for staff without an account. */
+  linkedUserId: string | null;
+  /** The member's live role capped by the device (staff: USER). */
+  role: OperatorRole;
+  name: string;
+  color: string;
+  /** The bar stores profiles on queue entries, bookings and audit entries (`attributeProfiles`). */
+  attributed: boolean;
+}
+
+/** A bar device that authenticated the request (docs/DEVICES.md), with its operator if one is signed in. */
 export interface DevicePrincipal {
   kind: 'device';
   deviceId: string;
   workspaceId: string;
-  /** Effective tier (lib/devices/access.ts). */
+  /** Effective tier (lib/devices/access.ts), raised or lowered by the operator. */
   access: DeviceTier;
   name: string;
   /** Stations of the device in its order. */
   stationIds: string[];
+  operator?: DeviceOperator;
 }
 
 const devicePrincipals = new WeakMap<IncomingMessage, DevicePrincipal>();
@@ -66,15 +78,18 @@ export function actorUserId(userId: string | null | undefined): string | null {
 
 /**
  * Who acts in a request, for attribution (queue origin, bookings, audit): a person (session user or the creator of an
- * API key) as `userId`, a bar device as `deviceId`, nobody for the master key.
+ * API key) as `userId`, a bar device as `deviceId`, nobody for the master key. The operator of a device adds its
+ * `profileId` (and a member profile its member as `userId`) only while the bar attributes profiles.
  */
 export interface Actor {
   userId: string | null;
   deviceId: string | null;
+  profileId?: string | null;
 }
 
 export function requestActor(req: IncomingMessage, user: { id: string }): Actor {
   const device = getRequestDevice(req);
+  if (device?.operator?.attributed) return { userId: device.operator.linkedUserId, deviceId: device.deviceId, profileId: device.operator.profileId };
   if (device) return { userId: null, deviceId: device.deviceId };
   return { userId: actorUserId(user.id), deviceId: null };
 }

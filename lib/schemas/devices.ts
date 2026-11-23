@@ -9,7 +9,7 @@
 import { z } from '@lib/openapi/zod';
 import { ApiTags } from '@lib/openapi/tags';
 import { DateTimeString, WorkspaceIdParam } from '@lib/schemas/common';
-import { DEVICE_BASE_ACCESS, DEVICE_TIERS } from '@lib/devices/access';
+import { DEVICE_BASE_ACCESS, DEVICE_TIERS, OPERATOR_ROLES } from '@lib/devices/access';
 import { STATION_GROUP_MODES } from '@lib/stations/groupDisplay';
 import { MAX_STATIONS } from '@lib/stations/stationRules';
 import { QUEUE_FILTERS } from '@lib/queue/view';
@@ -72,8 +72,11 @@ const DeviceConfigFields = {
     .enum(DEVICE_BASE_ACCESS)
     .optional()
     .openapi({ description: 'What the device may do without an operator: `VIEW` reads, `ORDER` also queues, `BAR` also works the queue and books (default).' }),
-  requireOperator: z.boolean().optional().openapi({ description: 'Without an operator the device only reads (operators come with profiles).' }),
-  maxRole: z.enum(DEVICE_MAX_ROLES).optional().openapi({ description: 'Highest role an operator reaches on this device (default MANAGER).' }),
+  requireOperator: z.boolean().optional().openapi({ description: 'Without an operator (a profile signed in with its PIN) the device only reads.' }),
+  maxRole: z
+    .enum(DEVICE_MAX_ROLES)
+    .optional()
+    .openapi({ description: 'Highest role an operator of a member profile reaches on this device (default MANAGER; ADMIN and OWNER never apply).' }),
   groupMode: z.enum(STATION_GROUP_MODES).optional().openapi({ description: 'Group display of the bar view: `ALL`, `HIGHLIGHT` or `ONLY` (the stations).' }),
   allowShowAll: z.boolean().optional().openapi({ description: 'Whether `ONLY` offers "show all".' }),
   queueFilter: z.enum(QUEUE_FILTERS).optional().openapi({ description: 'Default queue filter: `ALL`, `MINE_FIRST`, `MINE_ONLY` or `STATION`.' }),
@@ -136,7 +139,9 @@ export const DeviceDtoSchema = z
     id: z.string(),
     name: z.string(),
     status: z.enum(DEVICE_STATUSES).openapi({ description: '`active`, `revoked` or `expired` (unused for 90 days or older than 365 days).' }),
-    access: z.enum(DEVICE_TIERS).openapi({ description: 'Effective tier without an operator (`requireOperator` forces `read`).' }),
+    access: z
+      .enum(DEVICE_TIERS)
+      .openapi({ description: 'Effective tier without an operator (`requireOperator` forces `read`); operators reach `bar` or `manage`.' }),
     stationIds: z.array(z.string()),
     baseAccess: z.enum(DEVICE_BASE_ACCESS),
     requireOperator: z.boolean(),
@@ -154,6 +159,9 @@ export const DeviceDtoSchema = z
     expiresAt: DateTimeString.openapi({ description: 'The access ends then unless the device is used (extended daily, at most 365 days after pairing).' }),
     revokedAt: DateTimeString.nullable(),
     userAgent: z.string().nullable().openapi({ description: 'Browser of the last use.' }),
+    pinLockedUntil: DateTimeString.nullable().openapi({
+      description: 'While PIN entry on the device is locked after too many wrong PINs: until when (`POST …/unlock` lifts it); else null.',
+    }),
   })
   .openapi('Device');
 
@@ -236,11 +244,32 @@ export type PairBrowserResult = z.infer<typeof PairBrowserResultSchema>;
 /** Workspace settings a device reads (never the others). */
 export const DEVICE_WORKSPACE_SETTINGS = ['timezone', 'statisticDayStartTime', 'currency', 'usePrices', 'contentLocales'] as const;
 
-/** What a paired browser needs to run the bar view: its device, the basics of its bar, the stations and the plan. */
+/** The operator signed in on the device: name and colour of the profile, never its member or the PIN. */
+export const DeviceOperatorDtoSchema = z.object({
+  profileId: z.string(),
+  name: z.string(),
+  color: z.string(),
+  /** USER (staff without an account, USER members) or MANAGER (`manage`). */
+  role: z.enum(OPERATOR_ROLES),
+  /** The bar stores the profile on queue entries, bookings and audit entries. */
+  attributed: z.boolean(),
+  /** Inactivity lock of this device (its own value or the bar's default). */
+  autoLockSeconds: z.number().int(),
+  /** Seconds until the session ends without further activity (inactivity or the 12-hour maximum). */
+  lockInSeconds: z.number().int(),
+});
+
+export type DeviceOperatorDto = z.infer<typeof DeviceOperatorDtoSchema>;
+
+/**
+ * What a paired browser needs to run the bar view: its device, the basics of its bar, the stations, the plan and the
+ * operator.
+ */
 export const DeviceSessionDtoSchema = z.object({
   device: z.object({
     id: z.string(),
     name: z.string(),
+    /** Effective tier, with the operator. */
     access: z.enum(DEVICE_TIERS),
     baseAccess: z.enum(DEVICE_BASE_ACCESS),
     requireOperator: z.boolean(),
@@ -257,6 +286,8 @@ export const DeviceSessionDtoSchema = z.object({
     id: z.string(),
     name: z.string(),
     setupCompletedAt: DateTimeString.nullable(),
+    /** Public address of the bar's guest menus (`/m/{publicSlug}`), public anyway. */
+    publicSlug: z.string().nullable(),
     settings: z.partialRecord(z.enum(DEVICE_WORKSPACE_SETTINGS), z.string().nullable()),
   }),
   stations: z.array(z.object({ id: z.string(), name: z.string(), color: z.string().nullable(), sortOrder: z.number().int(), groupCount: z.number().int() })),
@@ -264,11 +295,37 @@ export const DeviceSessionDtoSchema = z.object({
     status: z.enum(['ACTIVE', 'GRACE', 'READ_ONLY', 'SUSPENDED']),
     devicesIncluded: z.boolean(),
   }),
+  operator: DeviceOperatorDtoSchema.nullable(),
+  /** Whether at least one profile can sign in on this device (the picker is offered then). */
+  profilesAvailable: z.boolean(),
 });
 
 export type DeviceSessionDto = z.infer<typeof DeviceSessionDtoSchema>;
 
 export const DevicePairSchema = z.object({ code: z.string().max(64) });
+
+/** A profile in the picker of a device: name, colour and lock state only. */
+export const DeviceProfileDtoSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  color: z.string(),
+  /** Seconds until the profile's PIN lock ends, null while it is not locked. */
+  lockedForSeconds: z.number().int().nullable(),
+});
+
+export type DeviceProfileDto = z.infer<typeof DeviceProfileDtoSchema>;
+
+/** `GET /api/device/profiles`: the profiles of the picker and the PIN lock of the whole device. */
+export const DeviceProfilesDtoSchema = z.object({
+  profiles: z.array(DeviceProfileDtoSchema),
+  /** Seconds until the device-wide PIN lock ends (too many wrong PINs on this device), null while there is none. */
+  deviceLockedForSeconds: z.number().int().nullable(),
+});
+
+export type DeviceProfilesDto = z.infer<typeof DeviceProfilesDtoSchema>;
+
+/** `POST /api/device/operator`. The PIN is checked against the bar's rules there; it is never logged. */
+export const OperatorSignInSchema = z.object({ profileId: z.string().min(1).max(100), pin: z.string().max(64) });
 
 export const DeviceListQuerySchema = z.object({
   status: z
@@ -332,6 +389,24 @@ export const devicesItemApiDoc = {
       params: DeviceItemParams,
       response: RevokeResultSchema,
       errorResponses: { 404: 'Device not found.' },
+    },
+  },
+} satisfies ResourceApiDoc;
+
+export const devicesUnlockApiDoc = {
+  basePath: '/workspaces/{workspaceId}/devices/{deviceId}/unlock',
+  operations: {
+    POST: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: 'DEVICES_UPDATE',
+      summary: 'Lift PIN lock of device',
+      description:
+        'Lifts the PIN lock of a device ("PIN-Sperre aufheben") and resets its count of wrong PINs; its profile picker offers ' +
+        'PIN entry again at once. The locks of single profiles stay (`POST …/profiles/{profileId}/unlock`).',
+      params: DeviceItemParams,
+      response: DeviceDtoSchema,
+      errorResponses: { 404: 'Device not found.', 409: 'The device is revoked (`DEVICE_REVOKED`).' },
     },
   },
 } satisfies ResourceApiDoc;

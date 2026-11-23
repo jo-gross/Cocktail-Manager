@@ -56,6 +56,7 @@ export const icesCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'ICE_READ',
+      device: 'manage',
       tags: [ApiTags.iceCore],
       summary: 'List ice',
       description: 'List all ice of a workspace, optionally filtered by name.',
@@ -66,6 +67,7 @@ export const icesCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'ICE_CREATE',
+      device: 'manage',
       tags: [ApiTags.iceCore],
       summary: 'Create ice',
       params: WorkspaceIdParam,
@@ -81,6 +83,7 @@ export const icesItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'ICE_READ',
+      device: 'manage',
       tags: [ApiTags.iceCore],
       summary: 'Get ice',
       params: IceItemParams,
@@ -90,6 +93,7 @@ export const icesItemApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'ICE_UPDATE',
+      device: 'manage',
       tags: [ApiTags.iceCore],
       summary: 'Update ice',
       params: IceItemParams,

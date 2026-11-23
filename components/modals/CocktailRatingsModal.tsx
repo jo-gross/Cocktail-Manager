@@ -22,6 +22,8 @@ interface CocktailRatingModalProps {
 
 export default function CocktailRatingsModal(props: CocktailRatingModalProps) {
   const userContext = useContext(UserContext);
+  // Ratings are deleted with a personal sign-in only (bar devices do not reach that operation).
+  const canDeleteRatings = userContext.isUserPermitted(Role.MANAGER) && userContext.device === undefined;
   const modalContext = useContext(ModalContext);
   const { t } = useTranslation(['cocktail', 'common', 'errors']);
 
@@ -104,7 +106,7 @@ export default function CocktailRatingsModal(props: CocktailRatingModalProps) {
                   <div className={'font-bold'}>{rating.name}</div>
                   <div className={'flex flex-row items-center gap-2 font-thin italic'}>
                     <div className={'font-thin italic'}>{formatDate(new Date(rating.createdAt))}</div>
-                    {userContext.isUserPermitted(Role.MANAGER) && (
+                    {canDeleteRatings && (
                       <Button
                         type={'button'}
                         variant="outline"
@@ -136,7 +138,7 @@ export default function CocktailRatingsModal(props: CocktailRatingModalProps) {
                 {!rating.name && (
                   <div className={'flex flex-row items-center gap-2 font-thin italic'}>
                     {formatDate(new Date(rating.createdAt))}
-                    {userContext.isUserPermitted(Role.MANAGER) && (
+                    {canDeleteRatings && (
                       <Button
                         type={'button'}
                         variant="outline"

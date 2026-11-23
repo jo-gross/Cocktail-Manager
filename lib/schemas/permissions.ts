@@ -89,6 +89,9 @@ export const PERMISSION_DESCRIPTIONS = {
 
   DEVICES_READ: 'Read paired bar devices and open device pairing codes',
   DEVICES_UPDATE: 'Create device pairing codes, configure and revoke bar devices',
+
+  PROFILES_READ: 'Read the operator profiles of bar devices (never PINs)',
+  PROFILES_UPDATE: 'Create, edit, archive and unlock operator profiles and reset their PINs',
 } satisfies Record<Permission, string>;
 
 export type PermissionName = keyof typeof PERMISSION_DESCRIPTIONS;

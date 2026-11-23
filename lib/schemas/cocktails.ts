@@ -522,6 +522,7 @@ export const cocktailsCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_CREATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsCore],
       summary: 'Create cocktail',
       params: WorkspaceIdParam,
@@ -548,6 +549,7 @@ export const cocktailsItemApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsCore],
       summary: 'Update cocktail',
       description: 'Updates the cocktail metadata and differentially applies its steps, ingredients and garnishes.',
@@ -573,6 +575,7 @@ export const cocktailsCheckApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'manage',
       tags: [ApiTags.cocktailsCore],
       summary: 'Find similar cocktail',
       description: 'Returns the most similar existing cocktail by name, or null.',
@@ -606,6 +609,7 @@ export const cocktailsCloneApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_CREATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsLifecycle],
       summary: 'Clone cocktail',
       description: 'Creates a deep copy of a cocktail (image, steps, ingredients and garnishes) under a new name.',
@@ -623,6 +627,7 @@ export const cocktailsArchiveApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsLifecycle],
       summary: 'Archive cocktail',
       params: CocktailItemParams,
@@ -638,6 +643,7 @@ export const cocktailsUnarchiveApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsLifecycle],
       summary: 'Unarchive cocktail',
       params: CocktailItemParams,
@@ -664,6 +670,7 @@ export const cocktailsAvailabilityApiDoc = {
     PUT: {
       roles: ['USER'],
       permission: 'COCKTAILS_UPDATE',
+      device: 'bar',
       tags: [ApiTags.cocktailsLifecycle],
       summary: 'Set cocktail availability ("heute aus")',
       description:

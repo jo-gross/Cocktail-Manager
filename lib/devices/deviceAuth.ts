@@ -8,7 +8,7 @@ import type { Prisma } from '@generated/prisma/client';
 import prisma from '../../prisma/prisma';
 import { asWorkspace } from '../../prisma/asWorkspace';
 import { isSecureRequest } from '@lib/http/cookies';
-import { DEVICE_USER_ID_PREFIX, type DevicePrincipal } from '@lib/http/requestAuth';
+import { DEVICE_USER_ID_PREFIX, type DeviceOperator, type DevicePrincipal } from '@lib/http/requestAuth';
 import { effectiveDeviceTier } from './access';
 import { readDeviceToken, serializeDeviceCookie } from './cookie';
 import { deviceTouch, secondsUntil } from './lifetime';
@@ -36,14 +36,16 @@ export function isDeviceActive(device: { revokedAt: Date | null; expiresAt: Date
   return device.revokedAt === null && device.expiresAt.getTime() > now.getTime();
 }
 
-export function devicePrincipal(device: ActiveDevice): DevicePrincipal {
+/** The device of a request, with its operator if one is signed in (lib/devices/operatorSession.ts). */
+export function devicePrincipal(device: ActiveDevice, operator?: DeviceOperator | null): DevicePrincipal {
   return {
     kind: 'device',
     deviceId: device.id,
     workspaceId: device.workspaceId,
-    access: effectiveDeviceTier(device),
+    access: effectiveDeviceTier(device, operator),
     name: device.name,
     stationIds: device.stations.map((entry) => entry.stationId),
+    ...(operator ? { operator } : {}),
   };
 }
 

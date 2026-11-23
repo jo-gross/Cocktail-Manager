@@ -12,13 +12,16 @@ import { DEVICE_BASE_ACCESS, type DeviceBaseAccess } from '@lib/devices/access';
 import {
   DEFAULT_DEVICE_CONFIG,
   DEFAULT_MULTI_USE_CODE_MINUTES,
+  DEVICE_MAX_ROLES,
   DEVICE_THEMES,
   MAX_DEVICE_NAME_LENGTH,
   MAX_MULTI_USE_NAME_LENGTH,
   MAX_PAIRING_CODE_USES,
   SINGLE_USE_CODE_MINUTES,
+  type DeviceMaxRole,
   type DeviceTheme,
 } from '@lib/devices/config';
+import { autoLockChoices } from './DeviceDefaultsSection';
 import { STATION_GROUP_MODES, type StationGroupMode } from '@lib/stations/groupDisplay';
 import { QUEUE_FILTERS, type QueueFilter } from '@lib/queue/view';
 import { SUPPORTED_LOCALES, type AppLocale } from '@lib/i18n/locales';
@@ -35,6 +38,9 @@ interface FormState {
   stationIds: string[];
   baseAccess: DeviceBaseAccess;
   requireOperator: boolean;
+  maxRole: DeviceMaxRole;
+  /** null = the default of the bar. */
+  autoLockSeconds: number | null;
   groupMode: StationGroupMode;
   allowShowAll: boolean;
   queueFilter: QueueFilter;
@@ -61,6 +67,8 @@ function initialState(mode: DeviceConfigMode): FormState {
       stationIds: device.stationIds,
       baseAccess: device.baseAccess,
       requireOperator: device.requireOperator,
+      maxRole: device.maxRole,
+      autoLockSeconds: device.autoLockSeconds,
       groupMode: device.groupMode,
       allowShowAll: device.allowShowAll,
       queueFilter: device.queueFilter,
@@ -69,13 +77,14 @@ function initialState(mode: DeviceConfigMode): FormState {
       keepAwake: device.keepAwake,
     };
   }
-  const { stationIds, baseAccess, requireOperator, groupMode, allowShowAll, queueFilter, language, theme, keepAwake } = DEFAULT_DEVICE_CONFIG;
-  return { name: '', stationIds, baseAccess, requireOperator, groupMode, allowShowAll, queueFilter, language, theme, keepAwake };
+  const { stationIds, baseAccess, requireOperator, maxRole, autoLockSeconds, groupMode, allowShowAll, queueFilter, language, theme, keepAwake } =
+    DEFAULT_DEVICE_CONFIG;
+  return { name: '', stationIds, baseAccess, requireOperator, maxRole, autoLockSeconds, groupMode, allowShowAll, queueFilter, language, theme, keepAwake };
 }
 
 /** Create a device (pairing code), edit a device's configuration, or set up this browser as a device. */
 export function DeviceConfigModal({ workspaceId, stations, mode, onChanged }: DeviceConfigModalProps) {
-  const { t } = useTranslation(['devices', 'common', 'settings']);
+  const { t } = useTranslation(['devices', 'common', 'settings', 'profiles']);
   const languageLabels: Record<AppLocale, string> = { de: t('settings:labelDe'), en: t('settings:labelEn') };
   const router = useRouter();
   const modalContext = useContext(ModalContext);
@@ -227,6 +236,40 @@ export function DeviceConfigModal({ workspaceId, stations, mode, onChanged }: De
           <Checkbox checked={form.requireOperator} onChange={(event) => update({ requireOperator: event.target.checked })} />
         </Label>
       </FormControl>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormControl>
+          <Label htmlFor="device-max-role">
+            <LabelText>{t('devices:form.maxRole')}</LabelText>
+          </Label>
+          <Select id="device-max-role" value={form.maxRole} onChange={(event) => update({ maxRole: event.target.value as DeviceMaxRole })}>
+            {DEVICE_MAX_ROLES.map((role) => (
+              <option key={role} value={role}>
+                {t(`devices:form.maxRoles.${role}`)}
+              </option>
+            ))}
+          </Select>
+          <span className="text-xs text-base-content/60">{t('devices:form.maxRoleHint')}</span>
+        </FormControl>
+        <FormControl>
+          <Label htmlFor="device-auto-lock">
+            <LabelText>{t('devices:form.autoLock')}</LabelText>
+          </Label>
+          <Select
+            id="device-auto-lock"
+            value={form.autoLockSeconds ?? ''}
+            onChange={(event) => update({ autoLockSeconds: event.target.value ? Number(event.target.value) : null })}
+          >
+            <option value="">{t('profiles:autoLock.default')}</option>
+            {autoLockChoices(form.autoLockSeconds).map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {t('profiles:autoLock.minutes', { count: Math.round((seconds / 60) * 10) / 10 })}
+              </option>
+            ))}
+          </Select>
+          <span className="text-xs text-base-content/60">{t('devices:form.autoLockHint')}</span>
+        </FormControl>
+      </div>
 
       <FormControl>
         <div className="font-semibold">{t('devices:form.stations')}</div>

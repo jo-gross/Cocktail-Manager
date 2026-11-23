@@ -3,7 +3,7 @@
  * and the cookies of handler answers.
  */
 import prisma from '../../prisma/prisma';
-import type { DeviceAccess, Prisma } from '@generated/prisma/client';
+import type { DeviceAccess, Prisma, Role } from '@generated/prisma/client';
 import { DEVICE_COOKIE } from '@lib/devices/cookie';
 import { slidingDeviceExpiry } from '@lib/devices/lifetime';
 import { hashDeviceToken, hashPairingCode, newDeviceToken, newPairingCode } from '@lib/devices/secrets';
@@ -14,6 +14,8 @@ export interface SeedDeviceOptions {
   name?: string;
   baseAccess?: DeviceAccess;
   requireOperator?: boolean;
+  maxRole?: Role;
+  autoLockSeconds?: number | null;
   stationIds?: string[];
   pairedAt?: Date;
   /** Defaults to the expiry right after a use now (90 days, capped at 365 days after pairing). */
@@ -43,6 +45,8 @@ export async function seedDevice(workspaceId: string, options: SeedDeviceOptions
       tokenHash: hashDeviceToken(token),
       baseAccess: options.baseAccess ?? 'BAR',
       requireOperator: options.requireOperator ?? false,
+      maxRole: options.maxRole ?? 'MANAGER',
+      autoLockSeconds: options.autoLockSeconds ?? null,
       pairedAt,
       expiresAt: options.expiresAt ?? slidingDeviceExpiry(pairedAt, now),
       lastSeenAt: options.lastSeenAt === undefined ? now : options.lastSeenAt,

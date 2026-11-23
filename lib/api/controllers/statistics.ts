@@ -14,6 +14,7 @@ import { notifyWorkspaceEvent } from '@lib/events/notify';
 import { StatisticBadRequestMessage } from '../../../models/StatisticBadRequest';
 import { toCocktailStatisticItemDto, toOwnBookingDto } from '@lib/api/dto/statistics';
 import { loadDeviceNames } from '@lib/devices/names';
+import { loadProfileRefs } from '@lib/profiles/names';
 import { getBarDayRange } from '@lib/cards/activeCard';
 import { Prisma, WorkspaceSettingKey } from '@generated/prisma/client';
 import type { Workspace } from '@generated/prisma/client';
@@ -58,7 +59,12 @@ export async function listCocktailStatistics(workspace: Workspace, opts: { start
     workspace.id,
     items.map((item) => item.deviceId),
   );
-  return items.map((item) => toCocktailStatisticItemDto(item, deviceNames));
+  const profiles = await loadProfileRefs(
+    prisma,
+    workspace.id,
+    items.map((item) => item.profileId),
+  );
+  return items.map((item) => toCocktailStatisticItemDto(item, deviceNames, profiles));
 }
 
 export async function listStatisticLogs(
@@ -78,6 +84,7 @@ export async function listStatisticLogs(
       { cocktailCard: { name: { contains: searchTerm, mode: 'insensitive' } } },
       { user: { name: { contains: searchTerm, mode: 'insensitive' } } },
       { device: { name: { contains: searchTerm, mode: 'insensitive' } } },
+      { profile: { displayName: { contains: searchTerm, mode: 'insensitive' } } },
     ];
   }
 
@@ -99,7 +106,12 @@ export async function listStatisticLogs(
     workspace.id,
     logs.map((item) => item.deviceId),
   );
-  const items = logs.map((item) => toCocktailStatisticItemDto(item, deviceNames));
+  const profiles = await loadProfileRefs(
+    prisma,
+    workspace.id,
+    logs.map((item) => item.profileId),
+  );
+  const items = logs.map((item) => toCocktailStatisticItemDto(item, deviceNames, profiles));
 
   return {
     items,
@@ -156,19 +168,21 @@ export async function addCocktailStatistic(workspace: Workspace, actor: Actor, i
       data: {
         date: new Date(),
         workspaceId: workspace.id,
-        // Who booked: the person (API keys as their creator), a bar device, nobody for the master key.
+        // Who booked: the person (API keys as their creator), a bar device (with its operator's profile and the
+        // profile's member only while the bar attributes profiles), nobody for the master key.
         userId: actor.userId,
         deviceId: actor.deviceId,
+        profileId: actor.profileId ?? null,
         cocktailId,
         cocktailCardId: cardId,
         actionSource,
       },
       include: statisticItemInclude,
     });
-    return { item, deviceNames: await loadDeviceNames(tx, workspace.id, [item.deviceId]) };
+    return { item, deviceNames: await loadDeviceNames(tx, workspace.id, [item.deviceId]), profiles: await loadProfileRefs(tx, workspace.id, [item.profileId]) };
   });
 
-  return toCocktailStatisticItemDto(created.item, created.deviceNames);
+  return toCocktailStatisticItemDto(created.item, created.deviceNames, created.profiles);
 }
 
 /**

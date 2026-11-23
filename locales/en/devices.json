@@ -100,6 +100,10 @@
     "loadError": "The devices could not be loaded.",
     "saveError": "The device could not be saved.",
     "revokeError": "The device could not be revoked.",
+    "pinLocked": "PIN entry locked until {{time}}",
+    "unlockPin": "Lift PIN lock",
+    "pinUnlocked": "PIN lock lifted",
+    "unlockPinError": "The PIN lock could not be lifted.",
     "codeError": "The device code could not be created.",
     "pairError": "This device could not be set up.",
     "paired": "This device now works as a bar device."
@@ -161,7 +165,15 @@
     "keepAwake": "Keep the screen on",
     "createCode": "Create code",
     "save": "Save",
-    "pair": "Set up and sign out"
+    "pair": "Set up and sign out",
+    "maxRole": "Highest role of operators",
+    "maxRoleHint": "Members work on the device with their role, at most with this one. Admin and owner never apply on devices.",
+    "maxRoles": {
+      "USER": "User (bar)",
+      "MANAGER": "Manager (keeps content)"
+    },
+    "autoLock": "Lock automatically after",
+    "autoLockHint": "Operators are signed out after this time without activity."
   },
   "code": {
     "title": "Device code",
@@ -174,5 +186,27 @@
     "copied": "Code copied",
     "qrAlt": "QR code to pair the device",
     "done": "Done"
+  },
+  "operator": {
+    "pickerTitle": "Who is working?",
+    "continueAnonymous": "Continue anonymously",
+    "viewOnly": "View only",
+    "noProfiles": "There are no profiles for this device yet.",
+    "loadError": "The profiles could not be loaded.",
+    "enterPin": "Enter PIN",
+    "pinEntered_one": "{{count}} digit entered",
+    "pinEntered_other": "{{count}} digits entered",
+    "wrongPin": "Wrong PIN",
+    "profileLocked": "Too many wrong PINs. This profile is locked for another {{time}}.",
+    "deviceLocked": "Too many wrong PINs on this device. PIN entry is locked for another {{time}}.",
+    "lockedShort": "Locked {{time}}",
+    "back": "Back to the profiles",
+    "erase": "Delete digit",
+    "submitPin": "Sign in",
+    "switch": "Switch profile",
+    "lock": "Lock",
+    "manage": "Manage",
+    "autoLockWarning": "Locks in {{time}} due to inactivity",
+    "keepWorking": "Keep working"
   }
 }

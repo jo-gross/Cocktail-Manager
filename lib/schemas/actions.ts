@@ -71,6 +71,7 @@ export const actionsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'manage',
       tags: [ApiTags.cocktailsStepActions],
       summary: 'List step actions',
       description: 'List all cocktail-recipe step actions of a workspace, optionally filtered by name.',

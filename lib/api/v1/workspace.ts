@@ -8,6 +8,7 @@ import { ApiError } from '@lib/http/ApiError';
 import { getRequestApiKeyPermissions } from '@lib/http/requestAuth';
 import * as workspace from '@lib/api/controllers/workspace';
 import { ALWAYS_AVAILABLE, STATUS_VIEW, withStatusExemption } from '@lib/entitlements/statusGate';
+import { isDeviceDefaultSetting } from '@lib/profiles/defaults';
 
 const itemRoutes = defineApiHandlers(workspaceItemApiDoc.operations, {
   GET: ({ workspace: ws, user }) => workspace.getWorkspace(ws, user),
@@ -26,5 +27,10 @@ export const itemHandler = withStatusExemption({ GET: STATUS_VIEW, DELETE: ALWAY
 
 export const settingsHandler = defineApiHandlers(workspaceSettingsApiDoc.operations, {
   GET: ({ workspace: ws }) => workspace.getWorkspaceSettings(ws),
-  PUT: ({ workspace: ws, body }) => workspace.updateWorkspaceSetting(ws, body),
+  PUT: async ({ req, workspace: ws, user, body }) => {
+    // The device defaults (one of them is the privacy switch `attributeProfiles`) need ADMIN, like their settings page.
+    // Workspace API keys are created by admins and die with that role; the master key is the operator of the instance.
+    if (isDeviceDefaultSetting(body.setting) && getRequestApiKeyPermissions(req) === null) await workspace.assertAdminMember(ws, user);
+    return workspace.updateWorkspaceSetting(ws, body);
+  },
 });

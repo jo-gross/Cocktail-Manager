@@ -5,8 +5,9 @@
  * state for the workspace **once** and sends the same event to every open stream of the workspace. Loads of one
  * workspace and topic run one after another (events arrive in order) and coalesce: a burst of notifications during a
  * load causes one more load, not one per notification. A `device` notification only signals the streams of the named
- * device (or of every device of the workspace), which then re-check their access. The listener connection exists only
- * while at least one stream is open.
+ * device (or of every device of the workspace), which then re-check their access; an `operator` notification tells
+ * them that the operator of their device changed. The listener connection exists only while at least one stream is
+ * open.
  */
 import { formatSseEvent } from '@lib/events/sse';
 import { EVENTS_CHANNEL, STATE_TOPICS, parseWorkspaceEventNotification, type StateTopic } from '@lib/events/topics';
@@ -20,9 +21,10 @@ export interface EventStreamSink {
   /** Who opened the stream (e.g. `user:<id>`, `device:<id>`); the stream limit counts per principal and workspace. */
   principalKey: string;
   send: (chunk: string) => void;
-  /** Set for streams of a bar device: `device` notifications for it call `onDeviceChanged`. */
+  /** Set for streams of a bar device: `device` notifications for it call `onDeviceChanged`, `operator` ones `onOperatorChanged`. */
   deviceId?: string;
   onDeviceChanged?: () => void;
+  onOperatorChanged?: () => void;
 }
 
 export interface WorkspaceEventHubOptions {
@@ -106,14 +108,22 @@ export class WorkspaceEventHub {
     const notification = parseWorkspaceEventNotification(payload);
     if (!notification || !this.sinks.has(notification.workspaceId)) return;
     if (notification.topic === 'device') this.signalDevices(notification.workspaceId, notification.deviceId);
+    else if (notification.topic === 'operator') this.signalOperators(notification.workspaceId, notification.deviceId);
     else this.broadcast(notification.workspaceId, notification.topic);
   }
 
   /** Tells the open streams of `deviceId` (`null`: of every device of the workspace) that their device changed. */
   signalDevices(workspaceId: string, deviceId: string | null): void {
-    for (const sink of [...(this.sinks.get(workspaceId) ?? [])]) {
-      if (sink.deviceId && (deviceId === null || sink.deviceId === deviceId)) sink.onDeviceChanged?.();
-    }
+    for (const sink of this.deviceSinks(workspaceId, deviceId)) sink.onDeviceChanged?.();
+  }
+
+  /** Tells the open streams of `deviceId` (`null`: of every device of the workspace) that their operator changed. */
+  signalOperators(workspaceId: string, deviceId: string | null): void {
+    for (const sink of this.deviceSinks(workspaceId, deviceId)) sink.onOperatorChanged?.();
+  }
+
+  private deviceSinks(workspaceId: string, deviceId: string | null): EventStreamSink[] {
+    return [...(this.sinks.get(workspaceId) ?? [])].filter((sink) => sink.deviceId && (deviceId === null || sink.deviceId === deviceId));
   }
 
   /** Loads `topic` for the workspace once and sends it to all its open streams (coalesced). */
@@ -129,11 +139,15 @@ export class WorkspaceEventHub {
     while (this.chains.size > 0) await Promise.all([...this.chains.values()]);
   }
 
-  /** After a lost `LISTEN` connection: notifications may be missing, so every state is sent and every device re-checked. */
+  /**
+   * After a lost `LISTEN` connection: notifications may be missing, so every state is sent, every device re-checked
+   * and every device reloads its operator.
+   */
   private resyncAll() {
     for (const workspaceId of this.sinks.keys()) {
       for (const topic of STATE_TOPICS) this.broadcast(workspaceId, topic);
       this.signalDevices(workspaceId, null);
+      this.signalOperators(workspaceId, null);
     }
   }
 

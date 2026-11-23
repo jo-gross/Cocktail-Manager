@@ -1,8 +1,9 @@
 /**
  * Generic tenant-isolation suite over EVERY documented v1 operation.
  *
- * Tenant A's owner (session), the master key (scoped to workspace A) and a bar device of A (for the operations with
- * a `device` tier) call each operation with ids that belong to tenant B — in the path, and for the
+ * Tenant A's owner (session), the master key (scoped to workspace A), a bar device of A and a device of A with the
+ * operator of a MANAGER member profile of A (for the operations with a `device` tier, `manage` included) call each
+ * operation with ids that belong to tenant B — in the path, and for the
  * operations listed in FOREIGN_ID_OVERRIDES also in the body/query. Every call
  * must be rejected (400/404; GETs may alternatively answer without B's data),
  * must not leak B's data and must not change a single row in the database.
@@ -20,6 +21,8 @@ import { createDefaultGuestMenuDocument } from '@lib/guest-menu/schema';
 import { ensureBuiltInTemplates } from '@lib/templates/sync';
 import { handlerBindings } from '@test/helpers/handlerBindings';
 import { seedDevice } from '@test/helpers/devices';
+import { seedOperatorSession, seedProfile } from '@test/helpers/profiles';
+import { deviceTierAllows, type DeviceTier } from '@lib/devices/access';
 import { sampleFromSchema } from '@test/helpers/sampleFromSchema';
 import { callAs, errorCodeOf, roleUser, seedTenantPair, type Caller } from '@test/helpers/scenario';
 import { databaseFingerprint, seedTenantGraph, type TenantGraph } from '@test/helpers/fixtures/tenantGraph';
@@ -52,6 +55,9 @@ const FOREIGN_ID_OVERRIDES: Record<string, Override> = {
   [`PATCH ${WS}/devices/{deviceId}`]: { body: (ids) => ({ name: 'Renamed', stationIds: [ids.stationId] }) },
   [`POST ${WS}/devices/pairing-codes`]: { body: (ids) => ({ device: { name: 'Foreign station', stationIds: [ids.stationId] } }) },
   [`POST ${WS}/devices/pair-browser`]: { body: (ids) => ({ device: { name: 'Foreign station', stationIds: [ids.stationId] } }) },
+  [`POST ${WS}/profiles`]: { body: (ids) => ({ displayName: 'Foreign station', color: '#e5484d', pin: '1357', stationIds: [ids.stationId] }) },
+  [`PATCH ${WS}/profiles/{profileId}`]: { body: (ids) => ({ displayName: 'Renamed', stationIds: [ids.stationId] }) },
+  [`POST ${WS}/profiles/{profileId}/reset-pin`]: { body: () => ({ pin: '1357' }) },
 };
 
 /** Operations whose path params are not tenant-entity ids (or name the caller's own data). */
@@ -122,15 +128,23 @@ describe('tenant isolation over all v1 operations (integration)', () => {
 
     // First, while its last use is fresh: a request within 5 minutes writes nothing to the device row.
     const device = await seedDevice(a.workspace.id, { name: 'TENANT-A-OWN device' });
-    const callers: Array<[string, Caller]> = [
-      ['bar device', { deviceToken: device.token }],
+    const operatorDevice = await seedDevice(a.workspace.id, { name: 'TENANT-A-OWN operator device', autoLockSeconds: 3600 });
+    const managerProfile = await seedProfile(a.workspace.id, { name: 'TENANT-A-OWN manager', linkedUserId: roleUser(a, 'MANAGER').user.id });
+    // Devices call the operations up to their tier: the device alone `bar`, with a MANAGER operator `manage`.
+    const callers: Array<[string, Caller, DeviceTier?]> = [
+      ['bar device', { deviceToken: device.token }, 'bar'],
+      [
+        'bar device with a MANAGER operator',
+        { deviceToken: operatorDevice.token, operatorToken: await seedOperatorSession(operatorDevice.id, managerProfile.id) },
+        'manage',
+      ],
       ['owner session', roleUser(a, 'OWNER')],
       ['master key', 'master'],
     ];
     const failures: string[] = [];
     let deviceCalls = 0;
 
-    for (const [callerName, caller] of callers) {
+    for (const [callerName, caller, deviceTier] of callers) {
       for (const op of operations) {
         const label = `[${callerName}] ${key(op)}`;
         const binding = handlerBindings.find((entry) => entry.apiDoc.basePath === op.basePath);
@@ -139,9 +153,9 @@ describe('tenant isolation over all v1 operations (integration)', () => {
           continue;
         }
         if (op.spec.sessionOnly && caller === 'master') continue;
-        // Operations without a device tier refuse devices before any lookup (see the auth matrix).
-        if (typeof caller === 'object' && 'deviceToken' in caller) {
-          if (!op.spec.device) continue;
+        // Operations without a device tier refuse devices before any lookup, higher tiers with 403 (see the auth matrix).
+        if (deviceTier) {
+          if (!op.spec.device || !deviceTierAllows(deviceTier, op.spec.device)) continue;
           deviceCalls++;
         }
 
@@ -163,7 +177,7 @@ describe('tenant isolation over all v1 operations (integration)', () => {
       }
     }
 
-    expect(deviceCalls).toBeGreaterThan(10);
+    expect(deviceCalls).toBeGreaterThan(70);
     expect(failures, failures.join('\n')).toEqual([]);
   }, 600_000);
 

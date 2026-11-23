@@ -27,10 +27,14 @@ export const AuditLogDtoSchema = z
     action: z.string().openapi({ description: 'Action performed, e.g. `CREATE`, `UPDATE`, `DELETE`.' }),
     createdAt: DateTimeString,
     user: AuditLogUserDtoSchema.nullable().openapi({ description: 'The acting user, or null if the user was removed.' }),
-    device: z
+    device: z.object({ id: z.string(), name: z.string() }).optional().openapi({
+      description:
+        'The bar device that made the change (pairing, unpairing, PIN locks, changes of its operator; `user` is then the member of a member profile). Only present for entries of a device.',
+    }),
+    profile: z
       .object({ id: z.string(), name: z.string() })
       .optional()
-      .openapi({ description: 'The bar device that made the change (pairing, unpairing). Only present for entries of a device.' }),
+      .openapi({ description: 'The operator profile that made the change on a device. Only present while the bar attributes profiles (`attributeProfiles`).' }),
     changes: z.unknown().nullable().openapi({ description: 'Structured diff of the change, or null.' }),
     snapshot: z.unknown().nullable().openapi({ description: 'Entity snapshot after the change, or null.' }),
     exportData: z.unknown().nullable().openapi({ description: 'Exportable entity payload for restore/download, or null.' }),

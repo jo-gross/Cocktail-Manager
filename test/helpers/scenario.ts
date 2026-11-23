@@ -7,6 +7,7 @@ import { invokeHandler, type ApiHandler, type HandlerResult } from './invokeHand
 import { asMasterKey, bearerToken, sessionCookie } from './authFixtures';
 import { findUserByRole, seedWorkspace, type SeededUser, type SeededWorkspace } from './dbFixtures';
 import { deviceCookie } from './devices';
+import { operatorCookies } from './profiles';
 
 export const ALL_ROLES: Role[] = ['USER', 'MANAGER', 'ADMIN', 'OWNER'];
 
@@ -22,14 +23,17 @@ export async function seedTenantPair(): Promise<TenantPair> {
   return { a, b };
 }
 
-/** A session user, an API key, a paired bar device (`cm-device` token), the master key or nobody. */
-export type Caller = SeededUser | { apiKeyJwt: string } | { deviceToken: string } | 'master' | 'anonymous';
+/**
+ * A session user, an API key, a paired bar device (`cm-device` token, with the `cm-operator` token of its operator),
+ * the master key or nobody.
+ */
+export type Caller = SeededUser | { apiKeyJwt: string } | { deviceToken: string; operatorToken?: string } | 'master' | 'anonymous';
 
 function authHeaders(caller: Caller): Record<string, string> {
   if (caller === 'anonymous') return {};
   if (caller === 'master') return asMasterKey();
   if ('apiKeyJwt' in caller) return bearerToken(caller.apiKeyJwt);
-  if ('deviceToken' in caller) return deviceCookie(caller.deviceToken);
+  if ('deviceToken' in caller) return caller.operatorToken ? operatorCookies(caller.deviceToken, caller.operatorToken) : deviceCookie(caller.deviceToken);
   return sessionCookie(caller.sessionToken);
 }
 

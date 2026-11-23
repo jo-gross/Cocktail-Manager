@@ -83,7 +83,7 @@ export const unarchiveHandler = defineApiHandlers(cocktailsUnarchiveApiDoc.opera
 });
 
 export const availabilityHandler = defineApiHandlers(cocktailsAvailabilityApiDoc.operations, {
-  PUT: ({ workspace, user, params, body }) => cocktails.setCocktailAvailability(workspace, user, params.cocktailId, body.unavailable),
+  PUT: ({ workspace, actor, params, body }) => cocktails.setCocktailAvailability(workspace, actor, params.cocktailId, body.unavailable),
 });
 
 // Export/import serve the raw legacy data-dump format (NOT the clean DTO envelope)

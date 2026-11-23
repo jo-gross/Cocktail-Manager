@@ -18,3 +18,8 @@ export async function notifyWorkspaceEvent(db: Db, workspaceId: string, topic: S
 export async function notifyDeviceEvent(db: Db, workspaceId: string, deviceId: string | null): Promise<void> {
   await notify(db, { workspaceId, topic: 'device', deviceId });
 }
+
+/** The operator of a device changed (signed in, locked, ended) or its profiles did; `null` = every device of the workspace. */
+export async function notifyOperatorEvent(db: Db, workspaceId: string, deviceId: string | null): Promise<void> {
+  await notify(db, { workspaceId, topic: 'operator', deviceId });
+}

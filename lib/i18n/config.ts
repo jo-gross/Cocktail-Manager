@@ -22,6 +22,7 @@ import toursDe from '../../locales/de/tours.json';
 import onboardingDe from '../../locales/de/onboarding.json';
 import planDe from '../../locales/de/plan.json';
 import devicesDe from '../../locales/de/devices.json';
+import profilesDe from '../../locales/de/profiles.json';
 
 import commonEn from '../../locales/en/common.json';
 import navEn from '../../locales/en/nav.json';
@@ -44,6 +45,7 @@ import toursEn from '../../locales/en/tours.json';
 import onboardingEn from '../../locales/en/onboarding.json';
 import planEn from '../../locales/en/plan.json';
 import devicesEn from '../../locales/en/devices.json';
+import profilesEn from '../../locales/en/profiles.json';
 
 export const defaultNS = 'common';
 
@@ -69,6 +71,7 @@ export const namespaces = [
   'onboarding',
   'plan',
   'devices',
+  'profiles',
 ] as const;
 
 export type TranslationNamespace = (typeof namespaces)[number];
@@ -96,6 +99,7 @@ export const resources = {
     onboarding: onboardingDe,
     plan: planDe,
     devices: devicesDe,
+    profiles: profilesDe,
   },
   en: {
     common: commonEn,
@@ -119,6 +123,7 @@ export const resources = {
     onboarding: onboardingEn,
     plan: planEn,
     devices: devicesEn,
+    profiles: profilesEn,
   },
 } as const;
 

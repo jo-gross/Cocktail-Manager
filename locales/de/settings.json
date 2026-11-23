@@ -179,7 +179,9 @@
     "STATIONS_READ": "Stationen lesen",
     "STATIONS_UPDATE": "Stationen anlegen, ändern und löschen",
     "DEVICES_READ": "Bar-Geräte und offene Gerätecodes lesen",
-    "DEVICES_UPDATE": "Gerätecodes erstellen, Bar-Geräte konfigurieren und widerrufen"
+    "DEVICES_UPDATE": "Gerätecodes erstellen, Bar-Geräte konfigurieren und widerrufen",
+    "PROFILES_READ": "Bediener-Profile der Bar-Geräte lesen (nie PINs)",
+    "PROFILES_UPDATE": "Bediener-Profile anlegen, bearbeiten, archivieren, entsperren und PINs zurücksetzen"
   },
   "timezone": "Zeitzone",
   "timezoneHelp": "Bestimmt zusammen mit dem Tagesbeginn, welcher Bartag gerade ist (aktive Karte, „heute aus“).",
@@ -238,6 +240,10 @@
     "devices": {
       "title": "Geräte",
       "description": "Bar-Geräte koppeln, konfigurieren und widerrufen."
+    },
+    "profiles": {
+      "title": "Profile",
+      "description": "Personal und Mitglieder, die sich an den Bar-Geräten mit PIN anmelden."
     },
     "apiKeys": {
       "title": "API Keys",

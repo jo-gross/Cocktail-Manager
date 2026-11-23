@@ -3,7 +3,8 @@
  * (with groups, for group sources and the "not on any card" check), cocktails
  * (manual picker, override names), tags, ingredients and locale settings.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { UserContext } from '@lib/context/UserContextProvider';
 import { apiV1Fetch } from '@lib/network/apiV1';
 import { getBuiltInGuestMenuTemplates, getGuestMenuTemplates, type BuiltInGuestMenuTemplates } from '@lib/network/guestMenus';
 import { getTagCategories, getTagDefinitions } from '@lib/network/tags';
@@ -51,6 +52,10 @@ export function useBuilderData(workspaceId: string | undefined): BuilderData {
   const [tagCategories, setTagCategories] = useState<TagCategoryDto[]>([]);
   const [localeSettings, setLocaleSettings] = useState<WorkspaceLocaleSettings | null>(null);
   const [statisticDayStartTime, setStatisticDayStartTime] = useState<string | null>(null);
+  // A device (with a MANAGER operator) reads the settings of its bar with its configuration (it may not read GET /settings).
+  const deviceSettings = useContext(UserContext).device?.workspace.settings;
+  const isDevice = deviceSettings !== undefined;
+  const deviceLocaleSettings = useMemo(() => (deviceSettings ? getWorkspaceLocaleSettings(deviceSettings) : null), [deviceSettings]);
 
   const reloadCustomTemplates = useCallback(async () => {
     if (!workspaceId) return;
@@ -71,7 +76,7 @@ export function useBuilderData(workspaceId: string | undefined): BuilderData {
         settle(apiV1Fetch<IngredientDto[]>(`${base}/ingredients`), []),
         settle(getTagDefinitions(workspaceId), []),
         settle(getTagCategories(workspaceId), []),
-        settle(getWorkspaceSettings(workspaceId), null),
+        settle(isDevice ? Promise.resolve(null) : getWorkspaceSettings(workspaceId), null),
       ]);
       const fullCards = await Promise.all(
         cardSummaries.filter((card) => !card.archived).map((card) => settle(apiV1Fetch<CardDto>(`${base}/cards/${card.id}`), null)),
@@ -91,7 +96,7 @@ export function useBuilderData(workspaceId: string | undefined): BuilderData {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [workspaceId, isDevice]);
 
   const cocktailById = useMemo(() => new Map(cocktails.map((cocktail) => [cocktail.id, cocktail])), [cocktails]);
 
@@ -106,7 +111,7 @@ export function useBuilderData(workspaceId: string | undefined): BuilderData {
     ingredients,
     tagDefinitions,
     tagCategories,
-    localeSettings,
-    statisticDayStartTime,
+    localeSettings: deviceLocaleSettings ?? localeSettings,
+    statisticDayStartTime: deviceSettings ? (deviceSettings.statisticDayStartTime ?? null) : statisticDayStartTime,
   };
 }

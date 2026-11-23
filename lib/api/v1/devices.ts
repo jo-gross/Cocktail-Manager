@@ -9,6 +9,7 @@ import {
   devicesCollectionApiDoc,
   devicesItemApiDoc,
   devicesRevokeAllApiDoc,
+  devicesUnlockApiDoc,
   resolveDeviceTemplate,
 } from '@lib/schemas/devices';
 import { defineApiHandlers } from '@lib/openapi/apiDoc';
@@ -27,6 +28,10 @@ export const collectionHandler = defineApiHandlers(devicesCollectionApiDoc.opera
 export const itemHandler = defineApiHandlers(devicesItemApiDoc.operations, {
   PATCH: ({ workspace, user, params, body }) => devices.updateDevice(workspace, user, params.deviceId, body),
   DELETE: ({ workspace, user, params }) => devices.revokeDevice(workspace, user, params.deviceId),
+});
+
+export const unlockHandler = defineApiHandlers(devicesUnlockApiDoc.operations, {
+  POST: ({ workspace, user, params }) => devices.unlockDevicePin(workspace, user, params.deviceId),
 });
 
 export const revokeAllHandler = defineApiHandlers(devicesRevokeAllApiDoc.operations, {

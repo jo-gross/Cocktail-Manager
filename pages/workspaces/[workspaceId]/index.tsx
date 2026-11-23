@@ -946,7 +946,8 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
                 <></>
               )}
             </>
-            {isDevice ? null : isOffline ? (
+            {/* On a device only a MANAGER operator reaches the manage pages (docs/DEVICES.md). */}
+            {isDevice && device?.operator?.role !== 'MANAGER' ? null : isOffline ? (
               <Tooltip tip={t('common:offlineUnavailable')}>
                 <Button type="button" shape="square" variant="primary" className="rounded-xl md:h-12 md:min-h-12 md:w-12 md:px-0" disabled>
                   <BsFillGearFill />

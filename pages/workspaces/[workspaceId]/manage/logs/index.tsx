@@ -4,7 +4,7 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CocktailStatisticItemDto } from '@lib/schemas/statistics';
 import { alertService } from '@lib/alertService';
-import { FaSyncAlt, FaTabletAlt, FaTrashAlt } from 'react-icons/fa';
+import { FaIdBadge, FaSyncAlt, FaTabletAlt, FaTrashAlt } from 'react-icons/fa';
 import { UserContext } from '@lib/context/UserContextProvider';
 import ListSearchField from '../../../../../components/ListSearchField';
 import { NextPageWithPullToRefresh } from '../../../../../types/next';
@@ -100,7 +100,7 @@ const LogsPage: NextPageWithPullToRefresh = () => {
       case 'card':
         return item.cocktailCard?.name ?? '';
       case 'user':
-        return item.user?.name ?? item.device?.name ?? '';
+        return item.profile?.name ?? item.user?.name ?? item.device?.name ?? '';
       default:
         return null;
     }
@@ -199,7 +199,14 @@ const LogsPage: NextPageWithPullToRefresh = () => {
                         <TableCell>{item.cocktail?.name || t('entity:deletedCocktail')}</TableCell>
                         <TableCell>{item.cocktailCard?.name || '-'}</TableCell>
                         <TableCell>
-                          {item.device ? (
+                          {item.profile ? (
+                            // Bookings of an operator while the bar attributes profiles: the profile on its device.
+                            <span className="inline-flex flex-wrap items-center gap-1">
+                              <FaIdBadge aria-hidden className="shrink-0 text-base-content/60" />
+                              {item.profile.name}
+                              {item.device ? <span className="text-xs text-base-content/60">· {item.device.name}</span> : null}
+                            </span>
+                          ) : item.device ? (
                             // Bookings of a bar device carry the device instead of a person.
                             <span className="inline-flex items-center gap-1" title={t('devices:mode.label')}>
                               <FaTabletAlt aria-hidden className="shrink-0 text-base-content/60" />

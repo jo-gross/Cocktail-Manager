@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DEVICE_BASE_ACCESS, DEVICE_TIERS, deviceTierAllows, deviceTierRank, effectiveDeviceTier, type DeviceTier } from '@lib/devices/access';
+import {
+  DEVICE_BASE_ACCESS,
+  DEVICE_TIERS,
+  deviceTierAllows,
+  deviceTierRank,
+  effectiveDeviceRole,
+  effectiveDeviceTier,
+  operatorRole,
+  type DeviceTier,
+} from '@lib/devices/access';
 
 describe('device tiers', () => {
   it('are ordered read < order < bar < manage', () => {
@@ -30,5 +39,37 @@ describe('effectiveDeviceTier', () => {
     for (const baseAccess of DEVICE_BASE_ACCESS) {
       for (const requireOperator of [false, true]) expect(effectiveDeviceTier({ baseAccess, requireOperator })).not.toBe('manage');
     }
+  });
+});
+
+describe('operators', () => {
+  const ROLES = ['USER', 'MANAGER', 'ADMIN', 'OWNER'] as const;
+
+  it('staff without an account act as USER, whatever the device allows', () => {
+    for (const maxRole of ROLES) expect(operatorRole(null, maxRole)).toBe('USER');
+  });
+
+  it("members act with their live role, capped by the device's maxRole and never above MANAGER", () => {
+    expect(operatorRole('USER', 'MANAGER')).toBe('USER');
+    expect(operatorRole('MANAGER', 'MANAGER')).toBe('MANAGER');
+    expect(operatorRole('ADMIN', 'MANAGER')).toBe('MANAGER');
+    expect(operatorRole('OWNER', 'MANAGER')).toBe('MANAGER');
+    for (const role of ROLES) expect(operatorRole(role, 'USER')).toBe('USER');
+    // Even a device configured above MANAGER (not offered) caps at MANAGER.
+    expect(operatorRole('OWNER', 'OWNER')).toBe('MANAGER');
+  });
+
+  it('replace the base access: USER reaches `bar`, MANAGER `manage`, also on a `requireOperator` device that only views', () => {
+    for (const baseAccess of DEVICE_BASE_ACCESS) {
+      for (const requireOperator of [false, true]) {
+        expect(effectiveDeviceTier({ baseAccess, requireOperator }, { role: 'USER' })).toBe('bar');
+        expect(effectiveDeviceTier({ baseAccess, requireOperator }, { role: 'MANAGER' })).toBe('manage');
+      }
+    }
+  });
+
+  it('the session-role check sees the operator role, a device alone USER', () => {
+    expect(effectiveDeviceRole(null)).toBe('USER');
+    expect(effectiveDeviceRole({ role: 'MANAGER' })).toBe('MANAGER');
   });
 });

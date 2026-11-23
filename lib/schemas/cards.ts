@@ -159,6 +159,7 @@ export const cardsCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'CARDS_CREATE',
+      device: 'manage',
       tags: [ApiTags.cardsCore],
       summary: 'Create card',
       params: WorkspaceIdParam,
@@ -189,6 +190,7 @@ export const cardsItemApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'CARDS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cardsCore],
       summary: 'Update card',
       description:
@@ -220,6 +222,7 @@ export const cardsArchiveApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'CARDS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cardsLifecycle],
       summary: 'Archive card',
       params: CardItemParams,
@@ -235,6 +238,7 @@ export const cardsUnarchiveApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'CARDS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cardsLifecycle],
       summary: 'Unarchive card',
       params: CardItemParams,
@@ -250,6 +254,7 @@ export const cardsCloneApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'CARDS_CREATE',
+      device: 'manage',
       tags: [ApiTags.cardsLifecycle],
       summary: 'Clone card',
       description: 'Creates a deep copy of a card (groups, their stations and items) under a new name.',

@@ -2,16 +2,25 @@ import { Prisma } from '@generated/prisma/client';
 import { diff, Diff } from 'deep-diff';
 import type { AppPrismaClient } from '../prisma/prisma';
 import { actorUserId, type Actor } from './http/requestAuth';
+import { currentAuditAttribution } from './devices/auditAttribution';
 
 type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE';
 
 /** Who made a change: a user id (the master key and devices map to `null`), or an `Actor` (person or bar device). */
 export type AuditActor = string | undefined | Actor;
 
-/** `userId`/`deviceId` columns of an entry; `deviceId` is only written for devices. */
-function actorColumns(actor: AuditActor): { userId: string | null; deviceId?: string } {
-  if (actor && typeof actor === 'object') return { userId: actor.userId, ...(actor.deviceId ? { deviceId: actor.deviceId } : {}) };
-  return { userId: actorUserId(actor) };
+/**
+ * `userId`/`deviceId`/`profileId` columns of an entry; `deviceId` and `profileId` are only written for devices. A user
+ * id written during a device request (an operator's content change, lib/devices/auditAttribution.ts) also names the
+ * device and, while the bar attributes profiles, the profile.
+ */
+function actorColumns(actor: AuditActor): { userId: string | null; deviceId?: string; profileId?: string } {
+  if (actor && typeof actor === 'object') {
+    return { userId: actor.userId, ...(actor.deviceId ? { deviceId: actor.deviceId } : {}), ...(actor.profileId ? { profileId: actor.profileId } : {}) };
+  }
+  const attribution = currentAuditAttribution();
+  if (!attribution) return { userId: actorUserId(actor) };
+  return { userId: actorUserId(actor), deviceId: attribution.deviceId, ...(attribution.profileId ? { profileId: attribution.profileId } : {}) };
 }
 
 // ────────────── COCKTAIL RECIPE SNAPSHOTS ──────────────

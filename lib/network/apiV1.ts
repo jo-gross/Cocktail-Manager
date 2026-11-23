@@ -14,7 +14,7 @@ import { i18n } from '@lib/i18n/client';
 import { invalidateOfflineCacheForMutation } from '@lib/offline/invalidation';
 import { isAbortError, shouldAlertRequestError } from './requestErrors';
 import { reportPlanError } from '@lib/entitlements/planEvents';
-import { reportUnauthorized } from '@lib/devices/accessEvents';
+import { reportOperatorEnded, reportUnauthorized } from '@lib/devices/accessEvents';
 
 export interface ApiV1ErrorBody {
   code: string;
@@ -79,6 +79,8 @@ export function alertApiV1Error(error: unknown, fallbackMessage: string) {
  */
 export async function apiV1Fetch<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
+  // Device mode: the operator of this device ended (the request ran as the device alone).
+  reportOperatorEnded(response.headers);
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {

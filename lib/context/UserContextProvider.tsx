@@ -29,6 +29,10 @@ interface UserContextProps {
   refreshDevice: () => Promise<boolean>;
   /** The device unpairs itself and device mode ends with a confirmation (not as a revocation). */
   unpairDevice: () => Promise<void>;
+  /** Signs a profile in on this device with its PIN (throws the refusal: wrong PIN, locks). */
+  signInOperator: (profileId: string, pin: string) => Promise<void>;
+  /** The operator of this device signs out; every tab of the device follows. */
+  lockOperator: () => Promise<void>;
   /** View settings of the bar view: the person's `UserSetting`s, or those of the device in this browser. */
   viewSettings: ViewSetting[];
   /** Station new queue entries of a person are recorded for (the first station of their choice); devices use their own. */
@@ -63,6 +67,8 @@ export const UserContext = createContext<UserContextProps>({
   devicePending: false,
   refreshDevice: async () => false,
   unpairDevice: async () => {},
+  signInOperator: async () => {},
+  lockOperator: async () => {},
   viewSettings: [],
   queueStationId: null,
   setQueueStationId: () => {},

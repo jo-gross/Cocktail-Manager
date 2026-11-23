@@ -23,6 +23,7 @@ import { ApiError } from '@lib/http/ApiError';
 import type { Actor } from '@lib/http/requestAuth';
 import { assertFeature, assertWithinLimit } from '@lib/entitlements/guards';
 import { notifyDeviceEvent } from '@lib/events/notify';
+import { endDeviceOperatorSessions } from '@lib/profiles/lifecycle';
 import { DeviceTemplateSchema, SINGLE_USE_CODE_MINUTES, type DeviceTemplate } from '@lib/schemas/devices';
 import { auditDeviceRevocation, deviceAuditSnapshot, DEVICE_ENTITY } from './audit';
 import { readDeviceToken } from './cookie';
@@ -68,6 +69,7 @@ async function revokePreviousDevice(tx: Tx, req: NextApiRequest, now: Date): Pro
   });
   if (!previous || previous.revokedAt) return;
   await tx.workspaceDevice.update({ where: { id: previous.id }, data: { revokedAt: now } });
+  await endDeviceOperatorSessions(tx, previous.workspaceId, previous.id, 'REVOKED', now);
   await auditDeviceRevocation(tx, previous.workspaceId, { userId: null, deviceId: previous.id }, previous, 'paired again', now);
   await notifyDeviceEvent(tx, previous.workspaceId, previous.id);
 }

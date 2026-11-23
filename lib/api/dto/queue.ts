@@ -4,13 +4,15 @@
  * ({ id, name }) instead of an embedded relation, an ISO `createdAt`, and origin /
  * "in progress by" as actors (name and colour, never an email).
  *
- * Bar devices appear as actors of kind `device` (names via lib/devices/names.ts); `stationId` is only present when
- * set, so entries of bars without devices and stations keep their exact shape.
+ * Bar devices appear as actors of kind `device` (names via lib/devices/names.ts), operator profiles as actors of kind
+ * `profile` (only stored while the bar attributes profiles; names and colours via lib/profiles/names.ts); `stationId`
+ * is only present when set, so entries of bars without devices and stations keep their exact shape.
  */
 import type { CocktailQueue, CocktailRecipe, Prisma, User } from '@generated/prisma/client';
 import type { QueueItemDto } from '@lib/schemas/queue';
-import { deviceQueueActor, userQueueActor } from '@lib/queue/actors';
+import { deviceQueueActor, profileQueueActor, userQueueActor } from '@lib/queue/actors';
 import { NO_DEVICE_NAMES, type DeviceNames } from '@lib/devices/names';
+import { NO_PROFILES, type ProfileRefs } from '@lib/profiles/names';
 
 /** Relations every queue read needs for {@link toQueueItemDto}. */
 export const queueItemInclude = {
@@ -21,34 +23,51 @@ export const queueItemInclude = {
 
 type ActorUser = Pick<User, 'id' | 'name'> | null;
 
-type QueueItemWithRelations = Pick<
-  CocktailQueue,
-  'id' | 'notes' | 'inProgress' | 'createdAt' | 'inProgressAt' | 'createdByDeviceId' | 'inProgressByDeviceId' | 'stationId'
-> & {
-  cocktail: Pick<CocktailRecipe, 'id' | 'name'>;
-  createdByUser: ActorUser;
-  inProgressByUser: ActorUser;
-};
+type QueueActorIds = Pick<CocktailQueue, 'createdByDeviceId' | 'inProgressByDeviceId' | 'createdByProfileId' | 'inProgressByProfileId'>;
+
+type QueueItemWithRelations = Pick<CocktailQueue, 'id' | 'notes' | 'inProgress' | 'createdAt' | 'inProgressAt' | 'stationId'> &
+  QueueActorIds & {
+    cocktail: Pick<CocktailRecipe, 'id' | 'name'>;
+    createdByUser: ActorUser;
+    inProgressByUser: ActorUser;
+  };
 
 /** Device ids a set of queue rows refers to (origin and "in progress by"). */
 export function queueDeviceIds(items: ReadonlyArray<Pick<CocktailQueue, 'createdByDeviceId' | 'inProgressByDeviceId'>>): string[] {
   return items.flatMap((item) => [item.createdByDeviceId, item.inProgressByDeviceId]).filter((id): id is string => !!id);
 }
 
-/** Device names shown for an entry, for the queue ETag (empty without devices, so the ETag stays the same). */
-export function queueDeviceNames(item: Pick<CocktailQueue, 'createdByDeviceId' | 'inProgressByDeviceId'>, deviceNames: DeviceNames): string[] {
-  return [item.createdByDeviceId, item.inProgressByDeviceId].flatMap((id) => (id ? [deviceNames.get(id) ?? ''] : []));
+/** Profile ids a set of queue rows refers to (origin and "in progress by"). */
+export function queueProfileIds(items: ReadonlyArray<Pick<CocktailQueue, 'createdByProfileId' | 'inProgressByProfileId'>>): string[] {
+  return items.flatMap((item) => [item.createdByProfileId, item.inProgressByProfileId]).filter((id): id is string => !!id);
 }
 
-export function toQueueItemDto(item: QueueItemWithRelations, deviceNames: DeviceNames = NO_DEVICE_NAMES): QueueItemDto {
+/**
+ * Device and profile names (and profile colours) shown for an entry, for the queue ETag (empty without devices and
+ * profiles, so the ETag stays the same).
+ */
+export function queueActorNames(item: QueueActorIds, deviceNames: DeviceNames, profiles: ProfileRefs = NO_PROFILES): string[] {
+  const devices = [item.createdByDeviceId, item.inProgressByDeviceId].flatMap((id) => (id ? [deviceNames.get(id) ?? ''] : []));
+  const ofProfiles = [item.createdByProfileId, item.inProgressByProfileId].flatMap((id) => {
+    const profile = id ? profiles.get(id) : undefined;
+    return id ? [`${profile?.name ?? ''}|${profile?.color ?? ''}`] : [];
+  });
+  return [...devices, ...ofProfiles];
+}
+
+export function toQueueItemDto(item: QueueItemWithRelations, deviceNames: DeviceNames = NO_DEVICE_NAMES, profiles: ProfileRefs = NO_PROFILES): QueueItemDto {
   return {
     id: item.id,
     cocktail: { id: item.cocktail.id, name: item.cocktail.name },
     notes: item.notes,
     inProgress: item.inProgress,
     createdAt: item.createdAt.toISOString(),
-    origin: userQueueActor(item.createdByUser) ?? deviceQueueActor(item.createdByDeviceId, deviceNames),
-    inProgressBy: item.inProgress ? (userQueueActor(item.inProgressByUser) ?? deviceQueueActor(item.inProgressByDeviceId, deviceNames)) : null,
+    origin: profileQueueActor(item.createdByProfileId, profiles) ?? userQueueActor(item.createdByUser) ?? deviceQueueActor(item.createdByDeviceId, deviceNames),
+    inProgressBy: item.inProgress
+      ? (profileQueueActor(item.inProgressByProfileId, profiles) ??
+        userQueueActor(item.inProgressByUser) ??
+        deviceQueueActor(item.inProgressByDeviceId, deviceNames))
+      : null,
     inProgressAt: item.inProgress && item.inProgressAt ? item.inProgressAt.toISOString() : null,
     ...(item.stationId ? { stationId: item.stationId } : {}),
   };

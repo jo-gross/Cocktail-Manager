@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'react-i18next';
 import type { IconType } from 'react-icons';
-import { FaBlender, FaDatabase, FaGear, FaGlobe, FaKey, FaLanguage, FaTabletScreenButton, FaTriangleExclamation, FaUsers } from 'react-icons/fa6';
+import { FaBlender, FaDatabase, FaGear, FaGlobe, FaIdBadge, FaKey, FaLanguage, FaTabletScreenButton, FaTriangleExclamation, FaUsers } from 'react-icons/fa6';
 import { MdTranslate } from 'react-icons/md';
 import { ManageEntityLayout } from '@components/layout/ManageEntityLayout';
 import { cn } from '@components/ui';
@@ -18,6 +18,7 @@ const NAV_ICONS: Record<SettingsPageId, IconType> = {
   recipes: FaBlender,
   users: FaUsers,
   devices: FaTabletScreenButton,
+  profiles: FaIdBadge,
   apiKeys: FaKey,
   data: FaDatabase,
   danger: FaTriangleExclamation,

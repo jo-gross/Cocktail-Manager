@@ -6,6 +6,7 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRouter } from 'next/router';
 import { UserContext } from '@lib/context/UserContextProvider';
+import { deviceCapabilities } from '@lib/devices/clientMode';
 import { Role } from '@generated/prisma/client';
 import type { RatingDto } from '@lib/schemas/ratings';
 import Image from 'next/image';
@@ -64,6 +65,8 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
   const unavailable = isCocktailUnavailable(loadedCocktail?.unavailableUntil);
   // Bar devices read and book; history (audit log), exports and new ratings need a personal sign-in.
   const isDevice = userContext.device !== undefined;
+  // "Heute aus" is a bar write: persons, and devices that work the bar (with or without an operator).
+  const canSetAvailability = userContext.device ? deviceCapabilities(userContext.device.device.access).canWorkQueue : userContext.isUserPermitted(Role.USER);
   const toggleAvailability = useCallback(async () => {
     if (!workspaceId || !loadedCocktail) return;
     setAvailabilitySaving(true);
@@ -212,7 +215,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                 <FaFileDownload />
               </Button>
             )}
-            {userContext.isUserPermitted(Role.USER) && (
+            {canSetAvailability && (
               <Tooltip tip={unavailable ? t('cocktail:markAvailableTip') : t('cocktail:markUnavailableTodayTip')}>
                 <Button
                   variant={unavailable ? 'outline' : 'outline-error'}

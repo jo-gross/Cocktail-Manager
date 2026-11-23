@@ -55,6 +55,7 @@ export const ApiTags = {
   cardsLifecycle: 'Cards / Lifecycle',
   stationsCore: 'Stations / Core',
   devicesCore: 'Devices / Core',
+  devicesProfiles: 'Devices / Profiles',
 
   guestMenusCore: 'Guest Menus / Core',
   guestMenusContent: 'Guest Menus / Content',
@@ -148,6 +149,7 @@ export const OPENAPI_TAGS: OpenApiTagObject[] = [
   { name: ApiTags.cardsLifecycle, ...subTag('Lifecycle', 'Clone, archive and unarchive cards.', 2) },
   { name: ApiTags.stationsCore, ...subTag('Core', 'Bar stations: work areas that card groups are assigned to.', 1) },
   { name: ApiTags.devicesCore, ...subTag('Core', 'Paired bar devices and their pairing codes.', 1) },
+  { name: ApiTags.devicesProfiles, ...subTag('Profiles', 'Operator profiles: staff and members who sign in on bar devices with a PIN.', 2) },
 
   { name: ApiTags.guestMenusCore, ...subTag('Core', 'Guest menus: list, create, meta data, schedule, priorities.', 1) },
   { name: ApiTags.guestMenusContent, ...subTag('Content', 'Draft document, publishing, preview and QR codes.', 2) },
@@ -234,7 +236,7 @@ export const OPENAPI_TAG_GROUPS: Array<{ name: string; tags: ApiTagName[] }> = [
   { name: 'Units', tags: [ApiTags.unitsCore, ApiTags.unitsConversions] },
   { name: 'Cards', tags: [ApiTags.cardsCore, ApiTags.cardsLifecycle] },
   { name: 'Stations', tags: [ApiTags.stationsCore] },
-  { name: 'Devices', tags: [ApiTags.devicesCore] },
+  { name: 'Devices', tags: [ApiTags.devicesCore, ApiTags.devicesProfiles] },
   { name: 'Guest Menus', tags: [ApiTags.guestMenusCore, ApiTags.guestMenusContent, ApiTags.guestMenusTemplates] },
   {
     name: 'Calculations',

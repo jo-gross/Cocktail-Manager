@@ -4,14 +4,18 @@
  * - a browser that was never a bar device requests the workspace at once and shows the page, before the session is
  *   known (as before devices existed);
  * - a browser with the device hint waits for the session and, without one, for `GET /api/device`;
- * - a device whose hint is missing is found after the refused workspace request, without leaving the bar.
+ * - a device whose hint is missing is found after the refused workspace request, without leaving the bar;
+ * - operators exist only in device mode: a device that requires one opens the profile picker, persons never load
+ *   profiles or operator state;
+ * - an answer of `GET /api/device` asked before this tab signed an operator in does not undo the sign-in.
  */
-import React, { act, useEffect } from 'react';
+import React, { act, useContext, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import type { DeviceSessionDto } from '@lib/schemas/devices';
+import { UserContext } from '@lib/context/UserContextProvider';
 
 const session: { data: { user: { id: string } } | null; isPending: boolean } = { data: null, isPending: true };
 vi.mock('@lib/auth-client', () => ({ authClient: { useSession: () => session, signOut: vi.fn(async () => undefined) } }));
@@ -26,7 +30,10 @@ const router = {
 };
 vi.mock('next/router', () => ({ useRouter: () => router }));
 vi.mock('@lib/i18n/client', () => ({ getActiveLocale: () => 'de', i18n: { on: vi.fn(), off: vi.fn(), t: (key: string) => key } }));
-vi.mock('@lib/offline/invalidation', () => ({ clearOfflineData: vi.fn(async () => undefined), invalidateOfflineCacheForMutation: vi.fn() }));
+vi.mock('@lib/offline/invalidation', () => ({
+  clearOfflineData: vi.fn(async () => undefined),
+  invalidateOfflineCacheForMutation: vi.fn(async () => undefined),
+}));
 
 const WORKSPACE = { id: 'ws1', name: 'Bar', members: [], settings: {} };
 const DEVICE: DeviceSessionDto = {
@@ -45,23 +52,30 @@ const DEVICE: DeviceSessionDto = {
     keepAwake: true,
     expiresAt: '2027-01-01T00:00:00.000Z',
   },
-  workspace: { id: 'ws1', name: 'Bar', setupCompletedAt: null, settings: {} },
+  workspace: { id: 'ws1', name: 'Bar', setupCompletedAt: null, publicSlug: null, settings: {} },
   stations: [],
   plan: { status: 'ACTIVE', devicesIncluded: true },
+  operator: null,
+  profilesAvailable: false,
 };
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 let requests: string[];
-let answers: Record<string, () => Response>;
+let answers: Record<string, () => Response | Promise<Response>>;
 let mounts: number;
 let container: HTMLDivElement;
 let root: Root;
+let userContext: React.ContextType<typeof UserContext>;
 
 function Page() {
+  const context = useContext(UserContext);
   useEffect(() => {
     mounts++;
   }, []);
+  useEffect(() => {
+    userContext = context;
+  });
   return <div>page</div>;
 }
 
@@ -106,6 +120,8 @@ beforeEach(() => {
     '/api/v1/workspaces/ws1/translations': () => json(200, { data: {} }),
     '/api/users': () => json(200, { data: { id: 'u1', settings: [] } }),
     '/api/device': () => json(200, { data: null }),
+    '/api/device/profiles': () =>
+      json(200, { data: { profiles: [{ id: 'p1', name: 'Mia', color: '#2d9741', lockedForSeconds: null }], deviceLockedForSeconds: null } }),
   };
   vi.stubGlobal(
     'fetch',
@@ -188,6 +204,74 @@ describe('AuthBoundary load path', () => {
     expect(requests.filter((url) => url === '/api/device')).toHaveLength(1);
     expect(requests.at(-1)).toBe('/api/v1/workspaces/ws1/translations');
     expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('opens the profile picker on a device that requires an operator; its operator shows in the header', async () => {
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () =>
+      json(200, { data: { ...DEVICE, device: { ...DEVICE.device, access: 'read', requireOperator: true }, profilesAvailable: true } });
+    await render();
+    await resolveSession(null);
+    expect(requests).toContain('/api/device/profiles');
+    expect(container.querySelector('[data-testid="profile-picker"]')?.textContent).toContain('Mia');
+
+    // With an operator the picker stays closed, the header names it and offers the lock.
+    container.remove();
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    requests = [];
+    const operator = { profileId: 'p1', name: 'Mia', color: '#2d9741', role: 'USER', attributed: false, autoLockSeconds: 300, lockInSeconds: 300 } as const;
+    answers['/api/device'] = () => json(200, { data: { ...DEVICE, operator, profilesAvailable: true } });
+    await render();
+    expect(requests).not.toContain('/api/device/profiles');
+    expect(container.querySelector('[data-testid="profile-picker"]')).toBeNull();
+    expect(container.querySelector('[data-testid="operator-chip"]')?.textContent).toBe('Mia');
+    expect(container.querySelector('[data-testid="operator-lock"]')).not.toBeNull();
+  });
+
+  it('keeps an operator this tab signed in when an older answer of the device arrives after the sign-in', async () => {
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () => json(200, { data: { ...DEVICE, profilesAvailable: true } });
+    await render();
+    await resolveSession(null);
+    const chip = () => container.querySelector('[data-testid="operator-chip"]')?.textContent;
+
+    // A check of the device is under way (the `operator` event of the sign-in can start it) when the sign-in answers.
+    let answerOld: () => void = () => undefined;
+    answers['/api/device'] = () =>
+      new Promise<Response>((resolve) => {
+        answerOld = () => resolve(json(200, { data: { ...DEVICE, profilesAvailable: true } }));
+      });
+    let checked: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      checked = userContext.refreshDevice();
+    });
+    const operator = { profileId: 'p1', name: 'Mia', color: '#2d9741', role: 'USER', attributed: false, autoLockSeconds: 300, lockInSeconds: 300 } as const;
+    const signedIn = { ...DEVICE, operator, profilesAvailable: true };
+    answers['/api/device/operator'] = () => json(200, { data: signedIn });
+    await act(async () => userContext.signInOperator('p1', '1234'));
+    expect(chip()).toBe('Mia');
+
+    // Its answer predates the new cookie: the device is asked again instead of losing the operator.
+    requests = [];
+    answers['/api/device'] = () => json(200, { data: signedIn });
+    await act(async () => {
+      answerOld();
+      await checked;
+    });
+    await flush();
+    expect(requests).toEqual(['/api/device']);
+    expect(chip()).toBe('Mia');
+    expect(container.querySelector('[data-testid="profile-picker"]')).toBeNull();
+  });
+
+  it('never asks a person for profiles or operators', async () => {
+    await render();
+    await resolveSession('u1');
+    expect(requests.filter((url) => url.startsWith('/api/device'))).toEqual([]);
+    expect(container.querySelector('[data-testid="device-mode-bar"]')).toBeNull();
   });
 
   it('still leaves for the start page when the refused browser is no device either', async () => {

@@ -66,5 +66,6 @@
   "help": "Help & tutorials",
   "profileMenu": "Profile menu for {{name}}",
   "openTodos_one": "{{count}} open checklist item",
-  "openTodos_other": "{{count}} open checklist items"
+  "openTodos_other": "{{count}} open checklist items",
+  "ownBarProfile": "My bar profile"
 }

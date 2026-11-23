@@ -14,13 +14,15 @@ import { lockWorkspaceScope, runTx, type Db } from '@lib/db/tx';
 import { ApiError } from '@lib/http/ApiError';
 import { actorUserId } from '@lib/http/requestAuth';
 import { assertFeature, assertWithinLimit } from '@lib/entitlements/guards';
-import { notifyDeviceEvent } from '@lib/events/notify';
+import { notifyDeviceEvent, notifyOperatorEvent } from '@lib/events/notify';
 import { effectiveDeviceTier } from '@lib/devices/access';
 import { auditDeviceRevocation, deviceAuditSnapshot, DEVICE_ENTITY, PAIRING_CODE_ENTITY } from '@lib/devices/audit';
 import { isDeviceActive } from '@lib/devices/deviceAuth';
 import { formatPairingCode, pairingPath } from '@lib/devices/pairingCode';
 import { uniquePairingCode } from '@lib/devices/pairing';
 import { getPublicOrigin } from '@lib/guest-menu/server';
+import { endDeviceOperatorSessions } from '@lib/profiles/lifecycle';
+import { devicePinScope, isLockActive } from '@lib/profiles/lockout';
 import {
   DEFAULT_MULTI_USE_CODE_MINUTES,
   DeviceTemplateSchema,
@@ -77,6 +79,7 @@ export function toDeviceDto(device: DeviceRow, now = new Date()): DeviceDto {
     expiresAt: device.expiresAt.toISOString(),
     revokedAt: iso(device.revokedAt),
     userAgent: device.userAgent,
+    pinLockedUntil: isLockActive(device.pinLockedUntil, now) ? device.pinLockedUntil.toISOString() : null,
   };
 }
 
@@ -123,6 +126,41 @@ export async function updateDevice(workspace: Workspace, user: User, deviceId: s
   return toDeviceDto(updated);
 }
 
+/**
+ * "PIN-Sperre aufheben": lifts the PIN lock of a device and resets its count of wrong PINs (docs/DEVICES.md "PIN"). It
+ * runs under the device's PIN lock scope, so no attempt in flight counts against the reset. A reset is audited; a
+ * lifted lock also tells the device, whose profile picker offers PIN entry again at once.
+ */
+export async function unlockDevicePin(workspace: Workspace, user: User, deviceId: string): Promise<DeviceDto> {
+  const updated = await runTx(async (tx) => {
+    await lockWorkspaceScope(tx, workspace.id, devicePinScope(deviceId));
+    const device = await findDevice(tx, workspace.id, deviceId);
+    if (!device) throw new ApiError(404, 'NOT_FOUND', 'Device not found');
+    if (device.revokedAt) throw new ApiError(409, 'DEVICE_REVOKED', 'The device is revoked');
+    const now = new Date();
+    const locked = isLockActive(device.pinLockedUntil, now);
+    if (!locked && device.failedPinAttempts === 0) return device;
+
+    await tx.workspaceDevice.update({
+      where: { id: deviceId, workspaceId: workspace.id },
+      data: { failedPinAttempts: 0, pinFailureWindowStartAt: null, pinLockedUntil: null },
+    });
+    await createLog(
+      tx,
+      workspace.id,
+      { userId: actorUserId(user.id), deviceId: null },
+      DEVICE_ENTITY,
+      deviceId,
+      'UPDATE',
+      { name: device.name, pinLockedUntil: locked ? device.pinLockedUntil!.toISOString() : null, failedPinAttempts: device.failedPinAttempts },
+      { name: device.name, pinLockedUntil: null, failedPinAttempts: 0, reason: 'pin unlocked' },
+    );
+    if (locked) await notifyOperatorEvent(tx, workspace.id, deviceId);
+    return (await findDevice(tx, workspace.id, deviceId))!;
+  });
+  return toDeviceDto(updated);
+}
+
 /** Revokes one device at once; `count` 0 when it was revoked already. */
 export async function revokeDevice(workspace: Workspace, user: User, deviceId: string): Promise<RevokeResult> {
   return runTx(async (tx) => {
@@ -134,6 +172,7 @@ export async function revokeDevice(workspace: Workspace, user: User, deviceId: s
     const now = new Date();
     const { count } = await tx.workspaceDevice.updateMany({ where: { id: deviceId, workspaceId: workspace.id, revokedAt: null }, data: { revokedAt: now } });
     if (count === 0) return { count: 0 };
+    await endDeviceOperatorSessions(tx, workspace.id, deviceId, 'REVOKED', now);
     await auditDeviceRevocation(tx, workspace.id, { userId: actorUserId(user.id), deviceId: null }, device, 'revoked', now);
     await notifyDeviceEvent(tx, workspace.id, deviceId);
     return { count };
@@ -150,7 +189,10 @@ export async function revokeAllDevices(workspace: Workspace, user: User): Promis
       where: { workspaceId: workspace.id, id: { in: devices.map((device) => device.id) }, revokedAt: null },
       data: { revokedAt: now },
     });
-    for (const device of devices) await auditDeviceRevocation(tx, workspace.id, { userId: actorUserId(user.id), deviceId: null }, device, 'revoked all', now);
+    for (const device of devices) {
+      await endDeviceOperatorSessions(tx, workspace.id, device.id, 'REVOKED', now);
+      await auditDeviceRevocation(tx, workspace.id, { userId: actorUserId(user.id), deviceId: null }, device, 'revoked all', now);
+    }
     await notifyDeviceEvent(tx, workspace.id, null);
     return { count };
   });

@@ -6,6 +6,7 @@
 import prisma from '../../../prisma/prisma';
 import { toAuditLogDto } from '@lib/api/dto/auditLogs';
 import { loadDeviceNames } from '@lib/devices/names';
+import { loadProfileRefs } from '@lib/profiles/names';
 import type { Prisma, Workspace } from '@generated/prisma/client';
 import type { AuditLogDto } from '@lib/schemas/auditLogs';
 import type { PaginationMeta } from '@lib/http/responses';
@@ -36,7 +37,12 @@ export async function listAuditLogs(
     workspace.id,
     logs.map((log) => log.deviceId),
   );
-  const items = logs.map((log) => toAuditLogDto(log, deviceNames));
+  const profiles = await loadProfileRefs(
+    prisma,
+    workspace.id,
+    logs.map((log) => log.profileId),
+  );
+  const items = logs.map((log) => toAuditLogDto(log, deviceNames, profiles));
 
   return {
     items,

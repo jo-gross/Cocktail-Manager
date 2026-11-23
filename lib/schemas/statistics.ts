@@ -46,6 +46,14 @@ export const StatisticDeviceRefSchema = z
   })
   .openapi('StatisticDevice');
 
+/** Slim embedded operator-profile reference. */
+export const StatisticProfileRefSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+  })
+  .openapi('StatisticProfile');
+
 /**
  * Public cocktail-statistic DTO — ISO timestamps, no `workspaceId`/raw FKs,
  * relations flattened to slim `{ id, name }` refs.
@@ -57,9 +65,15 @@ export const CocktailStatisticItemDtoSchema = z
     actionSource: z.string().nullable().openapi({ description: 'Where the statistic entry originated (free-form source tag), or null.' }),
     cocktail: StatisticCocktailRefSchema,
     cocktailCard: StatisticCocktailCardRefSchema.nullable().openapi({ description: 'The cocktail card the drink was served from, or null.' }),
-    user: StatisticUserRefSchema.nullable().openapi({ description: 'The user who logged the statistic, or null if the user was removed.' }),
+    user: StatisticUserRefSchema.nullable().openapi({
+      description:
+        'The user who logged the statistic, or null if the user was removed. On a bar device: the member of the operator profile while the bar attributes profiles, else null.',
+    }),
     device: StatisticDeviceRefSchema.optional().openapi({
-      description: 'The bar device that logged the statistic. Only present for bookings of a device (then `user` is null).',
+      description: 'The bar device that logged the statistic. Only present for bookings of a device.',
+    }),
+    profile: StatisticProfileRefSchema.optional().openapi({
+      description: 'The operator profile that logged the statistic on a device. Only present while the bar attributes profiles (`attributeProfiles`).',
     }),
   })
   .openapi('CocktailStatisticItem');
@@ -116,7 +130,11 @@ export type CocktailStatisticListQuery = z.infer<typeof CocktailStatisticListQue
 export const StatisticLogListQuerySchema = z.object({
   startDate: StatisticDateQueryParam.optional().openapi({ description: 'Inclusive start date (interpreted with the workspace day-start-time setting).' }),
   endDate: StatisticDateQueryParam.optional().openapi({ description: 'Inclusive end date (interpreted with the workspace day-start-time setting).' }),
-  search: z.string().max(MAX_STATISTIC_SEARCH_LENGTH).optional().openapi({ description: 'Case-insensitive filter over cocktail, card, user and device name.' }),
+  search: z
+    .string()
+    .max(MAX_STATISTIC_SEARCH_LENGTH)
+    .optional()
+    .openapi({ description: 'Case-insensitive filter over cocktail, card, user, device and profile name.' }),
   page: z.coerce.number().int().min(1).default(1).openapi({ description: '1-based page number.' }),
   limit: z.coerce
     .number()
@@ -178,6 +196,7 @@ export const statisticsCocktailsItemApiDoc = {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'STATISTICS_DELETE',
+      device: 'manage',
       tags: [ApiTags.statisticsLogging],
       summary: 'Delete a cocktail statistic',
       params: StatisticItemParams,
@@ -230,6 +249,7 @@ export const statisticsLogsItemApiDoc = {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'STATISTICS_DELETE',
+      device: 'manage',
       tags: [ApiTags.statisticsLogging],
       summary: 'Delete a statistic log',
       params: StatisticItemParams,

@@ -9,6 +9,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FaFileDownload, FaFilePdf } from 'react-icons/fa';
 import { ModalContext } from '@lib/context/ModalContextProvider';
+import { UserContext } from '@lib/context/UserContextProvider';
 import { alertService } from '@lib/alertService';
 import { alertApiV1Error } from '@lib/network/apiV1';
 import {
@@ -219,15 +220,20 @@ export function GuestMenuPdfExportButton({
 }: GuestMenuPdfExportButtonProps) {
   const { t } = useTranslation(['guestMenu']);
   const modalContext = useContext(ModalContext);
+  // Exports need a personal sign-in: bar devices (also with a MANAGER operator) do not reach them.
+  const isDevice = useContext(UserContext).device !== undefined;
   const [available, setAvailable] = useState<boolean | undefined>(undefined);
 
   useEffect(() => {
+    if (isDevice) return;
     let cancelled = false;
     isPdfExportAvailable().then((value) => !cancelled && setAvailable(value));
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isDevice]);
+
+  if (isDevice) return null;
 
   const onClick = () => {
     if (available) {

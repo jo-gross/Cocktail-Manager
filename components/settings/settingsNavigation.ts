@@ -1,6 +1,6 @@
 import { Role } from '@generated/prisma/client';
 
-export type SettingsPageId = 'general' | 'public' | 'languages' | 'translations' | 'recipes' | 'users' | 'devices' | 'apiKeys' | 'data' | 'danger';
+export type SettingsPageId = 'general' | 'public' | 'languages' | 'translations' | 'recipes' | 'users' | 'devices' | 'profiles' | 'apiKeys' | 'data' | 'danger';
 
 export type SettingsNavGroupId = 'workspace' | 'content' | 'access' | 'advanced';
 
@@ -23,6 +23,7 @@ export const SETTINGS_NAV_ITEMS: SettingsNavItem[] = [
   { id: 'recipes', group: 'content', path: '/recipes', minRole: Role.ADMIN },
   { id: 'users', group: 'access', path: '/users', minRole: null },
   { id: 'devices', group: 'access', path: '/devices', minRole: Role.MANAGER },
+  { id: 'profiles', group: 'access', path: '/profiles', minRole: Role.MANAGER },
   { id: 'apiKeys', group: 'access', path: '/api-keys', minRole: Role.ADMIN },
   { id: 'data', group: 'advanced', path: '/data', minRole: Role.ADMIN },
   { id: 'danger', group: 'advanced', path: '/danger', minRole: Role.ADMIN },

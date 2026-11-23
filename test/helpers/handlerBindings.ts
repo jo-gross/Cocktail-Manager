@@ -28,6 +28,7 @@ import * as joinRequests from '@lib/api/v1/joinRequests';
 import * as leave from '@lib/api/v1/leave';
 import * as me from '@lib/api/v1/me';
 import * as onboarding from '@lib/api/v1/onboarding';
+import * as profiles from '@lib/api/v1/profiles';
 import * as queue from '@lib/api/v1/queue';
 import * as ratings from '@lib/api/v1/ratings';
 import * as signage from '@lib/api/v1/signage';
@@ -146,7 +147,9 @@ import {
   devicesCollectionApiDoc,
   devicesItemApiDoc,
   devicesRevokeAllApiDoc,
+  devicesUnlockApiDoc,
 } from '@lib/schemas/devices';
+import { ownProfileApiDoc, profileResetPinApiDoc, profilesCollectionApiDoc, profilesItemApiDoc, profileUnlockApiDoc } from '@lib/schemas/profiles';
 import {
   signageApiDoc,
   signageGuestMenuSlideItemApiDoc,
@@ -302,10 +305,16 @@ export const handlerBindings: HandlerBinding[] = [
   { apiDoc: stationsItemApiDoc, handler: stations.itemHandler },
   { apiDoc: devicesCollectionApiDoc, handler: devices.collectionHandler },
   { apiDoc: devicesItemApiDoc, handler: devices.itemHandler },
+  { apiDoc: devicesUnlockApiDoc, handler: devices.unlockHandler },
   { apiDoc: devicesRevokeAllApiDoc, handler: devices.revokeAllHandler },
   { apiDoc: devicePairingCodesApiDoc, handler: devices.pairingCodesHandler },
   { apiDoc: devicePairingCodeItemApiDoc, handler: devices.pairingCodeItemHandler },
   { apiDoc: devicePairBrowserApiDoc, handler: devices.pairBrowserHandler },
+  { apiDoc: profilesCollectionApiDoc, handler: profiles.collectionHandler },
+  { apiDoc: profilesItemApiDoc, handler: profiles.itemHandler },
+  { apiDoc: profileResetPinApiDoc, handler: profiles.resetPinHandler },
+  { apiDoc: profileUnlockApiDoc, handler: profiles.unlockHandler },
+  { apiDoc: ownProfileApiDoc, handler: profiles.ownProfileHandler },
   { apiDoc: statisticsCocktailsCollectionApiDoc, handler: statistics.cocktailsCollectionHandler },
   { apiDoc: statisticsCocktailsAddApiDoc, handler: statistics.cocktailsAddHandler },
   { apiDoc: statisticsOwnBookingsApiDoc, handler: statistics.ownBookingsHandler },

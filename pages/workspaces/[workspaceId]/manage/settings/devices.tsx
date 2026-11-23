@@ -1,21 +1,22 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'react-i18next';
-import { FaBan, FaPen, FaPlus, FaTabletAlt } from 'react-icons/fa';
+import { FaBan, FaLock, FaPen, FaPlus, FaTabletAlt, FaUnlock } from 'react-icons/fa';
 import { SettingsLayout } from '@components/settings/SettingsLayout';
 import { SettingsSection, SettingsSectionSkeleton } from '@components/settings/SettingsSection';
 import { ConfirmActionModal } from '@components/modals/ConfirmActionModal';
 import { DeviceConfigModal, type DeviceConfigMode } from '@components/devices/DeviceConfigModal';
+import { DeviceDefaultsSection } from '@components/devices/DeviceDefaultsSection';
 import { StationChip } from '@components/stations/StationChip';
 import { usePlan } from '@components/plan/PlanContext';
 import { ModalContext } from '@lib/context/ModalContextProvider';
 import { withPagePermission } from '@middleware/ui/withPagePermission';
 import { alertService } from '@lib/alertService';
-import { formatDate, formatDateTimeShort } from '@lib/DateUtils';
+import { formatDate, formatDateTimeShort, formatTime } from '@lib/DateUtils';
 import { isExtendableByUse } from '@lib/devices/lifetime';
 import { alertApiV1Error } from '@lib/network/apiV1';
 import { getStations } from '@lib/network/stations';
-import { listDevices, listPairingCodes, revokeAllDevices, revokeDevice, revokePairingCode } from '@lib/network/devices';
+import { listDevices, listPairingCodes, revokeAllDevices, revokeDevice, revokePairingCode, unlockDevicePin } from '@lib/network/devices';
 import type { DeviceDto, PairingCodeDto } from '@lib/schemas/devices';
 import type { StationDto } from '@lib/schemas/stations';
 import { Badge, Button, Checkbox, Label, LabelText } from '@components/ui';
@@ -141,6 +142,21 @@ function DevicesPage() {
       />,
     );
 
+  // Lifts the lock after too many wrong PINs (a guest at the tablet), so the staff can sign in again at once.
+  const unlockPin = async (device: DeviceDto) => {
+    if (!workspaceId) return;
+    setBusy(device.id);
+    try {
+      await unlockDevicePin(workspaceId, device.id);
+      alertService.success(t('devices:manage.pinUnlocked'));
+      reload();
+    } catch (error) {
+      alertApiV1Error(error, t('devices:manage.unlockPinError'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const revokeCode = async (code: PairingCodeDto) => {
     if (!workspaceId) return;
     setBusy(code.id);
@@ -235,6 +251,12 @@ function DevicesPage() {
                           <Badge variant="ghost" size="sm">
                             {t(`devices:mode.access.${device.access}`)}
                           </Badge>
+                          {device.status === 'active' && device.pinLockedUntil ? (
+                            <Badge variant="warning" size="sm" data-testid="device-pin-lock">
+                              <FaLock aria-hidden />
+                              {t('devices:manage.pinLocked', { time: formatTime(new Date(device.pinLockedUntil)) })}
+                            </Badge>
+                          ) : null}
                         </div>
                         <div className="flex flex-wrap gap-1">{stationChips(device.stationIds)}</div>
                         <div className="text-sm text-base-content/70">
@@ -256,7 +278,13 @@ function DevicesPage() {
                         </div>
                       </div>
                       {device.status === 'active' ? (
-                        <div className="flex shrink-0 gap-2">
+                        <div className="flex shrink-0 flex-wrap gap-2">
+                          {device.pinLockedUntil ? (
+                            <Button type="button" variant="outline" size="sm" disabled={busy === device.id} onClick={() => void unlockPin(device)}>
+                              <FaUnlock aria-hidden />
+                              {t('devices:manage.unlockPin')}
+                            </Button>
+                          ) : null}
                           <Button type="button" variant="outline" size="sm" onClick={() => openConfig({ kind: 'edit', device })}>
                             <FaPen aria-hidden />
                             {t('devices:manage.edit')}
@@ -274,6 +302,8 @@ function DevicesPage() {
           </div>
         </SettingsSection>
       )}
+
+      {workspaceId ? <DeviceDefaultsSection workspaceId={workspaceId} /> : null}
 
       <SettingsSection title={t('devices:manage.codes')} description={t('devices:manage.codesDescription')}>
         {codes.length === 0 ? (

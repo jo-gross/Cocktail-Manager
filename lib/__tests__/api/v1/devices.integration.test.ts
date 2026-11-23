@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 import prisma from '../../../../prisma/prisma';
 import { devicePairHandler, deviceSessionHandler, deviceUnpairHandler, PAIRING_FAILURES_PER_IP, resetPairingLimiter } from '@lib/devices/handlers';
+import { deviceOperatorHandler, deviceProfilesHandler } from '@lib/devices/operatorHandlers';
 import { PAIRING_FAILURE_BUDGET } from '@lib/devices/pairing';
 import { DEVICE_IDLE_DAYS, DEVICE_MAX_LIFETIME_DAYS } from '@lib/devices/lifetime';
 import { normalizePairingCode } from '@lib/devices/pairingCode';
@@ -19,20 +20,23 @@ import { cocktailsAddHandler, logsCollectionHandler, ownBookingsHandler } from '
 import { collectionHandler as auditLogsHandler } from '@lib/api/v1/auditLogs';
 import { collectionHandler as stationsHandler } from '@lib/api/v1/stations';
 import { instanceWorkspaceHandler, workspaceHandler as entitlementHandler } from '@lib/api/v1/entitlements';
+import { settingsHandler } from '@lib/api/v1/workspace';
 import { DEFAULT_HEARTBEAT_MS, DEFAULT_MAX_STREAMS_PER_PRINCIPAL, DEFAULT_RECHECK_MS } from '@lib/events/hub';
 import { getWorkspaceEventHub } from '@lib/events/stream';
 import type { SnapshotWire } from '@lib/entitlements/snapshot';
 import type { AuditLogDto } from '@lib/schemas/auditLogs';
-import type { DeviceDto, DeviceSessionDto, PairBrowserResult, PairingCodeCreated, PairingCodeDto, RevokeResult } from '@lib/schemas/devices';
+import type { DeviceDto, DeviceProfilesDto, DeviceSessionDto, PairBrowserResult, PairingCodeCreated, PairingCodeDto, RevokeResult } from '@lib/schemas/devices';
 import type { QueueItemDto } from '@lib/schemas/queue';
 import type { CocktailStatisticItemDto, OwnBookingDto } from '@lib/schemas/statistics';
 import { sessionCookie } from '@test/helpers/authFixtures';
 import { deviceCookie, deviceCookieOf, seedDevice, seedPairingCode, setCookies } from '@test/helpers/devices';
+import { operatorCookieOf, operatorCookies, seedOperatorSession, seedProfile, TEST_PIN } from '@test/helpers/profiles';
+import { seedApiKey } from '@test/helpers/dbFixtures';
 import { UNLIMITED, snapshotWire } from '@test/helpers/entitlements';
 import { openStream } from '@test/helpers/eventStream';
 import { seedContent } from '@test/helpers/fixtures/g3';
 import { invokeHandler, type HandlerResult } from '@test/helpers/invokeHandler';
-import { callAs, dataOf, errorCodeOf, roleUser, seedTenantPair } from '@test/helpers/scenario';
+import { callAs, dataOf, errorCodeOf, roleUser, seedTenantPair, type Caller } from '@test/helpers/scenario';
 
 const DAY = 24 * 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
@@ -43,8 +47,24 @@ const FAILED = { error: { code: 'PAIRING_FAILED', message: 'The code is invalid 
 const pair = (code: unknown, headers: Record<string, string> = {}) =>
   invokeHandler(devicePairHandler, { method: 'POST', body: { code }, headers: { ...SAME_ORIGIN, ...headers } });
 const session = (token?: string) => invokeHandler(deviceSessionHandler, { method: 'GET', headers: token ? deviceCookie(token) : {} });
-const unpair = (token?: string, headers: Record<string, string> = SAME_ORIGIN) =>
-  invokeHandler(deviceUnpairHandler, { method: 'POST', headers: { ...headers, ...(token ? deviceCookie(token) : {}) } });
+const unpair = (token?: string, headers: Record<string, string> = SAME_ORIGIN, operatorToken?: string) =>
+  invokeHandler(deviceUnpairHandler, {
+    method: 'POST',
+    headers: { ...headers, ...(token ? (operatorToken ? operatorCookies(token, operatorToken) : deviceCookie(token)) : {}) },
+  });
+
+/** Signs the profile of the bar's MANAGER member in on the device (unpairing needs such an operator). */
+async function managerOperator(workspace: { workspace: { id: string }; users: Array<{ role: string; user: { id: string } }> }, deviceId: string) {
+  const manager = workspace.users.find((user) => user.role === 'MANAGER')!;
+  const profile = await seedProfile(workspace.workspace.id, { linkedUserId: manager.user.id, name: 'Chef' });
+  return seedOperatorSession(deviceId, profile.id);
+}
+
+/** Unpairs the device as a MANAGER operator of its bar. */
+async function unpairAsManager(workspace: Parameters<typeof managerOperator>[0], token: string) {
+  const device = await deviceOf(token);
+  return unpair(token, SAME_ORIGIN, await managerOperator(workspace, device.id));
+}
 
 /** Pairs and returns the token of the new `cm-device` cookie. */
 async function pairedToken(code: string, headers: Record<string, string> = {}): Promise<string> {
@@ -351,12 +371,14 @@ describe('GET /api/device', () => {
         keepAwake: true,
         expiresAt: expect.any(String),
       },
-      workspace: { id: workspaceId, name: 'Tenant A', setupCompletedAt: null, settings: { timezone: 'Europe/Berlin' } },
+      workspace: { id: workspaceId, name: 'Tenant A', setupCompletedAt: null, publicSlug: null, settings: { timezone: 'Europe/Berlin' } },
       stations: [
         { id: bar.id, name: 'Bar', color: '#e5484d', sortOrder: 0, groupCount: 0 },
         { id: terrace.id, name: 'Terrasse', color: null, sortOrder: 1, groupCount: 0 },
       ],
       plan: { status: 'ACTIVE', devicesIncluded: true },
+      operator: null,
+      profilesAvailable: false,
     });
     const text = JSON.stringify(result.json);
     for (const member of a.users) {
@@ -407,27 +429,43 @@ describe('GET /api/device', () => {
 });
 
 describe('POST /api/device/unpair', () => {
-  it('revokes the device itself, clears the cookie and ends its access', async () => {
+  it('a MANAGER operator unpairs the device: it is revoked, the cookies are cleared and its access ends', async () => {
     const { a } = await seedTenantPair();
     const workspaceId = a.workspace.id;
     const device = await seedDevice(workspaceId);
+    const operatorToken = await managerOperator(a, device.id);
 
     // Not from another site.
-    expectStatus(await unpair(device.token, { host: 'bar.test', 'sec-fetch-site': 'cross-site' }), 403);
+    expectStatus(await unpair(device.token, { host: 'bar.test', 'sec-fetch-site': 'cross-site' }, operatorToken), 403);
     expect((await prisma.workspaceDevice.findUniqueOrThrow({ where: { id: device.id } })).revokedAt).toBeNull();
 
-    const result = await unpair(device.token);
+    // Without an operator, or with one below MANAGER, the device stays paired (and keeps its cookie).
+    const staff = await seedProfile(workspaceId);
+    for (const token of [undefined, await seedOperatorSession(device.id, staff.id)]) {
+      const refused = await unpair(device.token, SAME_ORIGIN, token);
+      expectStatus(refused, 403);
+      expect(errorCodeOf(refused)).toBe('OPERATOR_REQUIRED');
+      expect(deviceCookieOf(refused)).toBeUndefined();
+    }
+    expect((await prisma.workspaceDevice.findUniqueOrThrow({ where: { id: device.id } })).revokedAt).toBeNull();
+
+    const manager = roleUser(a, 'MANAGER');
+    const result = await unpair(device.token, SAME_ORIGIN, operatorToken);
     expect(result.json).toEqual({ data: { unpaired: true } });
     expect(deviceCookieOf(result)).toMatchObject({ token: '', maxAge: 0 });
+    expect(operatorCookieOf(result)).toMatchObject({ token: '', maxAge: 0 });
     expect((await prisma.workspaceDevice.findUniqueOrThrow({ where: { id: device.id } })).revokedAt).not.toBeNull();
+    // The member is accountable; the profile stays out while the bar does not attribute profiles.
     expect(await prisma.auditLog.findFirst({ where: { entityType: 'WorkspaceDevice', entityId: device.id, action: 'UPDATE' } })).toMatchObject({
-      userId: null,
+      userId: manager.user.id,
       deviceId: device.id,
+      profileId: null,
       snapshot: { reason: 'unpaired' },
     });
+    expect(await prisma.deviceOperatorSession.count({ where: { deviceId: device.id, endedAt: null } })).toBe(0);
     expectStatus(await callAs({ deviceToken: device.token }, queueHandler, { method: 'GET', query: { workspaceId } }), 401);
 
-    expect((await unpair(device.token)).json).toEqual({ data: { unpaired: false } });
+    expect((await unpair(device.token, SAME_ORIGIN, operatorToken)).json).toEqual({ data: { unpaired: false } });
     expect((await unpair()).json).toEqual({ data: { unpaired: false } });
   });
 });
@@ -551,7 +589,7 @@ describe('requests of a device', () => {
 
     await callAs({ deviceToken: token }, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id } });
     await callAs({ deviceToken: token }, cocktailsAddHandler, { method: 'POST', query, body: { cocktailId: cocktail.id, ignoreQueue: true } });
-    expectStatus(await unpair(token), 200);
+    expectStatus(await unpairAsManager(a, token), 200);
 
     const queue = dataOf<QueueItemDto[]>(await callAs(manager, queueHandler, { method: 'GET', query }));
     expect(queue[0]!.origin).toMatchObject({ kind: 'device', id: device.id, name: 'Kasse' });
@@ -563,8 +601,9 @@ describe('requests of a device', () => {
     const audit = dataOf<AuditLogDto[]>(
       await callAs(manager, auditLogsHandler, { method: 'GET', query: { ...query, entityType: 'WorkspaceDevice', entityId: device.id } }),
     );
-    expect(audit.map((entry) => [entry.action, entry.user, entry.device])).toEqual([
-      ['UPDATE', null, { id: device.id, name: 'Kasse' }],
+    // Unpaired by the MANAGER operator (the member), paired by the device itself.
+    expect(audit.map((entry) => [entry.action, entry.user?.id ?? null, entry.device])).toEqual([
+      ['UPDATE', manager.user.id, { id: device.id, name: 'Kasse' }],
       ['CREATE', null, { id: device.id, name: 'Kasse' }],
     ]);
   });
@@ -643,7 +682,7 @@ describe('revocation', () => {
       await vi.waitFor(() => expect([leavingStream, expiringStream].every((stream) => stream.events('queue').length === 1)).toBe(true));
       await vi.waitFor(() => expect(getWorkspaceEventHub().listener.listening).toBe(true));
 
-      expectStatus(await unpair(leaving.token), 200);
+      expectStatus(await unpairAsManager(a, leaving.token), 200);
       await leavingStream.done;
       expect(leavingStream.events('revoked')).toEqual([{ reason: 'DEVICE_REVOKED' }]);
 
@@ -878,6 +917,95 @@ describe('management of devices and codes', () => {
 });
 
 // ---------------------------------------------------------------------------
+// PIN lock of a device
+// ---------------------------------------------------------------------------
+
+describe('lifting the PIN lock of a device', () => {
+  const lockPinEntry = (deviceId: string) =>
+    prisma.workspaceDevice.update({
+      where: { id: deviceId },
+      data: { failedPinAttempts: 20, pinFailureWindowStartAt: new Date(), pinLockedUntil: new Date(Date.now() + 10 * MINUTE) },
+    });
+  const picker = (token: string) => invokeHandler(deviceProfilesHandler, { method: 'GET', headers: deviceCookie(token) });
+  const unlock = (caller: Caller, workspaceId: string, deviceId: string) =>
+    callAs(caller, devicesApi.unlockHandler, { method: 'POST', query: { workspaceId, deviceId } });
+
+  it('the list shows the lock; lifting it resets the count, is audited and unlocks the picker of the device at once', async () => {
+    const { a } = await seedTenantPair();
+    const workspaceId = a.workspace.id;
+    const manager = roleUser(a, 'MANAGER');
+    const device = await seedDevice(workspaceId);
+    const anna = await seedProfile(workspaceId);
+    await lockPinEntry(device.id);
+    const { pinLockedUntil } = await deviceOf(device.token);
+
+    const listed = dataOf<DeviceDto[]>(await callAs(manager, devicesApi.collectionHandler, { method: 'GET', query: { workspaceId } }));
+    expect(listed.find((entry) => entry.id === device.id)?.pinLockedUntil).toBe(pinLockedUntil!.toISOString());
+    expect(dataOf<DeviceProfilesDto>(await picker(device.token)).deviceLockedForSeconds).toBeGreaterThan(9 * 60);
+
+    const stream = openStream(deviceCookie(device.token), workspaceId);
+    try {
+      await vi.waitFor(() => expect(stream.events('queue').length).toBe(1));
+      await vi.waitFor(() => expect(getWorkspaceEventHub().listener.listening).toBe(true));
+      const result = await unlock(manager, workspaceId, device.id);
+      expectStatus(result, 200);
+      expect(dataOf<DeviceDto>(result)).toMatchObject({ id: device.id, status: 'active', pinLockedUntil: null });
+      await vi.waitFor(() => expect(stream.events('operator')).toEqual([{ deviceId: device.id }]));
+    } finally {
+      await stream.close();
+    }
+
+    expect(await deviceOf(device.token)).toMatchObject({ failedPinAttempts: 0, pinFailureWindowStartAt: null, pinLockedUntil: null });
+    expect(dataOf<DeviceProfilesDto>(await picker(device.token)).deviceLockedForSeconds).toBeNull();
+    const signIn = await invokeHandler(deviceOperatorHandler, {
+      method: 'POST',
+      body: { profileId: anna.id, pin: TEST_PIN },
+      headers: { ...SAME_ORIGIN, ...deviceCookie(device.token) },
+    });
+    expectStatus(signIn, 200);
+    const audit = await prisma.auditLog.findFirst({
+      where: { entityType: 'WorkspaceDevice', entityId: device.id, userId: manager.user.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(audit).toMatchObject({ action: 'UPDATE', snapshot: { pinLockedUntil: null, failedPinAttempts: 0, reason: 'pin unlocked' } });
+  });
+
+  it('needs MANAGER or a key with DEVICES_UPDATE, never a device; other bars and revoked devices are refused', async () => {
+    const { a, b } = await seedTenantPair();
+    const workspaceId = a.workspace.id;
+    const owner = roleUser(a, 'OWNER');
+    const manager = roleUser(a, 'MANAGER');
+    const device = await seedDevice(workspaceId);
+    await lockPinEntry(device.id);
+    const locked = async () => (await deviceOf(device.token)).pinLockedUntil !== null;
+
+    expectStatus(await unlock(roleUser(a, 'USER'), workspaceId, device.id), 403);
+    const reader = await seedApiKey(workspaceId, owner.user.id, ['DEVICES_READ']);
+    expectStatus(await unlock({ apiKeyJwt: reader.jwt }, workspaceId, device.id), 403);
+    expectStatus(await unlock({ deviceToken: device.token }, workspaceId, device.id), 401);
+    expect(await locked()).toBe(true);
+    const writer = await seedApiKey(workspaceId, owner.user.id, ['DEVICES_UPDATE']);
+    expectStatus(await unlock({ apiKeyJwt: writer.jwt }, workspaceId, device.id), 200);
+    expect(await locked()).toBe(false);
+
+    // Wrong PINs counted below the lock are reset (and audited) as well; with nothing to reset nothing is written.
+    await prisma.workspaceDevice.update({ where: { id: device.id }, data: { failedPinAttempts: 7, pinFailureWindowStartAt: new Date() } });
+    expectStatus(await unlock(manager, workspaceId, device.id), 200);
+    expect(await deviceOf(device.token)).toMatchObject({ failedPinAttempts: 0, pinFailureWindowStartAt: null });
+    const entries = await prisma.auditLog.count({ where: { entityType: 'WorkspaceDevice', entityId: device.id } });
+    expectStatus(await unlock(manager, workspaceId, device.id), 200);
+    expect(await prisma.auditLog.count({ where: { entityType: 'WorkspaceDevice', entityId: device.id } })).toBe(entries);
+
+    const foreign = await seedDevice(b.workspace.id);
+    await lockPinEntry(foreign.id);
+    expectStatus(await unlock(manager, workspaceId, foreign.id), 404);
+    expect((await deviceOf(foreign.token)).pinLockedUntil).not.toBeNull();
+    await prisma.workspaceDevice.update({ where: { id: device.id }, data: { revokedAt: new Date() } });
+    expect(errorCodeOf(await unlock(manager, workspaceId, device.id))).toBe('DEVICE_REVOKED');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Plan rules
 // ---------------------------------------------------------------------------
 
@@ -947,8 +1075,8 @@ describe('plan rules for devices (ENTITLEMENTS_MODE=managed)', () => {
 // Unchanged without devices
 // ---------------------------------------------------------------------------
 
-describe('bars without devices', () => {
-  it('answer as before: no new fields, and no query reads the device tables', async () => {
+describe('bars without devices and profiles', () => {
+  it('answer as before: no new fields, and no query reads the device or profile tables', async () => {
     const { a } = await seedTenantPair();
     const workspaceId = a.workspace.id;
     const query = { workspaceId };
@@ -963,7 +1091,7 @@ describe('bars without devices', () => {
       sql.push(typeof config === 'string' ? config : (config?.text ?? ''));
       return (originalQuery as (...values: unknown[]) => unknown).apply(this, args);
     } as never);
-    let queue: HandlerResult, logs: HandlerResult, audit: HandlerResult, booked: HandlerResult;
+    let queue: HandlerResult, logs: HandlerResult, audit: HandlerResult, booked: HandlerResult, settings: HandlerResult;
     try {
       expectStatus(await callAs(user, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id, notes: 'ohne Eis' } }), 200);
       queue = await callAs(user, queueHandler, { method: 'GET', query });
@@ -974,12 +1102,22 @@ describe('bars without devices', () => {
       // An audited write, so the audit list has entries.
       expectStatus(await callAs(manager, stationsHandler, { method: 'POST', query, body: { name: 'Bar' } }), 200);
       audit = await callAs(manager, auditLogsHandler, { method: 'GET', query });
+      expectStatus(await callAs(manager, settingsHandler, { method: 'PUT', query, body: { setting: 'timezone', value: 'Europe/Berlin' } }), 200);
+      settings = await callAs(user, settingsHandler, { method: 'GET', query });
     } finally {
       spy.mockRestore();
     }
 
     expect(sql.length).toBeGreaterThan(10);
-    expect(sql.filter((text) => /"(WorkspaceDevice|WorkspaceDeviceStation|DevicePairingCode|DevicePairingFailure)"/.test(text))).toEqual([]);
+    expect(
+      sql.filter((text) =>
+        /"(WorkspaceDevice|WorkspaceDeviceStation|DevicePairingCode|DevicePairingFailure|WorkspaceProfile|WorkspaceProfileStation|DeviceOperatorSession)"/.test(
+          text,
+        ),
+      ),
+    ).toEqual([]);
+    // The device defaults of the bar appear only once they are set.
+    expect(dataOf(settings)).toEqual({ timezone: 'Europe/Berlin' });
     // The keys of the DTOs before stage D3.
     expect(Object.keys(dataOf<QueueItemDto[]>(queue)[0]!)).toEqual([
       'id',

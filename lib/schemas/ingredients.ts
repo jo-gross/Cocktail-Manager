@@ -239,6 +239,7 @@ export const ingredientsCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'INGREDIENTS_CREATE',
+      device: 'manage',
       tags: [ApiTags.ingredientsCore],
       summary: 'Create ingredient',
       params: WorkspaceIdParam,
@@ -264,6 +265,7 @@ export const ingredientsItemApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'INGREDIENTS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.ingredientsCore],
       summary: 'Update ingredient',
       params: IngredientItemParams,
@@ -288,6 +290,7 @@ export const ingredientsCheckApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'INGREDIENTS_READ',
+      device: 'manage',
       tags: [ApiTags.ingredientsCore],
       summary: 'Find similar ingredient',
       description: 'Returns the most similar existing ingredient by name or link, or null.',
@@ -304,6 +307,7 @@ export const ingredientsCloneApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'INGREDIENTS_CREATE',
+      device: 'manage',
       tags: [ApiTags.ingredientsLifecycle],
       summary: 'Clone ingredient',
       description: 'Creates a copy of an ingredient (including its image and unit volumes) under a new name.',
@@ -321,6 +325,7 @@ export const ingredientsReferencesApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'INGREDIENTS_READ',
+      device: 'manage',
       tags: [ApiTags.ingredientsReferences],
       summary: 'List ingredient references',
       description: 'Lists the cocktails that reference this ingredient.',

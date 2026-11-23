@@ -20,7 +20,7 @@ function usePageVisible(): boolean {
  * The queue of a workspace, kept current through the workspace event stream (one `EventSource` per tab) while
  * `enabled` and the tab is visible, with polling as fallback (see lib/queue/liveConnection.ts). A hidden tab closes the
  * stream and reloads at once when it becomes visible again. On a bar device the stream also carries its own changes:
- * a changed configuration reloads it, a revocation ends device mode.
+ * a changed configuration or operator reloads it, a revocation ends device mode.
  */
 export function useLiveQueue(workspaceId: string | undefined, enabled: boolean) {
   const { device, refreshDevice } = useContext(UserContext);
@@ -63,7 +63,7 @@ export function useLiveQueue(workspaceId: string | undefined, enabled: boolean) 
   useEffect(() => {
     if (!workspaceId || !enabled || !visible) return;
     const recheckDevice = () => void refreshDeviceRef.current();
-    const deviceEvents = isDevice ? { onRevoked: recheckDevice, onDeviceChanged: recheckDevice } : {};
+    const deviceEvents = isDevice ? { onRevoked: recheckDevice, onDeviceChanged: recheckDevice, onOperatorChanged: recheckDevice } : {};
     return startLiveQueue({ url: `/api/v1/workspaces/${workspaceId}/events`, refresh, apply, ...deviceEvents });
   }, [workspaceId, enabled, visible, refresh, apply, isDevice]);
 

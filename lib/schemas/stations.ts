@@ -78,6 +78,7 @@ export const stationsCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'STATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.stationsCore],
       summary: 'Create station',
       description: `Creates a station at the end of the list. A workspace has at most ${MAX_STATIONS} stations.`,
@@ -97,6 +98,7 @@ export const stationsItemApiDoc = {
     PATCH: {
       roles: ['MANAGER'],
       permission: 'STATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.stationsCore],
       summary: 'Update station',
       description: 'Renames, recolours or moves a station. Omitted fields keep their value.',
@@ -108,6 +110,7 @@ export const stationsItemApiDoc = {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'STATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.stationsCore],
       summary: 'Delete station',
       description: 'Deletes the station and removes it from all card groups. The groups themselves stay.',

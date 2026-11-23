@@ -8,8 +8,9 @@ import prisma from '../../../prisma/prisma';
 import { ApiError } from '@lib/http/ApiError';
 import type { Actor, DevicePrincipal } from '@lib/http/requestAuth';
 import { assertIdsInWorkspace } from '@lib/api/scope';
-import { queueDeviceIds, queueDeviceNames, queueItemInclude, toQueueItemDto } from '@lib/api/dto/queue';
+import { queueActorNames, queueDeviceIds, queueItemInclude, queueProfileIds, toQueueItemDto } from '@lib/api/dto/queue';
 import { loadDeviceNames } from '@lib/devices/names';
+import { loadProfileRefs } from '@lib/profiles/names';
 import { runTx, type Db, type Tx } from '@lib/db/tx';
 import { notifyWorkspaceEvent } from '@lib/events/notify';
 import { computeQueueEtag } from '@lib/queue/etag';
@@ -75,14 +76,15 @@ export async function loadQueueSnapshot(workspaceId: string): Promise<{ items: Q
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   const deviceNames = await loadDeviceNames(prisma, workspaceId, queueDeviceIds(rows));
+  const profiles = await loadProfileRefs(prisma, workspaceId, queueProfileIds(rows));
   const etag = computeQueueEtag(
     rows.map((row) => ({
       id: row.id,
       updatedAt: row.updatedAt,
-      names: [row.cocktail.name, row.createdByUser?.name, row.inProgressByUser?.name, ...queueDeviceNames(row, deviceNames)],
+      names: [row.cocktail.name, row.createdByUser?.name, row.inProgressByUser?.name, ...queueActorNames(row, deviceNames, profiles)],
     })),
   );
-  return { items: rows.map((row) => toQueueItemDto(row, deviceNames)), etag };
+  return { items: rows.map((row) => toQueueItemDto(row, deviceNames, profiles)), etag };
 }
 
 export async function listQueue(workspace: Workspace): Promise<QueueItemDto[]> {
@@ -105,8 +107,9 @@ export async function addToQueue(workspace: Workspace, actor: Actor, device: Dev
   const stationId = await queueStationId(workspace, device, input);
 
   const notes = normalizeNotes(input.notes) ?? null;
-  // API keys act as their creator, so their items are attributed to that person; devices as the device; the master key stays null.
-  const origin = { createdByUserId: actor.userId, createdByDeviceId: actor.deviceId };
+  // API keys act as their creator, so their items are attributed to that person; devices as the device (and their
+  // operator's profile while the bar attributes profiles); the master key stays null.
+  const origin = { createdByUserId: actor.userId, createdByDeviceId: actor.deviceId, createdByProfileId: actor.profileId ?? null };
   const created = await runTx(async (tx) => {
     const rows = await tx.cocktailQueue.createManyAndReturn({
       data: Array.from({ length: input.amount ?? 1 }, () => ({ workspaceId: workspace.id, cocktailId: input.cocktailId, notes, ...origin, stationId })),
@@ -116,7 +119,8 @@ export async function addToQueue(workspace: Workspace, actor: Actor, device: Dev
     return rows;
   });
   const deviceNames = device ? new Map([[device.deviceId, device.name]]) : undefined;
-  return created.map((row) => toQueueItemDto(row, deviceNames));
+  const profiles = actor.profileId && device?.operator ? new Map([[actor.profileId, { name: device.operator.name, color: device.operator.color }]]) : undefined;
+  return created.map((row) => toQueueItemDto(row, deviceNames, profiles));
 }
 
 export async function removeFromQueue(workspace: Workspace, input: QueueRemoveInput): Promise<QueueItemDto> {
@@ -139,9 +143,10 @@ export async function removeFromQueue(workspace: Workspace, input: QueueRemoveIn
     // The row is locked by this transaction, so the answer shows it exactly as it is deleted.
     const item = await tx.cocktailQueue.findFirstOrThrow({ where: { id: itemId }, include: queueItemInclude });
     const deviceNames = await loadDeviceNames(tx, workspace.id, queueDeviceIds([item]));
+    const profiles = await loadProfileRefs(tx, workspace.id, queueProfileIds([item]));
     await tx.$executeRaw`DELETE FROM "CocktailQueue" WHERE id = ${itemId}`;
     await notifyWorkspaceEvent(tx, workspace.id, 'queue');
-    return toQueueItemDto(item, deviceNames);
+    return toQueueItemDto(item, deviceNames, profiles);
   });
 }
 
@@ -150,8 +155,14 @@ export async function updateQueueItem(workspace: Workspace, actor: Actor, queueI
     const { count } = await tx.cocktailQueue.updateMany({
       where: { id: queueItemId, workspaceId: workspace.id },
       data: input.inProgress
-        ? { inProgress: true, inProgressByUserId: actor.userId, inProgressByDeviceId: actor.deviceId, inProgressAt: new Date() }
-        : { inProgress: false, inProgressByUserId: null, inProgressByDeviceId: null, inProgressAt: null },
+        ? {
+            inProgress: true,
+            inProgressByUserId: actor.userId,
+            inProgressByDeviceId: actor.deviceId,
+            inProgressByProfileId: actor.profileId ?? null,
+            inProgressAt: new Date(),
+          }
+        : { inProgress: false, inProgressByUserId: null, inProgressByDeviceId: null, inProgressByProfileId: null, inProgressAt: null },
     });
     if (count === 0) {
       throw new ApiError(404, 'NOT_FOUND', 'Queue item not found');
@@ -162,7 +173,8 @@ export async function updateQueueItem(workspace: Workspace, actor: Actor, queueI
       throw new ApiError(404, 'NOT_FOUND', 'Queue item not found');
     }
     const deviceNames = await loadDeviceNames(tx, workspace.id, queueDeviceIds([updated]));
+    const profiles = await loadProfileRefs(tx, workspace.id, queueProfileIds([updated]));
     await notifyWorkspaceEvent(tx, workspace.id, 'queue');
-    return toQueueItemDto(updated, deviceNames);
+    return toQueueItemDto(updated, deviceNames, profiles);
   });
 }

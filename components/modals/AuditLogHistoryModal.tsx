@@ -971,10 +971,18 @@ export function AuditLogHistoryModal({ entityType, entityId, entityName }: Audit
                       {log.user?.image ? (
                         <img src={log.user.image} alt={log.user.name || 'User'} className="h-6 w-6 rounded-full" />
                       ) : (
-                        <div className="flex h-6 w-6 items-center justify-center rounded-full text-xs">{(log.user?.name || log.device?.name)?.[0] || '?'}</div>
+                        <div className="flex h-6 w-6 items-center justify-center rounded-full text-xs">
+                          {(log.user?.name || log.profile?.name || log.device?.name)?.[0] || '?'}
+                        </div>
                       )}
                       <div className="flex flex-col">
-                        <span className="text-sm font-semibold">{log.user?.name || log.device?.name || ti18n('common:unknown')}</span>
+                        <span className="text-sm font-semibold">{log.user?.name || log.profile?.name || log.device?.name || ti18n('common:unknown')}</span>
+                        {/* Changes on a bar device: the device (and the profile, while the bar attributes profiles). */}
+                        {log.device && (log.user || log.profile) ? (
+                          <span className="text-xs text-base-content/60">
+                            {[log.user ? log.profile?.name : undefined, log.device.name].filter(Boolean).join(' · ')}
+                          </span>
+                        ) : null}
                         <span className="text-xs text-base-content/60">{formatDateTime(new Date(log.createdAt))}</span>
                       </div>
                     </div>

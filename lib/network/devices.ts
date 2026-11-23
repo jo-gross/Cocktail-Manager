@@ -6,6 +6,8 @@ import { apiV1Fetch, apiV1Mutate } from './apiV1';
 import type { OwnBookingDto } from '@lib/schemas/statistics';
 import type {
   DeviceDto,
+  DeviceOperatorDto,
+  DeviceProfilesDto,
   DeviceSessionDto,
   DeviceTemplateInput,
   DeviceUpdateInput,
@@ -34,6 +36,29 @@ export function unpairThisDevice(): Promise<{ unpaired: boolean }> {
   return apiV1Mutate<{ unpaired: boolean }>('/api/device/unpair', 'POST');
 }
 
+/** The profiles of the picker and the PIN lock of this device. */
+export function fetchDeviceProfiles(): Promise<DeviceProfilesDto> {
+  return apiV1Fetch<DeviceProfilesDto>('/api/device/profiles', { cache: 'no-store' });
+}
+
+/**
+ * Signs a profile in on this device with its PIN; resolves the device with its new operator. Throws `ApiV1RequestError`
+ * (`PIN_INVALID`, `PROFILE_LOCKED` and `DEVICE_PIN_LOCKED` with `issues.retryAfterSeconds`).
+ */
+export function signInOperator(profileId: string, pin: string): Promise<DeviceSessionDto> {
+  return apiV1Mutate<DeviceSessionDto>('/api/device/operator', 'POST', { profileId, pin });
+}
+
+/** Locks: the operator of this device signs out. Resolves the device without operator (null when it is gone). */
+export function lockOperator(): Promise<DeviceSessionDto | null> {
+  return apiV1Mutate<DeviceSessionDto | null>('/api/device/operator', 'DELETE');
+}
+
+/** Reports interaction of the operator (keeps it from locking); resolves the operator, or null when it ended. */
+export function reportOperatorActivity(): Promise<{ operator: DeviceOperatorDto | null }> {
+  return apiV1Mutate<{ operator: DeviceOperatorDto | null }>('/api/device/operator/activity', 'POST');
+}
+
 /** Bookings of this device (or person) in the current bar day. */
 export function fetchOwnBookings(workspaceId: string): Promise<OwnBookingDto[]> {
   return apiV1Fetch<OwnBookingDto[]>(`/api/v1/workspaces/${workspaceId}/statistics/own-bookings`, { cache: 'no-store' });
@@ -55,6 +80,11 @@ export function updateDevice(workspaceId: string, deviceId: string, body: Device
 
 export function revokeDevice(workspaceId: string, deviceId: string): Promise<RevokeResult> {
   return apiV1Mutate<RevokeResult>(`${base(workspaceId)}/${deviceId}`, 'DELETE');
+}
+
+/** "PIN-Sperre aufheben": the device offers PIN entry again at once. */
+export function unlockDevicePin(workspaceId: string, deviceId: string): Promise<DeviceDto> {
+  return apiV1Mutate<DeviceDto>(`${base(workspaceId)}/${deviceId}/unlock`, 'POST');
 }
 
 export function revokeAllDevices(workspaceId: string): Promise<RevokeResult> {
