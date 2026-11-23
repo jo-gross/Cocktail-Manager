@@ -131,6 +131,7 @@ export const glassesCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GLASSES_READ',
+      device: 'read',
       tags: [ApiTags.glassesCore],
       summary: 'List glasses',
       description: 'List all glasses of a workspace, optionally filtered by name.',
@@ -156,6 +157,7 @@ export const glassesItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GLASSES_READ',
+      device: 'read',
       tags: [ApiTags.glassesCore],
       summary: 'Get glass',
       params: GlassItemParams,
@@ -272,6 +274,7 @@ export const glassesImageApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GLASSES_READ',
+      device: 'read',
       tags: [ApiTags.glassesMedia],
       summary: 'Get glass image',
       description: 'Returns the glass image bytes (the `imageUrl` target). 404 when the glass has no image.',

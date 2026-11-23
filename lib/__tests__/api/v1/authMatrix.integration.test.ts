@@ -7,6 +7,11 @@ import { invokeHandler, type HandlerResult } from '@test/helpers/invokeHandler';
 import { requestOptionsForOperation } from '@test/helpers/requestBuilder';
 import { asMasterKey, bearerToken, minimumRequiredRole, roleBelowMinimum, sessionCookie } from '@test/helpers/authFixtures';
 import { findUserByRole, seedApiKey, seedWorkspace } from '@test/helpers/dbFixtures';
+import { deviceCookie, seedDevice } from '@test/helpers/devices';
+import { deviceTierAllows, type DeviceTier } from '@lib/devices/access';
+import prisma from '../../../../prisma/prisma';
+import usersHandler from '../../../../pages/api/users/index';
+import workspaceRequestsHandler from '../../../../pages/api/users/workspace-requests';
 
 /**
  * Expectations are derived from the specs (flattenOperations), never hardcoded per route, so the
@@ -179,6 +184,7 @@ describe('v1 auth matrix (integration)', () => {
     const seeded = await seedWorkspace({ users: [{ role: 'OWNER' }] });
     const owner = findUserByRole(seeded, 'OWNER');
     const allPermissions = await seedApiKey(seeded.workspace.id, owner.user.id, PERMISSION_NAMES as Permission[]);
+    const device = await seedDevice(seeded.workspace.id);
     const operations = (await flattenOperations()).filter((op) => op.spec.auth === 'master');
     const failures: string[] = [];
 
@@ -193,6 +199,7 @@ describe('v1 auth matrix (integration)', () => {
         ['wrong master key', bearerToken('ck_master_wrong')],
         ['owner session', sessionCookie(owner.sessionToken)],
         ['workspace api key', bearerToken(allPermissions.jwt)],
+        ['bar device', deviceCookie(device.token)],
       ] as const) {
         const result = await invokeHandler(binding.handler, requestOptionsForOperation(op, { headers: { ...headers } }));
         if (result.status !== 401) failures.push(`${label(op)} with ${who} → ${describeResult(result)}`);
@@ -232,6 +239,170 @@ describe('v1 auth matrix (integration)', () => {
 
     expect(result.status).toBe(200);
     expect((result.json as { data: { permissions: string[] } }).data.permissions.sort()).toEqual(['GLASSES_CREATE', 'GLASSES_READ']);
+  });
+});
+
+/**
+ * Bar devices (docs/DEVICES.md): the `cm-device` cookie only counts for operations with a `device` tier, in the
+ * device's own workspace, at its tier. Everything else answers as for an anonymous caller.
+ */
+describe('v1 auth matrix: bar devices (integration)', () => {
+  /** The stream stays open for a caller it accepts; it is covered in devices.integration.test.ts. */
+  const isStream = (op: FlatOperation) => op.basePath === '/workspaces/{workspaceId}/events';
+
+  it('documents the device tier of every operation it applies to (docs/DEVICES.md); all others refuse devices', async () => {
+    const tiers = Object.fromEntries((await flattenOperations()).filter((op) => op.spec.device).map((op) => [label(op), op.spec.device]));
+    const W = 'GET /workspaces/{workspaceId}';
+    expect(tiers).toEqual({
+      [`${W}/announcements`]: 'read',
+      [`${W}/cards`]: 'read',
+      [`${W}/cards/{cardId}`]: 'read',
+      [`${W}/cocktails`]: 'read',
+      [`${W}/cocktails/{cocktailId}`]: 'read',
+      [`${W}/cocktails/{cocktailId}/image`]: 'read',
+      [`${W}/cocktails/{cocktailId}/ratings`]: 'read',
+      [`${W}/entitlement`]: 'read',
+      [`${W}/events`]: 'read',
+      [`${W}/garnishes`]: 'read',
+      [`${W}/garnishes/{garnishId}`]: 'read',
+      [`${W}/garnishes/{garnishId}/image`]: 'read',
+      [`${W}/glasses`]: 'read',
+      [`${W}/glasses/{glassId}`]: 'read',
+      [`${W}/glasses/{glassId}/image`]: 'read',
+      [`${W}/guest-menus/active/extras`]: 'read',
+      [`${W}/ingredients`]: 'read',
+      [`${W}/ingredients/{ingredientId}`]: 'read',
+      [`${W}/ingredients/{ingredientId}/image`]: 'read',
+      [`${W}/queue`]: 'read',
+      [`${W}/stations`]: 'read',
+      [`${W}/translations`]: 'read',
+      [`${W}/units`]: 'read',
+      [`${W}/units/conversions`]: 'read',
+      'POST /workspaces/{workspaceId}/queue/add': 'order',
+      'PUT /workspaces/{workspaceId}/queue/{queueItemId}': 'bar',
+      'POST /workspaces/{workspaceId}/queue/remove': 'bar',
+      'POST /workspaces/{workspaceId}/statistics/cocktails/add': 'bar',
+      [`${W}/statistics/own-bookings`]: 'bar',
+    });
+  });
+
+  it('refuses a device of the workspace for every operation without a device tier (401), without reading its cookie', async () => {
+    const seeded = await seedWorkspace({ users: [{ role: 'OWNER' }] });
+    const lastSeenAt = new Date(Date.now() - 60 * 60 * 1000);
+    const device = await seedDevice(seeded.workspace.id, { baseAccess: 'BAR', lastSeenAt });
+    const failures: string[] = [];
+    let checked = 0;
+
+    for (const op of await workspaceOperations()) {
+      if (!bindingFor(op) || op.spec.device) continue;
+      checked++;
+      const result = await call(op, seeded.workspace.id, deviceCookie(device.token));
+      if (result.status !== 401) failures.push(`${label(op)} → ${describeResult(result)}`);
+    }
+
+    expect(checked).toBeGreaterThan(150);
+    expect(failures).toEqual([]);
+    // A read cookie would have recorded the use.
+    expect((await prisma.workspaceDevice.findUniqueOrThrow({ where: { id: device.id } })).lastSeenAt).toEqual(lastSeenAt);
+  });
+
+  it('refuses every tier below the required one (403) and passes authorization at or above it', async () => {
+    const seeded = await seedWorkspace({ users: [{ role: 'OWNER' }] });
+    const workspaceId = seeded.workspace.id;
+    const devices: Array<[string, DeviceTier, string]> = [
+      ['VIEW', 'read', (await seedDevice(workspaceId, { baseAccess: 'VIEW' })).token],
+      ['ORDER', 'order', (await seedDevice(workspaceId, { baseAccess: 'ORDER' })).token],
+      ['BAR', 'bar', (await seedDevice(workspaceId, { baseAccess: 'BAR' })).token],
+      ['BAR with requireOperator', 'read', (await seedDevice(workspaceId, { baseAccess: 'BAR', requireOperator: true })).token],
+    ];
+    const failures: string[] = [];
+    let refused = 0;
+
+    for (const op of await workspaceOperations()) {
+      const required = op.spec.device;
+      if (!bindingFor(op) || !required || isStream(op)) continue;
+      for (const [name, granted, token] of devices) {
+        const result = await call(op, workspaceId, deviceCookie(token));
+        const refusedByTier = result.status === 403 && /device access does not allow/.test(JSON.stringify(result.json));
+        if (deviceTierAllows(granted, required)) {
+          // Placeholder ids/bodies make handlers answer 400/404 — anything but an auth rejection is fine.
+          if (result.status === 401 || result.status === 403) failures.push(`${label(op)} (${required}) as ${name} → ${describeResult(result)}`);
+        } else {
+          refused++;
+          if (!refusedByTier) failures.push(`${label(op)} (${required}) as ${name} should be refused → ${describeResult(result)}`);
+        }
+      }
+    }
+
+    expect(refused).toBeGreaterThan(5);
+    expect(failures).toEqual([]);
+  });
+
+  it('refuses a device of another workspace for every operation with a device tier (403)', async () => {
+    const seeded = await seedWorkspace({ users: [{ role: 'OWNER' }] });
+    const other = await seedWorkspace({ users: [{ role: 'OWNER' }] });
+    const foreign = await seedDevice(other.workspace.id, { baseAccess: 'BAR' });
+    const failures: string[] = [];
+
+    for (const op of await workspaceOperations()) {
+      if (!bindingFor(op) || !op.spec.device) continue;
+      const result = await call(op, seeded.workspace.id, deviceCookie(foreign.token));
+      if (result.status !== 403 || !/not paired with this workspace/.test(JSON.stringify(result.json)))
+        failures.push(`${label(op)} → ${describeResult(result)}`);
+    }
+
+    expect(failures).toEqual([]);
+  });
+
+  it('refuses revoked, expired and unknown devices like anonymous callers (401)', async () => {
+    const seeded = await seedWorkspace({ users: [{ role: 'OWNER' }] });
+    const workspaceId = seeded.workspace.id;
+    const day = 24 * 60 * 60 * 1000;
+    const callers: Array<[string, string]> = [
+      ['revoked', (await seedDevice(workspaceId, { revokedAt: new Date() })).token],
+      ['expired', (await seedDevice(workspaceId, { pairedAt: new Date(Date.now() - 100 * day), expiresAt: new Date(Date.now() - day) })).token],
+      ['unknown', 'A'.repeat(43)],
+      ['malformed', 'not-a-token'],
+    ];
+    const failures: string[] = [];
+
+    for (const op of await workspaceOperations()) {
+      if (!bindingFor(op) || !op.spec.device) continue;
+      for (const [name, token] of callers) {
+        const result = await call(op, workspaceId, deviceCookie(token));
+        if (result.status !== 401) failures.push(`${label(op)} as ${name} device → ${describeResult(result)}`);
+      }
+    }
+
+    expect(failures).toEqual([]);
+  });
+
+  it('refuses devices on every route for signed-in persons (withAuthentication)', async () => {
+    const seeded = await seedWorkspace({ users: [{ role: 'OWNER' }] });
+    const device = await seedDevice(seeded.workspace.id);
+    const failures: string[] = [];
+    const operations = (await flattenOperations()).filter((op) => op.spec.auth === 'user');
+
+    for (const op of operations) {
+      const binding = bindingFor(op);
+      if (!binding) {
+        failures.push(`${label(op)} → no handler binding`);
+        continue;
+      }
+      const result = await invokeHandler(binding.handler, requestOptionsForOperation(op, { headers: deviceCookie(device.token) }));
+      if (result.status !== 401) failures.push(`${label(op)} → ${describeResult(result)}`);
+    }
+    // Hand-wired routes of the signed-in person (own account, own join requests).
+    for (const [name, handler] of [
+      ['GET /api/users', usersHandler],
+      ['GET /api/users/workspace-requests', workspaceRequestsHandler],
+    ] as const) {
+      const result = await invokeHandler(handler, { method: 'GET', headers: deviceCookie(device.token) });
+      if (result.status !== 401) failures.push(`${name} → ${describeResult(result)}`);
+    }
+
+    expect(operations.length).toBeGreaterThan(0);
+    expect(failures).toEqual([]);
   });
 });
 

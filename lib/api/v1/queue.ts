@@ -28,7 +28,7 @@ export const collectionHandler = defineApiHandlers(queueCollectionApiDoc.operati
 });
 
 export const addHandler = defineApiHandlers(queueAddApiDoc.operations, {
-  POST: ({ workspace, user, body }) => queue.addToQueue(workspace, user, body),
+  POST: ({ workspace, actor, device, body }) => queue.addToQueue(workspace, actor, device, body),
 });
 
 export const removeHandler = defineApiHandlers(queueRemoveApiDoc.operations, {
@@ -36,5 +36,5 @@ export const removeHandler = defineApiHandlers(queueRemoveApiDoc.operations, {
 });
 
 export const itemHandler = defineApiHandlers(queueItemApiDoc.operations, {
-  PUT: ({ workspace, user, params, body }) => queue.updateQueueItem(workspace, user, params.queueItemId, body),
+  PUT: ({ workspace, actor, params, body }) => queue.updateQueueItem(workspace, actor, params.queueItemId, body),
 });

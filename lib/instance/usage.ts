@@ -8,6 +8,7 @@
  * - guestMenusPublished: guest menus with a published version (`isPublished` of the `/guest-menus` list)
  * - signageScreens: configured monitor formats (one `Signage` row per format); no legacy equivalent
  * - apiKeys: workspace API keys that are neither revoked nor expired; no legacy equivalent
+ * - devices: paired bar devices that are neither revoked nor expired; no legacy equivalent
  */
 import type { InstanceUsageCounts } from '@lib/schemas/instance';
 
@@ -22,7 +23,7 @@ export interface CountGroup {
 export type UsageGroups = Record<UsageKey, CountGroup[]>;
 
 export function emptyUsage(): InstanceUsageCounts {
-  return { cocktails: 0, members: 0, calculations: 0, guestMenusPublished: 0, signageScreens: 0, apiKeys: 0 };
+  return { cocktails: 0, members: 0, calculations: 0, guestMenusPublished: 0, signageScreens: 0, apiKeys: 0, devices: 0 };
 }
 
 /** Usage per requested workspace id; workspaces without rows in a group count 0. */

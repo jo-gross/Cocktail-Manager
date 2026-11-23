@@ -201,7 +201,8 @@
       "label": "Filter queue",
       "all": "All",
       "mineFirst": "Mine first",
-      "mineOnly": "Only mine"
+      "mineOnly": "Only mine",
+      "station": "My station"
     },
     "queueMine": "Mine",
     "queueOthers": "Others",
@@ -210,6 +211,7 @@
     "queueUnnamed": "No name",
     "queueInProgressBy": "Being made by {{names}}",
     "queueNoOwnEntries": "No entries of yours",
+    "queueNoStationEntries": "No entries for your station",
     "queueDone": "Done",
     "queueStart": "Start making",
     "queueStop": "Back to the queue",

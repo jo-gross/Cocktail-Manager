@@ -102,13 +102,18 @@ export const importJsonHandler = withHttpMethods({
 
 const imageSpec = glassesImageApiDoc.operations.GET;
 export const imageHandler = withHttpMethods({
-  [HTTPMethod.GET]: withWorkspacePermission(imageSpec.roles, imageSpec.permission, async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
-    const params = GlassItemParams.safeParse(req.query);
-    if (!params.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request params', params.error.issues));
+  [HTTPMethod.GET]: withWorkspacePermission(
+    imageSpec.roles,
+    imageSpec.permission,
+    async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
+      const params = GlassItemParams.safeParse(req.query);
+      if (!params.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request params', params.error.issues));
 
-    const image = await glasses.getGlassImage(workspace, params.data.glassId);
-    if (!image) return res.status(404).json(fail('NOT_FOUND', 'No glass image found'));
+      const image = await glasses.getGlassImage(workspace, params.data.glassId);
+      if (!image) return res.status(404).json(fail('NOT_FOUND', 'No glass image found'));
 
-    return sendImage(res, image);
-  }),
+      return sendImage(res, image);
+    },
+    { device: imageSpec.device },
+  ),
 });

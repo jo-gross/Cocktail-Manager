@@ -25,13 +25,15 @@
     "guestMenusPublished": "Published guest menus",
     "signageScreens": "Signage screens",
     "apiKeys": "API keys",
+    "devices": "Bar devices",
     "freeWorkspacesPerOwner": "Free workspaces"
   },
   "features": {
     "statistics.advanced": "Advanced statistics",
     "signage": "Monitor/signage",
     "api": "API access",
-    "branding.remove": "Guest menus without “Powered by”"
+    "branding.remove": "Guest menus without “Powered by”",
+    "devices": "Bar devices"
   },
   "billing": {
     "manage": "Manage subscription",

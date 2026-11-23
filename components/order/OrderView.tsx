@@ -14,6 +14,7 @@ import { FaMinus, FaPlus, FaReply, FaTrash } from 'react-icons/fa';
 import AvatarImage from '../AvatarImage';
 import DefaultGlassIcon from '../DefaultGlassIcon';
 import { ModalContext } from '@lib/context/ModalContextProvider';
+import { UserContext } from '@lib/context/UserContextProvider';
 import '../../lib/NumberUtils';
 import {
   Button,
@@ -56,6 +57,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
   const { t } = useTranslation(['order', 'common', 'entity', 'errors', 'cocktail']);
   const _router = useRouter();
   const _modalContext = useContext(ModalContext);
+  const userContext = useContext(UserContext);
   const [selectedCardId, setSelectedCardId] = useState<string>('');
   const [selectedCard, setSelectedCard] = useState<CardDto | undefined>(undefined);
   const [selectedCardLoading, setSelectedCardLoading] = useState(false);
@@ -244,6 +246,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
           cocktailId: item.id,
           amount: item.amount,
           notes: globalNotes.trim() || undefined,
+          stationId: userContext.queueStationId,
           setSubmitting: () => {},
           onSuccess: () => {},
         });
@@ -258,7 +261,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
     } finally {
       setSubmitting(false);
     }
-  }, [orderItems, workspaceId, clearOrder, globalNotes, t]);
+  }, [orderItems, workspaceId, clearOrder, globalNotes, t, userContext.queueStationId]);
 
   // Calculate totals
   const totalCocktailPrice = orderItems.filter((item) => item.type === 'cocktail').reduce((sum, item) => sum + item.price * item.amount, 0);

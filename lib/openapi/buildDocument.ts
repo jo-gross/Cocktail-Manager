@@ -9,6 +9,9 @@
  *  - as a human-readable description line  → "Required API-key permission: `X`"
  *  - as a machine-readable extension       → x-required-permission: 'X'
  * The full catalog is documented via the `Permission` component schema.
+ *
+ * Operations a paired bar device may call carry its tier (`RouteSpec.device`, docs/DEVICES.md) as
+ * `security: [{ DeviceCookieAuth: [] }]` (one more alternative), a description line and `x-device-tier`.
  */
 import { OpenAPIRegistry, OpenApiGeneratorV31 } from '@asteasolutions/zod-to-openapi';
 import { OPENAPI_TAG_GROUPS, OPENAPI_TAGS } from '@lib/openapi/tags';
@@ -16,6 +19,7 @@ import type { HttpVerb, ResourceApiDoc, RouteSpec } from '@lib/openapi/types';
 import { ErrorResponse, cursorPaginatedEnvelope, dataEnvelope } from '@lib/schemas/common';
 import { PERMISSION_DESCRIPTIONS, PermissionEnum } from '@lib/schemas/permissions';
 import { planErrorDescription } from '@lib/entitlements/openapi';
+import type { DeviceTier } from '@lib/devices/access';
 
 export const API_VERSION = '1.0.0';
 
@@ -37,6 +41,18 @@ function authNote(spec: RouteSpec): string {
   }
   const description = PERMISSION_DESCRIPTIONS[spec.permission];
   return `**Required API-key permission:** \`${spec.permission}\`${description ? ` — ${description}` : ''}`;
+}
+
+const DEVICE_TIER_NOTES: Record<DeviceTier, string> = {
+  read: 'every paired device (`VIEW`, `ORDER`, `BAR`)',
+  order: 'devices with base access `ORDER` or `BAR`',
+  bar: 'devices with base access `BAR`',
+  manage: 'devices with an operator of role MANAGER (stage D4)',
+};
+
+function deviceNote(spec: RouteSpec): string | null {
+  if (!spec.device) return null;
+  return `**Bar devices:** tier \`${spec.device}\` — ${DEVICE_TIER_NOTES[spec.device]}, with the \`cm-device\` cookie when no personal session is present.`;
 }
 
 const etagHeader = { ETag: { description: 'Weak validator of the answer; send it back as `If-None-Match`.', schema: { type: 'string' } } };
@@ -93,8 +109,20 @@ export function buildOpenApiDocument(resources: ResourceApiDoc[]) {
       'API keys — neither a workspace key nor the instance master key.',
   });
 
+  registry.registerComponent('securitySchemes', 'DeviceCookieAuth', {
+    type: 'apiKey',
+    in: 'cookie',
+    name: 'cm-device',
+    description:
+      'Paired bar device (httpOnly browser cookie set by `POST /api/device/pair`), bound to one workspace. Accepted only by ' +
+      'the operations that name a device tier (`x-device-tier`: `read` < `order` < `bar` < `manage`); every other ' +
+      'operation answers 401. A personal session takes precedence over the device cookie.',
+  });
+
   // Documented in components even though it is referenced only from descriptions.
   registry.register('Permission', PermissionEnum);
+
+  const deviceTiers = new Map<string, DeviceTier>();
 
   const registerOperation = (fullPath: string, basePath: string, method: HttpVerb, spec: RouteSpec) => {
     const request: Record<string, unknown> = {};
@@ -116,9 +144,21 @@ export function buildOpenApiDocument(resources: ResourceApiDoc[]) {
     const planError = planErrorDescription(method, basePath, spec);
     if (planError) responses[402] = { description: planError, content: errorContent };
 
-    const description = [authNote(spec), spec.description]
+    const description = [authNote(spec), deviceNote(spec), spec.description]
       .filter(Boolean)
       .join('\n\n');
+
+    const security: Array<Record<string, string[]>> = spec.auth === 'master'
+      ? [{ InstanceApiKeyAuth: [] }]
+      : spec.sessionOnly
+        ? [{ SessionCookieAuth: [] }]
+        : spec.permission
+          ? [{ WorkspaceApiKeyAuth: [spec.permission] }, { InstanceApiKeyAuth: [] }]
+          : [{ WorkspaceApiKeyAuth: [] }, { InstanceApiKeyAuth: [] }];
+    if (spec.device) {
+      security.push({ DeviceCookieAuth: [] });
+      deviceTiers.set(`${method.toLowerCase()} ${fullPath}`, spec.device);
+    }
 
     registry.registerPath({
       method: method.toLowerCase() as Lowercase<HttpVerb>,
@@ -126,13 +166,7 @@ export function buildOpenApiDocument(resources: ResourceApiDoc[]) {
       summary: spec.summary,
       description,
       tags: spec.tags,
-      security: spec.auth === 'master'
-        ? [{ InstanceApiKeyAuth: [] }]
-        : spec.sessionOnly
-          ? [{ SessionCookieAuth: [] }]
-        : spec.permission
-          ? [{ WorkspaceApiKeyAuth: [spec.permission] }, { InstanceApiKeyAuth: [] }]
-            : [{ WorkspaceApiKeyAuth: [] }, { InstanceApiKeyAuth: [] }],
+      security,
       request: Object.keys(request).length > 0 ? request : undefined,
       responses: responses as Parameters<typeof registry.registerPath>[0]['responses'],
     });
@@ -163,13 +197,17 @@ export function buildOpenApiDocument(resources: ResourceApiDoc[]) {
   });
 
   // Mirror the required permission as a machine-readable extension (derived from
-  // the security scope so it never drifts from what is enforced).
-  for (const pathItem of Object.values(doc.paths ?? {}) as Array<Record<string, { security?: Array<Record<string, string[]>> }>>) {
+  // the security scope so it never drifts from what is enforced), and the device tier.
+  for (const [path, pathItem] of Object.entries(doc.paths ?? {}) as Array<[string, Record<string, { security?: Array<Record<string, string[]>> }>]>) {
     for (const [method, operation] of Object.entries(pathItem)) {
       if (!HTTP_METHODS.includes(method) || !operation || typeof operation !== 'object') continue;
       const scope = operation.security?.[0]?.WorkspaceApiKeyAuth?.[0];
       if (scope) {
         (operation as Record<string, unknown>)['x-required-permission'] = scope;
+      }
+      const deviceTier = deviceTiers.get(`${method} ${path}`);
+      if (deviceTier) {
+        (operation as Record<string, unknown>)['x-device-tier'] = deviceTier;
       }
     }
   }

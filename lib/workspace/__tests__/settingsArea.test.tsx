@@ -52,12 +52,19 @@ describe('settings navigation', () => {
     expect(ids).toEqual(SETTINGS_NAV_ITEMS.map((item) => item.id));
   });
 
-  it('only shows member pages to users and managers', () => {
-    for (const role of [Role.USER, Role.MANAGER]) {
-      const groups = visibleSettingsNavGroups(permittedAs(role));
-      expect(groups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['translations', 'users']);
-      expect(groups.map((group) => group.group)).toEqual(['content', 'access']);
-    }
+  it('only shows member pages to users, and the devices to managers', () => {
+    const userGroups = visibleSettingsNavGroups(permittedAs(Role.USER));
+    expect(userGroups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['translations', 'users']);
+    expect(userGroups.map((group) => group.group)).toEqual(['content', 'access']);
+
+    const managerGroups = visibleSettingsNavGroups(permittedAs(Role.MANAGER));
+    expect(managerGroups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['translations', 'users', 'devices']);
+    expect(managerGroups.map((group) => group.group)).toEqual(['content', 'access']);
+  });
+
+  it('puts the devices next to the users, for managers and above', () => {
+    expect(settingsHref('ws1', 'devices')).toBe('/workspaces/ws1/manage/settings/devices');
+    expect(SETTINGS_NAV_ITEMS.find((item) => item.id === 'devices')).toMatchObject({ group: 'access', minRole: Role.MANAGER });
   });
 });
 
@@ -86,6 +93,7 @@ describe('SettingsLayout (SSR)', () => {
     expect(html).toContain('href="/workspaces/ws1/manage/settings/users"');
     expect(html).toContain('href="/workspaces/ws1/manage/settings/translations"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings/api-keys"');
+    expect(html).not.toContain('href="/workspaces/ws1/manage/settings/devices"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings/data"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings/danger"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings"');

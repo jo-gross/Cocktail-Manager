@@ -1,8 +1,8 @@
 /**
  * Generic tenant-isolation suite over EVERY documented v1 operation.
  *
- * Tenant A's owner (session) and the master key (scoped to workspace A) call each
- * operation with ids that belong to tenant B — in the path, and for the
+ * Tenant A's owner (session), the master key (scoped to workspace A) and a bar device of A (for the operations with
+ * a `device` tier) call each operation with ids that belong to tenant B — in the path, and for the
  * operations listed in FOREIGN_ID_OVERRIDES also in the body/query. Every call
  * must be rejected (400/404; GETs may alternatively answer without B's data),
  * must not leak B's data and must not change a single row in the database.
@@ -19,6 +19,7 @@ import { flattenOperations, type FlatOperation } from '@lib/openapi/flattenOpera
 import { createDefaultGuestMenuDocument } from '@lib/guest-menu/schema';
 import { ensureBuiltInTemplates } from '@lib/templates/sync';
 import { handlerBindings } from '@test/helpers/handlerBindings';
+import { seedDevice } from '@test/helpers/devices';
 import { sampleFromSchema } from '@test/helpers/sampleFromSchema';
 import { callAs, errorCodeOf, roleUser, seedTenantPair, type Caller } from '@test/helpers/scenario';
 import { databaseFingerprint, seedTenantGraph, type TenantGraph } from '@test/helpers/fixtures/tenantGraph';
@@ -48,6 +49,9 @@ const FOREIGN_ID_OVERRIDES: Record<string, Override> = {
   [`POST ${WS}/calculations/groups/assign`]: { body: (ids) => ({ calculationIds: [ids.calculationId], groupId: ids.groupId }) },
   [`PUT ${WS}/guest-menus/reorder`]: { body: (ids) => ({ ids: [ids.menuId], menuIds: [ids.menuId] }) },
   [`POST ${WS}/cards`]: { body: (ids) => ({ groups: [{ name: 'Foreign station', stationIds: [ids.stationId] }] }) },
+  [`PATCH ${WS}/devices/{deviceId}`]: { body: (ids) => ({ name: 'Renamed', stationIds: [ids.stationId] }) },
+  [`POST ${WS}/devices/pairing-codes`]: { body: (ids) => ({ device: { name: 'Foreign station', stationIds: [ids.stationId] } }) },
+  [`POST ${WS}/devices/pair-browser`]: { body: (ids) => ({ device: { name: 'Foreign station', stationIds: [ids.stationId] } }) },
 };
 
 /** Operations whose path params are not tenant-entity ids (or name the caller's own data). */
@@ -116,11 +120,15 @@ describe('tenant isolation over all v1 operations (integration)', () => {
     const operations = (await flattenOperations()).filter((op) => op.basePath.startsWith(`${WS}/`) && involvesForeignId(op));
     expect(operations.length).toBeGreaterThan(40);
 
+    // First, while its last use is fresh: a request within 5 minutes writes nothing to the device row.
+    const device = await seedDevice(a.workspace.id, { name: 'TENANT-A-OWN device' });
     const callers: Array<[string, Caller]> = [
+      ['bar device', { deviceToken: device.token }],
       ['owner session', roleUser(a, 'OWNER')],
       ['master key', 'master'],
     ];
     const failures: string[] = [];
+    let deviceCalls = 0;
 
     for (const [callerName, caller] of callers) {
       for (const op of operations) {
@@ -131,6 +139,11 @@ describe('tenant isolation over all v1 operations (integration)', () => {
           continue;
         }
         if (op.spec.sessionOnly && caller === 'master') continue;
+        // Operations without a device tier refuse devices before any lookup (see the auth matrix).
+        if (typeof caller === 'object' && 'deviceToken' in caller) {
+          if (!op.spec.device) continue;
+          deviceCalls++;
+        }
 
         const override = FOREIGN_ID_OVERRIDES[key(op)];
         const query = { workspaceId: a.workspace.id, ...pathParams(op, graphB.ids), ...(override?.query?.(graphB.ids) ?? {}) };
@@ -150,6 +163,7 @@ describe('tenant isolation over all v1 operations (integration)', () => {
       }
     }
 
+    expect(deviceCalls).toBeGreaterThan(10);
     expect(failures, failures.join('\n')).toEqual([]);
   }, 600_000);
 

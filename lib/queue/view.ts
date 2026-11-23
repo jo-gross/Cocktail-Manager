@@ -1,21 +1,22 @@
 /**
  * Filtering and grouping of the bar queue panel (pure, browser-safe).
  *
- * "Own" entries are those the signed-in person queued or is making. Rows merge identical entries (same cocktail and
- * notes); a row acts on its oldest entry (`queueItemId`).
+ * "Own" entries are those the signed-in person, or this bar device, queued or is making. "My station" are the entries
+ * queued for one of the stations of the person's choice or of the device. Rows merge identical entries (same cocktail
+ * and notes); a row acts on its oldest entry (`queueItemId`).
  */
 import _ from 'lodash';
 import type { QueueActorDto, QueueItemDto } from '@lib/schemas/queue';
 import { queueActorKey } from '@lib/queue/actors';
 
-export const QUEUE_FILTERS = ['ALL', 'MINE_FIRST', 'MINE_ONLY'] as const;
+export const QUEUE_FILTERS = ['ALL', 'MINE_FIRST', 'MINE_ONLY', 'STATION'] as const;
 export type QueueFilter = (typeof QUEUE_FILTERS)[number];
 
 /** `ALPHABETIC`/`NONE` are the account-wide setting; `ORIGIN` is chosen per workspace in this browser. */
 export const QUEUE_GROUPINGS = ['ALPHABETIC', 'NONE', 'ORIGIN'] as const;
 export type QueueGrouping = (typeof QUEUE_GROUPINGS)[number];
 
-/** Who "own" refers to: the signed-in person (later also the device or its operator). */
+/** Who "own" refers to: the signed-in person or the bar device (later also its operator). */
 export type QueueSelf = Pick<QueueActorDto, 'kind' | 'id'>;
 
 export interface QueueRow {
@@ -62,8 +63,21 @@ export function isOwnQueueItem(item: QueueItemDto, self: QueueSelf | null | unde
   return sameActor(item.origin, self) || sameActor(item.inProgressBy, self);
 }
 
-export function filterQueue(items: readonly QueueItemDto[], filter: QueueFilter, self: QueueSelf | null | undefined): QueueItemDto[] {
-  return filter === 'MINE_ONLY' ? items.filter((item) => isOwnQueueItem(item, self)) : [...items];
+/** Whether the entry was queued for one of `stationIds`. */
+export function isStationQueueItem(item: QueueItemDto, stationIds: readonly string[]): boolean {
+  return !!item.stationId && stationIds.includes(item.stationId);
+}
+
+/** `STATION` without stations shows everything (the panel offers it only with stations). */
+export function filterQueue(
+  items: readonly QueueItemDto[],
+  filter: QueueFilter,
+  self: QueueSelf | null | undefined,
+  stationIds: readonly string[] = [],
+): QueueItemDto[] {
+  if (filter === 'MINE_ONLY') return items.filter((item) => isOwnQueueItem(item, self));
+  if (filter === 'STATION' && stationIds.length > 0) return items.filter((item) => isStationQueueItem(item, stationIds));
+  return [...items];
 }
 
 function notesKey(notes: string | null | undefined): string {
@@ -145,10 +159,10 @@ function splitOwn(entries: readonly QueueItemDto[], self: QueueSelf | null | und
 /** The panel content for the chosen filter and grouping. */
 export function buildQueueView(
   items: readonly QueueItemDto[],
-  options: { filter: QueueFilter; grouping: QueueGrouping; self: QueueSelf | null | undefined },
+  options: { filter: QueueFilter; grouping: QueueGrouping; self: QueueSelf | null | undefined; stationIds?: readonly string[] },
 ): QueueView {
-  const { filter, grouping, self } = options;
-  const shown = filterQueue(items, filter, self);
+  const { filter, grouping, self, stationIds = [] } = options;
+  const shown = filterQueue(items, filter, self, stationIds);
   const [inProgressEntries, waitingEntries] = _.partition(shown, (item) => item.inProgress);
   const ownFirst = filter === 'MINE_FIRST';
 

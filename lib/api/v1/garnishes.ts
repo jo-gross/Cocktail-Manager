@@ -98,13 +98,18 @@ export const importJsonHandler = withHttpMethods({
 
 const imageSpec = garnishesImageApiDoc.operations.GET;
 export const imageHandler = withHttpMethods({
-  [HTTPMethod.GET]: withWorkspacePermission(imageSpec.roles, imageSpec.permission, async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
-    const params = GarnishItemParams.safeParse(req.query);
-    if (!params.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request params', params.error.issues));
+  [HTTPMethod.GET]: withWorkspacePermission(
+    imageSpec.roles,
+    imageSpec.permission,
+    async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
+      const params = GarnishItemParams.safeParse(req.query);
+      if (!params.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request params', params.error.issues));
 
-    const image = await garnishes.getGarnishImage(workspace, params.data.garnishId);
-    if (!image) return res.status(404).json(fail('NOT_FOUND', 'No garnish image found'));
+      const image = await garnishes.getGarnishImage(workspace, params.data.garnishId);
+      if (!image) return res.status(404).json(fail('NOT_FOUND', 'No garnish image found'));
 
-    return sendImage(res, image);
-  }),
+      return sendImage(res, image);
+    },
+    { device: imageSpec.device },
+  ),
 });

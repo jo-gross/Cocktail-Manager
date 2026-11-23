@@ -148,6 +148,7 @@ export const cardsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'CARDS_READ',
+      device: 'read',
       tags: [ApiTags.cardsCore],
       summary: 'List cards',
       description: 'List all cocktail cards of a workspace. Returns a slim summary without nested groups; use GET /cards/{cardId} for the full card.',
@@ -177,6 +178,7 @@ export const cardsItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'CARDS_READ',
+      device: 'read',
       tags: [ApiTags.cardsCore],
       summary: 'Get card',
       description: 'Returns the full card including nested groups and items.',

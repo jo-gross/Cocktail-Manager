@@ -68,6 +68,7 @@ export const stationsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'STATIONS_READ',
+      device: 'read',
       tags: [ApiTags.stationsCore],
       summary: 'List stations',
       description: 'Lists the stations of a workspace in display order.',

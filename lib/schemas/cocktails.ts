@@ -510,6 +510,7 @@ export const cocktailsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'read',
       tags: [ApiTags.cocktailsCore],
       summary: 'List cocktails',
       description:
@@ -536,6 +537,7 @@ export const cocktailsItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'read',
       tags: [ApiTags.cocktailsCore],
       summary: 'Get cocktail',
       description: 'Returns the full cocktail including nested steps, ingredients, garnishes and rating aggregates.',
@@ -587,6 +589,7 @@ export const cocktailsImageApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'read',
       tags: [ApiTags.cocktailsMedia],
       summary: 'Get cocktail image',
       description: 'Returns the cocktail image bytes (the `imageUrl` target). 404 when the cocktail has no image.',

@@ -64,6 +64,7 @@ export async function addCocktailToQueue({
   cocktailId,
   notes,
   amount,
+  stationId,
   setSubmitting,
   onSuccess,
 }: {
@@ -71,12 +72,14 @@ export async function addCocktailToQueue({
   cocktailId: string;
   notes?: string;
   amount?: number;
+  /** Station of a person's entries (their first chosen station); bar devices record their own. */
+  stationId?: string | null;
   setSubmitting: (submitting: boolean) => void;
   onSuccess?: () => void;
 }) {
   try {
     setSubmitting(true);
-    await addToQueue(workspaceId, { cocktailId, notes, amount });
+    await addToQueue(workspaceId, { cocktailId, notes, amount, ...(stationId ? { stationId } : {}) });
     tourEvents.emit('queue.added');
     if (onSuccess) {
       onSuccess();

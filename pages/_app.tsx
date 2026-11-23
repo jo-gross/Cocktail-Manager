@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { initI18n } from '@lib/i18n/client';
 import { TourProvider } from '@components/tour/TourProvider';
 import { PlanBoundary } from '@components/plan/PlanBoundary';
+import { DeviceBoundary } from '@components/devices/DeviceBoundary';
 
 const i18n = initI18n();
 
@@ -102,11 +103,13 @@ const App = ({ Component, pageProps: { session: _session, ...pageProps } }: AppP
                         <AppHead />
                         <OfflineBanner />
                         <AnnouncementBanner />
-                        <PlanBoundary>
-                          <PullToRefresh onRefresh={customRefresh}>
-                            <Component {...pageProps} />
-                          </PullToRefresh>
-                        </PlanBoundary>
+                        <DeviceBoundary>
+                          <PlanBoundary>
+                            <PullToRefresh onRefresh={customRefresh}>
+                              <Component {...pageProps} />
+                            </PullToRefresh>
+                          </PlanBoundary>
+                        </DeviceBoundary>
                       </TourProvider>
                     </LanguageBoundary>
                   </ThemeBoundary>

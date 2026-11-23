@@ -1,0 +1,421 @@
+/**
+ * Zod schemas + ResourceApiDocs for bar devices (v1, docs/DEVICES.md). Pure module (zod + type-only enums) so
+ * scripts/generate-openapi.ts can import it without pulling the Prisma runtime.
+ *
+ * A device is a browser paired with one bar. Managers create pairing codes (each use creates a device from the code's
+ * template), configure devices and revoke them. Devices themselves never reach these operations: they pair, read
+ * their own configuration and unpair through the hand-wired `/api/device/*` routes.
+ */
+import { z } from '@lib/openapi/zod';
+import { ApiTags } from '@lib/openapi/tags';
+import { DateTimeString, WorkspaceIdParam } from '@lib/schemas/common';
+import { DEVICE_BASE_ACCESS, DEVICE_TIERS } from '@lib/devices/access';
+import { STATION_GROUP_MODES } from '@lib/stations/groupDisplay';
+import { MAX_STATIONS } from '@lib/stations/stationRules';
+import { QUEUE_FILTERS } from '@lib/queue/view';
+import { SUPPORTED_LOCALES } from '@lib/i18n/locales';
+import {
+  DEFAULT_DEVICE_CONFIG,
+  DEFAULT_MULTI_USE_CODE_MINUTES,
+  DEVICE_MAX_ROLES,
+  DEVICE_STATUSES,
+  DEVICE_THEMES,
+  MAX_AUTO_LOCK_SECONDS,
+  MAX_DEVICE_NAME_LENGTH,
+  MAX_MULTI_USE_CODE_MINUTES,
+  MAX_MULTI_USE_NAME_LENGTH,
+  MAX_OPEN_PAIRING_CODES,
+  MAX_PAIRING_CODE_USES,
+  MIN_AUTO_LOCK_SECONDS,
+  SINGLE_USE_CODE_MINUTES,
+  type DeviceStatus,
+} from '@lib/devices/config';
+import type { ResourceApiDoc } from '@lib/openapi/types';
+
+export {
+  DEFAULT_DEVICE_CONFIG,
+  DEFAULT_MULTI_USE_CODE_MINUTES,
+  DEVICE_MAX_ROLES,
+  DEVICE_STATUSES,
+  DEVICE_THEMES,
+  MAX_AUTO_LOCK_SECONDS,
+  MAX_DEVICE_NAME_LENGTH,
+  MAX_MULTI_USE_CODE_MINUTES,
+  MAX_MULTI_USE_NAME_LENGTH,
+  MAX_OPEN_PAIRING_CODES,
+  MAX_PAIRING_CODE_USES,
+  MIN_AUTO_LOCK_SECONDS,
+  SINGLE_USE_CODE_MINUTES,
+  type DeviceStatus,
+};
+
+const DeviceNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_DEVICE_NAME_LENGTH)
+  .openapi({
+    description: `Display name (1–${MAX_DEVICE_NAME_LENGTH} characters), shown as the origin of the device's queue entries.`,
+    example: 'Tresen links',
+  });
+
+const StationIdsSchema = z
+  .array(z.string().min(1).max(100))
+  .max(MAX_STATIONS)
+  .refine((ids) => new Set(ids).size === ids.length, { message: 'Station ids must be unique' })
+  .openapi({ description: 'Stations of the device in their order (stations of this workspace); the first one is recorded on its queue entries.' });
+
+/** Configurable fields of a device; every one optional (PATCH keeps omitted fields, templates take the defaults). */
+const DeviceConfigFields = {
+  stationIds: StationIdsSchema.optional(),
+  baseAccess: z
+    .enum(DEVICE_BASE_ACCESS)
+    .optional()
+    .openapi({ description: 'What the device may do without an operator: `VIEW` reads, `ORDER` also queues, `BAR` also works the queue and books (default).' }),
+  requireOperator: z.boolean().optional().openapi({ description: 'Without an operator the device only reads (operators come with profiles).' }),
+  maxRole: z.enum(DEVICE_MAX_ROLES).optional().openapi({ description: 'Highest role an operator reaches on this device (default MANAGER).' }),
+  groupMode: z.enum(STATION_GROUP_MODES).optional().openapi({ description: 'Group display of the bar view: `ALL`, `HIGHLIGHT` or `ONLY` (the stations).' }),
+  allowShowAll: z.boolean().optional().openapi({ description: 'Whether `ONLY` offers "show all".' }),
+  queueFilter: z.enum(QUEUE_FILTERS).optional().openapi({ description: 'Default queue filter: `ALL`, `MINE_FIRST`, `MINE_ONLY` or `STATION`.' }),
+  autoLockSeconds: z
+    .number()
+    .int()
+    .min(MIN_AUTO_LOCK_SECONDS)
+    .max(MAX_AUTO_LOCK_SECONDS)
+    .nullable()
+    .optional()
+    .openapi({ description: 'Inactivity lock of operators in seconds; null = the default of the bar.' }),
+  language: z.enum(SUPPORTED_LOCALES).nullable().optional().openapi({ description: 'UI language of the device; null = the browser language.' }),
+  theme: z.enum(DEVICE_THEMES).nullable().optional().openapi({ description: 'Theme of the device; null = the browser setting.' }),
+  keepAwake: z.boolean().optional().openapi({ description: 'Keep the screen on while the bar view is open (default true).' }),
+};
+
+/** A complete device template as stored in a pairing code (defaults applied). */
+export const DeviceTemplateSchema = z
+  .object({
+    name: DeviceNameSchema,
+    stationIds: StationIdsSchema,
+    baseAccess: z.enum(DEVICE_BASE_ACCESS),
+    requireOperator: z.boolean(),
+    maxRole: z.enum(DEVICE_MAX_ROLES),
+    groupMode: z.enum(STATION_GROUP_MODES),
+    allowShowAll: z.boolean(),
+    queueFilter: z.enum(QUEUE_FILTERS),
+    autoLockSeconds: z.number().int().min(MIN_AUTO_LOCK_SECONDS).max(MAX_AUTO_LOCK_SECONDS).nullable(),
+    language: z.enum(SUPPORTED_LOCALES).nullable(),
+    theme: z.enum(DEVICE_THEMES).nullable(),
+    keepAwake: z.boolean(),
+  })
+  .openapi('DeviceTemplate');
+
+export type DeviceTemplate = z.infer<typeof DeviceTemplateSchema>;
+
+/** Name and configuration of new devices (pairing codes, "pair this browser"). */
+export const DeviceTemplateInputSchema = z.object({ name: DeviceNameSchema, ...DeviceConfigFields }).openapi('DeviceTemplateInput');
+
+export type DeviceTemplateInput = z.infer<typeof DeviceTemplateInputSchema>;
+
+export function resolveDeviceTemplate(input: DeviceTemplateInput): DeviceTemplate {
+  const config = Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined));
+  return { ...DEFAULT_DEVICE_CONFIG, ...config, name: input.name } as DeviceTemplate;
+}
+
+export const DeviceUpdateSchema = z
+  .object({ name: DeviceNameSchema.optional(), ...DeviceConfigFields })
+  .refine((input) => Object.values(input).some((value) => value !== undefined), { message: 'Nothing to change' })
+  .openapi('DeviceUpdateInput');
+
+export type DeviceUpdateInput = z.infer<typeof DeviceUpdateSchema>;
+
+const PersonRefSchema = z
+  .object({ id: z.string(), name: z.string().nullable() })
+  .openapi('DevicePersonRef', { description: 'A member (id and name, never the email).' });
+
+export const DeviceDtoSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    status: z.enum(DEVICE_STATUSES).openapi({ description: '`active`, `revoked` or `expired` (unused for 90 days or older than 365 days).' }),
+    access: z.enum(DEVICE_TIERS).openapi({ description: 'Effective tier without an operator (`requireOperator` forces `read`).' }),
+    stationIds: z.array(z.string()),
+    baseAccess: z.enum(DEVICE_BASE_ACCESS),
+    requireOperator: z.boolean(),
+    maxRole: z.enum(DEVICE_MAX_ROLES),
+    groupMode: z.enum(STATION_GROUP_MODES),
+    allowShowAll: z.boolean(),
+    queueFilter: z.enum(QUEUE_FILTERS),
+    autoLockSeconds: z.number().int().nullable(),
+    language: z.enum(SUPPORTED_LOCALES).nullable(),
+    theme: z.enum(DEVICE_THEMES).nullable(),
+    keepAwake: z.boolean(),
+    pairedAt: DateTimeString,
+    pairedBy: z.union([PersonRefSchema, z.null()]).openapi({ description: 'Who created the pairing code (or paired the browser); null when removed.' }),
+    lastSeenAt: DateTimeString.nullable().openapi({ description: 'Last use (updated at most every 5 minutes).' }),
+    expiresAt: DateTimeString.openapi({ description: 'The access ends then unless the device is used (extended daily, at most 365 days after pairing).' }),
+    revokedAt: DateTimeString.nullable(),
+    userAgent: z.string().nullable().openapi({ description: 'Browser of the last use.' }),
+  })
+  .openapi('Device');
+
+export type DeviceDto = z.infer<typeof DeviceDtoSchema>;
+
+export const PairingCodeDtoSchema = z
+  .object({
+    id: z.string(),
+    template: DeviceTemplateSchema,
+    maxUses: z.number().int(),
+    uses: z.number().int(),
+    expiresAt: DateTimeString,
+    createdAt: DateTimeString,
+    createdBy: z.union([PersonRefSchema, z.null()]),
+  })
+  .openapi('DevicePairingCode', { description: 'An open pairing code; the code itself is shown only once, when it is created.' });
+
+export type PairingCodeDto = z.infer<typeof PairingCodeDtoSchema>;
+
+export const PairingCodeCreateSchema = z
+  .object({
+    device: DeviceTemplateInputSchema,
+    maxUses: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_PAIRING_CODE_USES)
+      .optional()
+      .openapi({ description: `How many devices may pair with the code (default 1, at most ${MAX_PAIRING_CODE_USES}).` }),
+    validMinutes: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_MULTI_USE_CODE_MINUTES)
+      .optional()
+      .openapi({
+        description: `Validity: single-use codes at most ${SINGLE_USE_CODE_MINUTES} minutes (default), codes for several devices at most 24 hours (default ${DEFAULT_MULTI_USE_CODE_MINUTES}).`,
+      }),
+  })
+  .superRefine((input, ctx) => {
+    const maxUses = input.maxUses ?? 1;
+    if (maxUses === 1 && (input.validMinutes ?? SINGLE_USE_CODE_MINUTES) > SINGLE_USE_CODE_MINUTES) {
+      ctx.addIssue({ code: 'custom', path: ['validMinutes'], message: `Single-use codes are valid at most ${SINGLE_USE_CODE_MINUTES} minutes` });
+    }
+    if (maxUses > 1 && input.device.name.length > MAX_MULTI_USE_NAME_LENGTH) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['device', 'name'],
+        message: `Names of codes for several devices have at most ${MAX_MULTI_USE_NAME_LENGTH} characters`,
+      });
+    }
+  })
+  .openapi('DevicePairingCodeCreateInput');
+
+export type PairingCodeCreateInput = z.infer<typeof PairingCodeCreateSchema>;
+
+export const PairingCodeCreatedSchema = z
+  .object({
+    code: z.string().openapi({ description: 'The code (`XXXX-XXXX`). Shown only in this answer; the server keeps an HMAC.', example: 'K7Q2-M9XD' }),
+    url: z.string().openapi({ description: 'Pairing page with the code (`/geraet?code=…`), absolute when the public URL is known.' }),
+    qrSvg: z.string().openapi({ description: 'QR code of `url` as SVG markup.' }),
+    pairingCode: PairingCodeDtoSchema,
+  })
+  .openapi('DevicePairingCodeCreated');
+
+export type PairingCodeCreated = z.infer<typeof PairingCodeCreatedSchema>;
+
+export const PairBrowserSchema = z.object({ device: DeviceTemplateInputSchema }).openapi('DevicePairBrowserInput');
+
+export const PairBrowserResultSchema = z
+  .object({ workspaceId: z.string(), device: DeviceDtoSchema })
+  .openapi('DevicePairBrowserResult', { description: 'The new device; the answer sets its `cm-device` cookie.' });
+
+export type PairBrowserResult = z.infer<typeof PairBrowserResultSchema>;
+
+// ---------------------------------------------------------------------------
+// Device mode of the browser (`GET /api/device`, hand-wired, not part of the v1 document)
+// ---------------------------------------------------------------------------
+
+/** Workspace settings a device reads (never the others). */
+export const DEVICE_WORKSPACE_SETTINGS = ['timezone', 'statisticDayStartTime', 'currency', 'usePrices', 'contentLocales'] as const;
+
+/** What a paired browser needs to run the bar view: its device, the basics of its bar, the stations and the plan. */
+export const DeviceSessionDtoSchema = z.object({
+  device: z.object({
+    id: z.string(),
+    name: z.string(),
+    access: z.enum(DEVICE_TIERS),
+    baseAccess: z.enum(DEVICE_BASE_ACCESS),
+    requireOperator: z.boolean(),
+    stationIds: z.array(z.string()),
+    groupMode: z.enum(STATION_GROUP_MODES),
+    allowShowAll: z.boolean(),
+    queueFilter: z.enum(QUEUE_FILTERS),
+    language: z.enum(SUPPORTED_LOCALES).nullable(),
+    theme: z.enum(DEVICE_THEMES).nullable(),
+    keepAwake: z.boolean(),
+    expiresAt: DateTimeString,
+  }),
+  workspace: z.object({
+    id: z.string(),
+    name: z.string(),
+    setupCompletedAt: DateTimeString.nullable(),
+    settings: z.partialRecord(z.enum(DEVICE_WORKSPACE_SETTINGS), z.string().nullable()),
+  }),
+  stations: z.array(z.object({ id: z.string(), name: z.string(), color: z.string().nullable(), sortOrder: z.number().int(), groupCount: z.number().int() })),
+  plan: z.object({
+    status: z.enum(['ACTIVE', 'GRACE', 'READ_ONLY', 'SUSPENDED']),
+    devicesIncluded: z.boolean(),
+  }),
+});
+
+export type DeviceSessionDto = z.infer<typeof DeviceSessionDtoSchema>;
+
+export const DevicePairSchema = z.object({ code: z.string().max(64) });
+
+export const DeviceListQuerySchema = z.object({
+  status: z
+    .enum(['active', 'all'])
+    .default('all')
+    .openapi({ description: '`active`: only devices that are neither revoked nor expired; `all` (default) also the others.' }),
+});
+
+export const DeviceItemParams = WorkspaceIdParam.extend({ deviceId: z.string() });
+export const PairingCodeItemParams = WorkspaceIdParam.extend({ codeId: z.string() });
+
+/** Result of a revocation: how many devices or codes were revoked now (0 when they were not active any more). */
+export const RevokeResultSchema = z
+  .object({ count: z.number().int().openapi({ description: 'Number of devices or codes revoked by this call.' }) })
+  .openapi('RevokeResult');
+
+export type RevokeResult = z.infer<typeof RevokeResultSchema>;
+
+export const devicesCollectionApiDoc = {
+  basePath: '/workspaces/{workspaceId}/devices',
+  operations: {
+    GET: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: 'DEVICES_READ',
+      summary: 'List devices',
+      description: 'Paired bar devices of the workspace, active ones first, then by name. Revoked and expired devices stay listed (`status`).',
+      params: WorkspaceIdParam,
+      query: DeviceListQuerySchema,
+      response: z.array(DeviceDtoSchema),
+    },
+  },
+} satisfies ResourceApiDoc;
+
+export const devicesItemApiDoc = {
+  basePath: '/workspaces/{workspaceId}/devices/{deviceId}',
+  operations: {
+    PATCH: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: 'DEVICES_UPDATE',
+      summary: 'Configure device',
+      description: 'Renames or configures a device; omitted fields keep their value. The device reloads its configuration at once.',
+      params: DeviceItemParams,
+      body: DeviceUpdateSchema,
+      response: DeviceDtoSchema,
+      errorResponses: {
+        400: 'A station does not belong to this workspace (`INVALID_REFERENCE`).',
+        404: 'Device not found.',
+        409: 'The device is revoked (`DEVICE_REVOKED`).',
+      },
+    },
+    DELETE: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: 'DEVICES_UPDATE',
+      summary: 'Revoke device',
+      description:
+        'Revokes the device at once: its next request and its open event streams end. The device stays listed as `revoked`, ' +
+        'so its queue entries and bookings keep their origin. `count` is 0 when it was revoked already.',
+      params: DeviceItemParams,
+      response: RevokeResultSchema,
+      errorResponses: { 404: 'Device not found.' },
+    },
+  },
+} satisfies ResourceApiDoc;
+
+export const devicesRevokeAllApiDoc = {
+  basePath: '/workspaces/{workspaceId}/devices/revoke-all',
+  operations: {
+    POST: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: 'DEVICES_UPDATE',
+      summary: 'Revoke all devices',
+      description: 'Revokes every active device of the workspace ("alle Geräte abmelden"). Open pairing codes stay; revoke them separately.',
+      params: WorkspaceIdParam,
+      response: RevokeResultSchema,
+    },
+  },
+} satisfies ResourceApiDoc;
+
+export const devicePairingCodesApiDoc = {
+  basePath: '/workspaces/{workspaceId}/devices/pairing-codes',
+  operations: {
+    GET: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: 'DEVICES_READ',
+      summary: 'List open pairing codes',
+      description: 'Pairing codes that are neither revoked, expired nor used up, newest first. The codes themselves are never shown again.',
+      params: WorkspaceIdParam,
+      response: z.array(PairingCodeDtoSchema),
+    },
+    POST: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: 'DEVICES_UPDATE',
+      summary: 'Create pairing code',
+      description:
+        `Creates a pairing code: 8 characters of Crockford base32, single use and valid ${SINGLE_USE_CODE_MINUTES} minutes by default, or for up to ` +
+        `${MAX_PAIRING_CODE_USES} devices and up to 24 hours. Each use creates a device from \`device\` (codes for several devices number their ` +
+        `names). The code is returned only in this answer, with the pairing URL and its QR code. At most ${MAX_OPEN_PAIRING_CODES} open codes per workspace.`,
+      params: WorkspaceIdParam,
+      body: PairingCodeCreateSchema,
+      response: PairingCodeCreatedSchema,
+      errorResponses: {
+        400: 'A station does not belong to this workspace (`INVALID_REFERENCE`).',
+        409: `The workspace already has ${MAX_OPEN_PAIRING_CODES} open codes (\`PAIRING_CODE_LIMIT_REACHED\`).`,
+      },
+    },
+  },
+} satisfies ResourceApiDoc;
+
+export const devicePairingCodeItemApiDoc = {
+  basePath: '/workspaces/{workspaceId}/devices/pairing-codes/{codeId}',
+  operations: {
+    DELETE: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: 'DEVICES_UPDATE',
+      summary: 'Revoke pairing code',
+      description: 'Revokes an open pairing code; devices already paired with it stay. `count` is 0 when it was not open any more.',
+      params: PairingCodeItemParams,
+      response: RevokeResultSchema,
+      errorResponses: { 404: 'Pairing code not found.' },
+    },
+  },
+} satisfies ResourceApiDoc;
+
+export const devicePairBrowserApiDoc = {
+  basePath: '/workspaces/{workspaceId}/devices/pair-browser',
+  operations: {
+    POST: {
+      roles: ['MANAGER'],
+      tags: [ApiTags.devicesCore],
+      permission: null,
+      // Pairs the calling browser: a personal session only, never an API key.
+      sessionOnly: true,
+      summary: 'Pair this browser as a device',
+      description:
+        'Shortcut for a manager on a tablet: creates a single-use code internally, pairs the calling browser with it and ' +
+        'sets its `cm-device` cookie. The client then signs the personal session out, so the browser works as the device.',
+      params: WorkspaceIdParam,
+      body: PairBrowserSchema,
+      response: PairBrowserResultSchema,
+      errorResponses: { 400: 'A station does not belong to this workspace (`INVALID_REFERENCE`).' },
+    },
+  },
+} satisfies ResourceApiDoc;

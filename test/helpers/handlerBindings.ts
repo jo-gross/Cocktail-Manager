@@ -12,6 +12,7 @@ import * as auditLogs from '@lib/api/v1/auditLogs';
 import * as calculations from '@lib/api/v1/calculations';
 import * as cards from '@lib/api/v1/cards';
 import * as cocktails from '@lib/api/v1/cocktails';
+import * as devices from '@lib/api/v1/devices';
 import * as garnishes from '@lib/api/v1/garnishes';
 import * as glasses from '@lib/api/v1/glasses';
 import * as guides from '@lib/api/v1/guides';
@@ -139,6 +140,14 @@ import { queueAddApiDoc, queueCollectionApiDoc, queueItemApiDoc, queueRemoveApiD
 import { ratingsCollectionApiDoc, ratingsItemApiDoc } from '@lib/schemas/ratings';
 import { stationsCollectionApiDoc, stationsItemApiDoc } from '@lib/schemas/stations';
 import {
+  devicePairBrowserApiDoc,
+  devicePairingCodeItemApiDoc,
+  devicePairingCodesApiDoc,
+  devicesCollectionApiDoc,
+  devicesItemApiDoc,
+  devicesRevokeAllApiDoc,
+} from '@lib/schemas/devices';
+import {
   signageApiDoc,
   signageGuestMenuSlideItemApiDoc,
   signageGuestMenuSlidesApiDoc,
@@ -153,6 +162,7 @@ import {
   statisticsCocktailsItemApiDoc,
   statisticsLogsCollectionApiDoc,
   statisticsLogsItemApiDoc,
+  statisticsOwnBookingsApiDoc,
 } from '@lib/schemas/statistics';
 import {
   statisticsAdvancedCocktailItemApiDoc,
@@ -290,8 +300,15 @@ export const handlerBindings: HandlerBinding[] = [
   { apiDoc: signageKeyApiDoc, handler: signage.signageKeyHandler },
   { apiDoc: stationsCollectionApiDoc, handler: stations.collectionHandler },
   { apiDoc: stationsItemApiDoc, handler: stations.itemHandler },
+  { apiDoc: devicesCollectionApiDoc, handler: devices.collectionHandler },
+  { apiDoc: devicesItemApiDoc, handler: devices.itemHandler },
+  { apiDoc: devicesRevokeAllApiDoc, handler: devices.revokeAllHandler },
+  { apiDoc: devicePairingCodesApiDoc, handler: devices.pairingCodesHandler },
+  { apiDoc: devicePairingCodeItemApiDoc, handler: devices.pairingCodeItemHandler },
+  { apiDoc: devicePairBrowserApiDoc, handler: devices.pairBrowserHandler },
   { apiDoc: statisticsCocktailsCollectionApiDoc, handler: statistics.cocktailsCollectionHandler },
   { apiDoc: statisticsCocktailsAddApiDoc, handler: statistics.cocktailsAddHandler },
+  { apiDoc: statisticsOwnBookingsApiDoc, handler: statistics.ownBookingsHandler },
   { apiDoc: statisticsCocktailsItemApiDoc, handler: statistics.cocktailsItemHandler },
   { apiDoc: statisticsLogsCollectionApiDoc, handler: statistics.logsCollectionHandler },
   { apiDoc: statisticsLogsItemApiDoc, handler: statistics.logsItemHandler },

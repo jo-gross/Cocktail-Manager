@@ -86,6 +86,9 @@ export const PERMISSION_DESCRIPTIONS = {
 
   STATIONS_READ: 'Read bar stations',
   STATIONS_UPDATE: 'Create, update, and delete bar stations',
+
+  DEVICES_READ: 'Read paired bar devices and open device pairing codes',
+  DEVICES_UPDATE: 'Create device pairing codes, configure and revoke bar devices',
 } satisfies Record<Permission, string>;
 
 export type PermissionName = keyof typeof PERMISSION_DESCRIPTIONS;

@@ -20,7 +20,14 @@ export async function countUsage(db: Db, workspaceId: string, key: LimitKey): Pr
       return db.signage.count({ where: { workspaceId } });
     case 'apiKeys':
       return db.workspaceApiKey.count({ where: { workspaceId, revoked: false, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } });
+    case 'devices':
+      return db.workspaceDevice.count({ where: { workspaceId, ...activeDeviceWhere() } });
   }
+}
+
+/** Devices that count: neither revoked nor expired (the same definition as `usage.devices` of the instance API). */
+export function activeDeviceWhere(now = new Date()) {
+  return { revokedAt: null, expiresAt: { gt: now } } satisfies Prisma.WorkspaceDeviceWhereInput;
 }
 
 /** All counts, sequentially (`db` may be a transaction client). */

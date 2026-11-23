@@ -201,7 +201,8 @@
       "label": "Warteschlange filtern",
       "all": "Alle",
       "mineFirst": "Eigene zuerst",
-      "mineOnly": "Nur eigene"
+      "mineOnly": "Nur eigene",
+      "station": "Meine Station"
     },
     "queueMine": "Eigene",
     "queueOthers": "Andere",
@@ -210,6 +211,7 @@
     "queueUnnamed": "Ohne Namen",
     "queueInProgressBy": "Wird gemacht von {{names}}",
     "queueNoOwnEntries": "Keine eigenen Einträge",
+    "queueNoStationEntries": "Keine Einträge für deine Station",
     "queueDone": "Erledigt",
     "queueStart": "Wird gemacht",
     "queueStop": "Zurück in die Warteschlange",

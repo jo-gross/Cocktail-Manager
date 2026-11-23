@@ -15,10 +15,15 @@ in `lib/api/controllers/entitlements.ts`, UI in `components/plan/`. See also [In
 ## Snapshots and pushes
 
 The snapshot is the `SnapshotWire` of the contract (`contracts/instance-api.openapi.yaml` of the control plane):
-`version`, `hash`, `planKey`, `planName` (de/en), `status`, `limits` (all six keys, `null` = unlimited), `features`,
-`billing` (`portal` or `contact`), `nextChangeAt` and `scheduledEnd`. Validation is forward compatible: every known
-field is required and strictly typed (otherwise `400 VALIDATION_ERROR`), while unknown top-level fields and unknown
-limit keys of a newer control plane are stripped. The stored `hash` is always the one the control plane sent.
+`version`, `hash`, `planKey`, `planName` (de/en), `status`, `limits` (the six keys of the first contract plus the
+optional `devices`, `null` = unlimited), `features`, `billing` (`portal` or `contact`), `nextChangeAt` and
+`scheduledEnd`. Validation is forward compatible: every known field is required and strictly typed (otherwise
+`400 VALIDATION_ERROR`), while unknown top-level fields and unknown limit keys of a newer control plane are stripped.
+The stored `hash` is always the one the control plane sent.
+
+`limits.devices` came with bar devices and may be missing (older control planes, which also leave out the feature
+`devices`). A missing key is unlimited, like `null`, stays absent in the stored snapshot and in the plan endpoint, and
+never counts as an unreadable field. This matches the resolver of the control plane.
 
 `scheduledEnd` is the only field that may be missing (older control planes); a missing field counts as `null`. When
 present it is `null` or `{ at, planKey, planName: { de, en } }`, strictly typed: the subscription was cancelled and
@@ -83,6 +88,8 @@ Every guard answers `402` through the usual error envelope; the details are in `
 | `signageScreens` | `PUT admin/signage`, `POST admin/signage/slides`, `POST admin/signage/slides/guest-menu` (a format gets its screen on first use), backup import, template apply | count before/after |
 | `api` (feature) | `POST api-keys`; requests with a workspace API key answer `402 PLAN_FEATURE_MISSING` while the plan lacks `api` (keys stay stored and work again with the feature) | feature |
 | `apiKeys` (active keys) | `POST api-keys` | +1 before writing |
+| `devices` (feature) | `POST devices/pairing-codes`, `POST devices/pair-browser`, `POST /api/device/pair`; requests of bar devices answer `402 PLAN_FEATURE_MISSING` while the plan lacks `devices` (devices stay paired and work again with the feature, see [Bar devices](DEVICES.md#plans)) | feature |
+| `devices` (devices neither revoked nor expired) | `POST devices/pairing-codes`, `POST devices/pair-browser`, `POST /api/device/pair` (inside the pairing transaction; a refusal consumes nothing) | +1 before writing |
 | `statistics.advanced` (feature) | every operation under `statistics/advanced/**` (reads and saved sets); the basic statistics stay open | feature |
 | `branding.remove` (feature) | no refusal: without it the public menu page (`/m/…`), the guest menu PDF/print HTML and the table tent show "Powered by Cocktail-Manager" | feature |
 | `freeWorkspacesPerOwner` | `POST /api/v1/workspaces` | see below |
@@ -102,7 +109,7 @@ lock.
 
 ### `freeWorkspacesPerOwner`
 
-The wire snapshot has no field for it (its `limits` hold the six workspace keys only), so the app reads the instance
+The wire snapshot has no field for it (its `limits` hold the workspace keys only), so the app reads the instance
 value from `ENTITLEMENTS_FREE_WORKSPACES_PER_OWNER`. It applies only in `managed` mode and after a default was pushed.
 A workspace counts as free when the user owns it and it runs on the default plan: no own snapshot, or one with the
 `planKey` of the default. Template and demo workspaces do not count. The limit refuses with
@@ -110,8 +117,9 @@ A workspace counts as free when the user owns it and it runs on the default plan
 
 ## Status
 
-Checked centrally in `withWorkspacePermission` and `withWorkspaceSession` after authentication, for sessions and
-workspace API keys. The instance master key (operator access of the control plane) is not checked.
+Checked centrally in `withWorkspacePermission` and `withWorkspaceSession` after authentication, for sessions,
+workspace API keys and bar devices. The instance master key (operator access of the control plane) is not checked.
+Open event streams of a bar device end with the status code (`event: revoked`) once the periodic check sees it.
 
 | Status | Rule |
 | --- | --- |
@@ -141,9 +149,10 @@ exports. `READ_ONLY` keeps all public pages working.
 
 Every workspace operation documents its `402` with the codes it can answer (`lib/entitlements/openapi.ts`, read by the
 OpenAPI generator): the limits and features of the guarded write paths, `WORKSPACE_READ_ONLY`/`WORKSPACE_SUSPENDED` unless
-the route is exempt, and `PLAN_FEATURE_MISSING` (`api`) for workspace API keys. Not in the OpenAPI document and therefore
-documented only here: `POST /api/v1/workspaces`, `POST /api/v1/workspaces/join`, the backup export/import and the
-public signage feed.
+the route is exempt, `PLAN_FEATURE_MISSING` (`api`) for workspace API keys and `PLAN_FEATURE_MISSING` (`devices`) for
+bar devices on operations with a device tier. Not in the OpenAPI document and therefore documented only here:
+`POST /api/v1/workspaces`, `POST /api/v1/workspaces/join`, the backup export/import, the public signage feed and
+`POST /api/device/pair` (402 `PLAN_FEATURE_MISSING` and `PLAN_LIMIT_REACHED` with `key: "devices"`).
 
 ## Workspace plan for the UI
 
@@ -164,7 +173,8 @@ neither the plan nor announcements, so a self-hosted instance makes no request p
   `all: true` on `POST cocktails/export/json` and `POST calculations/export/json`) and "Workspace verlassen" (`POST
   leave`; not for the last owner, nor in externally managed workspaces, like the users page). Admins also reach the
   settings pages *Data* (full backup) and *Danger zone*; with `billing: portal` it offers "Abo verwalten".
-- `PlanCard` on the general settings page: plan name, status, usage against the limits, features and "Abo verwalten"
+- `PlanCard` on the general settings page: plan name, status, usage against the limits (bar devices only when the plan
+  includes them, "x von y Geräten"), features and "Abo verwalten"
   (`billing: portal`) or a contact hint (`billing: contact`). With `scheduledEnd` it shows "Dein Abo endet am … Danach
   gilt …" instead of the generic "Nächste Änderung am …" line of `nextChangeAt`. The end date is shown in
   `Europe/Berlin`, like the mail and the portal of the control plane; `nextChangeAt` stays in the browser's time zone.
@@ -245,8 +255,10 @@ access logs of the app.
   spellings, invalid keys, env).
 - Integration: `lib/__tests__/api/v1/entitlements.integration.test.ts` (pushes, idempotency, validation, auth, every
   guard at the limit boundary, imports, parallel creates, statuses, API keys, `freeWorkspacesPerOwner`, branding,
-  unreadable stored snapshots, `ENTITLEMENTS_MODE=off`: the response bodies of representative routes, public outputs
-  and the table tent stay identical with restrictive snapshots and announcements stored, and no statement touches the
-  entitlement or announcement tables), `lib/__tests__/api/v1/portalHandoff.integration.test.ts` (owner token verifies with the
+  unreadable stored snapshots, `ENTITLEMENTS_MODE=off`: the response bodies of representative routes, public outputs,
+  the table tent and the requests of a bar device stay identical with restrictive snapshots and announcements stored,
+  and no statement touches the entitlement or announcement tables; bar devices pair and work without the feature and
+  over a zero limit), `lib/__tests__/api/v1/devices.integration.test.ts` (devices in managed mode: feature, limit,
+  downgrade, `READ_ONLY` and `SUSPENDED` also on open streams), `lib/__tests__/api/v1/portalHandoff.integration.test.ts` (owner token verifies with the
   public key, claims and lifetime, refused roles, unverified email, API key and master key, other tenants, availability
   per mode and env, `READ_ONLY` and `SUSPENDED`, audit without the token).

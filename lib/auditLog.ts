@@ -1,9 +1,18 @@
 import { Prisma } from '@generated/prisma/client';
 import { diff, Diff } from 'deep-diff';
 import type { AppPrismaClient } from '../prisma/prisma';
-import { actorUserId } from './http/requestAuth';
+import { actorUserId, type Actor } from './http/requestAuth';
 
 type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE';
+
+/** Who made a change: a user id (the master key and devices map to `null`), or an `Actor` (person or bar device). */
+export type AuditActor = string | undefined | Actor;
+
+/** `userId`/`deviceId` columns of an entry; `deviceId` is only written for devices. */
+function actorColumns(actor: AuditActor): { userId: string | null; deviceId?: string } {
+  if (actor && typeof actor === 'object') return { userId: actor.userId, ...(actor.deviceId ? { deviceId: actor.deviceId } : {}) };
+  return { userId: actorUserId(actor) };
+}
 
 // ────────────── COCKTAIL RECIPE SNAPSHOTS ──────────────
 
@@ -432,7 +441,7 @@ function buildSnapshot(entityType: string, data: Record<string, unknown> | null)
 export async function createLog(
   tx: Prisma.TransactionClient | AppPrismaClient,
   workspaceId: string,
-  userId: string | undefined,
+  actor: AuditActor,
   entityType: string,
   entityId: string,
   action: AuditAction,
@@ -463,7 +472,7 @@ export async function createLog(
   await tx.auditLog.create({
     data: {
       workspaceId,
-      userId: actorUserId(userId),
+      ...actorColumns(actor),
       entityType,
       entityId,
       action,
@@ -481,7 +490,7 @@ export async function createLog(
 export async function createCocktailRecipeAuditLog(
   tx: Prisma.TransactionClient,
   workspaceId: string,
-  userId: string | undefined,
+  actor: AuditActor,
   entityId: string,
   action: AuditAction,
   oldData: Record<string, unknown> | null,
@@ -511,7 +520,7 @@ export async function createCocktailRecipeAuditLog(
   await tx.auditLog.create({
     data: {
       workspaceId,
-      userId: actorUserId(userId),
+      ...actorColumns(actor),
       entityType: 'CocktailRecipe',
       entityId,
       action,

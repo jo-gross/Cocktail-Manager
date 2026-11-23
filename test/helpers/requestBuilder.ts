@@ -27,6 +27,8 @@ const PLACEHOLDER_IDS: Record<string, string> = {
   slideId: 'slide_test_001',
   tagId: 'tag_test_001',
   stationId: 'station_test_001',
+  deviceId: 'device_test_001',
+  codeId: 'code_test_001',
 };
 
 export function queryFromBasePath(basePath: string): Record<string, string> {

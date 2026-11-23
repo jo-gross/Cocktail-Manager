@@ -3,6 +3,7 @@ import { MdPlaylistAdd } from 'react-icons/md';
 import React, { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalContext } from '@lib/context/ModalContextProvider';
+import { UserContext } from '@lib/context/UserContextProvider';
 import { FaMinus, FaPlus } from 'react-icons/fa';
 import { Button, ButtonGroup, Loading, Textarea } from '@components/ui';
 
@@ -28,6 +29,7 @@ export default function AddCocktailToQueueModal({
   const [amount, setAmount] = useState(1);
 
   const modalContext = useContext(ModalContext);
+  const userContext = useContext(UserContext);
   return (
     <div className={'space-y-2 pt-4'}>
       <div className={'text-2xl font-bold'}>{t('cocktail:addToQueueTitle', { name: cocktailName })}</div>
@@ -78,6 +80,7 @@ export default function AddCocktailToQueueModal({
             cocktailId: cocktailId,
             notes: notes,
             amount: amount,
+            stationId: userContext.queueStationId,
             setSubmitting: setSubmittingQueue,
             onSuccess: () => {
               modalContext.closeModal();

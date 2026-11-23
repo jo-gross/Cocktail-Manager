@@ -618,6 +618,7 @@ export const guestMenusActiveExtrasApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'read',
       tags: [ApiTags.guestMenusCore],
       summary: 'Cocktails only on the active guest menu',
       description:

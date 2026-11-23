@@ -8,11 +8,18 @@
 import { z } from '@lib/openapi/zod';
 import type { EntitlementsMode } from '@lib/instance/config';
 
-export const LIMIT_KEYS = ['cocktails', 'members', 'calculations', 'guestMenusPublished', 'signageScreens', 'apiKeys'] as const;
+export const LIMIT_KEYS = ['cocktails', 'members', 'calculations', 'guestMenusPublished', 'signageScreens', 'apiKeys', 'devices'] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 
+/**
+ * Limit keys that came after the first contract and are optional on the wire: older control planes do not send them
+ * (and leave out the matching feature, so the plan offers nothing they would limit). A missing key is unlimited, like
+ * `null`, and never counts as an invalid field.
+ */
+export const OPTIONAL_LIMIT_KEYS: readonly LimitKey[] = ['devices'];
+
 /** Feature keys the app checks. The snapshot may carry more (`templates:<key>`, `beta:<flag>`); they are stored as is. */
-export const FEATURE_KEYS = ['statistics.advanced', 'signage', 'api', 'branding.remove'] as const;
+export const FEATURE_KEYS = ['statistics.advanced', 'signage', 'api', 'branding.remove', 'devices'] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 /** Instance-wide limit from the default; not part of the wire snapshot (see docs/ENTITLEMENTS.md). */
@@ -35,6 +42,9 @@ export const SnapshotLimitsSchema = z
     guestMenusPublished: LimitValue.openapi({ description: 'Guest menus with a published version.' }),
     signageScreens: LimitValue.openapi({ description: 'Configured monitor formats.' }),
     apiKeys: LimitValue.openapi({ description: 'Workspace API keys that are neither revoked nor expired.' }),
+    devices: LimitValue.optional().openapi({
+      description: 'Paired bar devices that are neither revoked nor expired. Optional: older control planes do not send it (unlimited).',
+    }),
   })
   .openapi('EntitlementLimits', { description: 'Complete limit set; `null` means unlimited.' });
 
@@ -138,10 +148,11 @@ export function readStoredSnapshot(value: unknown, columns: { version?: number; 
   const status = field('status', shape.status, 'ACTIVE');
   const rawLimits = record.limits && typeof record.limits === 'object' && !Array.isArray(record.limits) ? (record.limits as Record<string, unknown>) : {};
   const limits = Object.fromEntries(
-    LIMIT_KEYS.map((key) => {
+    LIMIT_KEYS.flatMap((key) => {
+      if (OPTIONAL_LIMIT_KEYS.includes(key) && rawLimits[key] === undefined) return [];
       const parsed = LimitValue.safeParse(rawLimits[key]);
       if (!parsed.success) invalidFields.push(`limits.${key}`);
-      return [key, parsed.success ? parsed.data : null];
+      return [[key, parsed.success ? parsed.data : null]];
     }),
   ) as SnapshotLimits;
   const features = Array.isArray(record.features)

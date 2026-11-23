@@ -154,6 +154,15 @@ describe('CardGroupList', () => {
     expect(html).toContain('>Show all</button>');
   });
 
+  it('ONLY without allowShowAll and without a matching group shows the hint only (bar devices)', async () => {
+    const card = { ...CARD, groups: CARD.groups.filter((entry) => entry.id !== 'c') };
+    const html = await render(input('ONLY', ['tiki'], false), { card });
+    expect(groupsOf(html)).toEqual([]);
+    expect(html).toContain('No group on this card belongs to the chosen station.');
+    expect(html).not.toContain('<button');
+    expect(html).not.toContain('Only on guest menu');
+  });
+
   it('keeps the empty-card message', async () => {
     const card = { ...CARD, groups: [] };
     for (const mode of ['ALL', 'ONLY'] as const) {

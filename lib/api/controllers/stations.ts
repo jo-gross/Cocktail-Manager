@@ -3,12 +3,14 @@
  *
  * All writes take the `stations` workspace lock first: the name uniqueness (ignoring case), the cap of
  * `MAX_STATIONS` and the dense `sortOrder` (0…n-1) are read-then-write rules. State changes write a `BarStation`
- * audit log in the same transaction.
+ * audit log in the same transaction. Changing or deleting a station notifies the bar devices of the workspace, which
+ * show its name and colour and filter by it.
  */
 import prisma from '../../../prisma/prisma';
 import { createLog } from '@lib/auditLog';
 import { ApiError } from '@lib/http/ApiError';
 import { lockWorkspaceScope, runTx, type Db, type Tx } from '@lib/db/tx';
+import { notifyDeviceEvent } from '@lib/events/notify';
 import { MAX_STATIONS, stationNameKey } from '@lib/stations/stationRules';
 import type { Prisma, User, Workspace } from '@generated/prisma/client';
 import type { DeletionResult } from '@lib/schemas/common';
@@ -89,6 +91,7 @@ export async function updateStation(workspace: Workspace, user: User, stationId:
 
     const after = await tx.barStation.findFirstOrThrow({ where: { id: stationId, workspaceId: workspace.id }, include: stationInclude });
     await createLog(tx, workspace.id, user.id, 'BarStation', stationId, 'UPDATE', auditSnapshot(before), auditSnapshot(after));
+    await notifyDeviceEvent(tx, workspace.id, null);
     return after;
   });
   return toStationDto(updated);
@@ -109,6 +112,7 @@ export async function deleteStation(workspace: Workspace, user: User, stationId:
       stations.filter((station) => station.id !== stationId),
     );
     await createLog(tx, workspace.id, user.id, 'BarStation', stationId, 'DELETE', { ...auditSnapshot(before), groupCount: before._count.groups }, null);
+    await notifyDeviceEvent(tx, workspace.id, null);
   });
   return { count: 1 };
 }

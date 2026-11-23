@@ -1,14 +1,11 @@
 /**
  * Queue origin, exact consumption, ETag and live events (device-access plan, stage 1).
  */
-import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client } from 'pg';
-import type { NextApiRequest, NextApiResponse } from 'next';
 import prisma from '../../../../prisma/prisma';
 import { addHandler, collectionHandler as queueHandler, itemHandler as queueItemHandler, removeHandler } from '@lib/api/v1/queue';
 import { cocktailsAddHandler } from '@lib/api/v1/statistics';
-import { workspaceEventsHandler } from '@lib/api/v1/events';
 import { itemHandler as cocktailItemHandler } from '@lib/api/v1/cocktails';
 import { itemHandler as workspaceItemHandler } from '@lib/api/v1/workspace';
 import { loadQueueSnapshot } from '@lib/api/controllers/queue';
@@ -18,6 +15,7 @@ import { getWorkspaceEventHub } from '@lib/events/stream';
 import { runTx } from '@lib/db/tx';
 import { seedApiKey } from '@test/helpers/dbFixtures';
 import { sessionCookie } from '@test/helpers/authFixtures';
+import { openStream } from '@test/helpers/eventStream';
 import { callAs, dataOf, errorCodeOf, roleUser, seedTenantPair } from '@test/helpers/scenario';
 import { seedContent, seedQueueItems } from '@test/helpers/fixtures/g3';
 import type { QueueItemDto } from '@lib/schemas/queue';
@@ -39,85 +37,6 @@ async function listenRaw(): Promise<{ payloads: string[]; close: () => Promise<v
   await client.connect();
   await client.query('LISTEN cm_events');
   return { payloads, close: () => client.end() };
-}
-
-/** Calls a streaming handler with a request/response pair that records written chunks and can be closed. */
-function openStream(headers: Record<string, string>, workspaceId: string) {
-  const req = Object.assign(new EventEmitter(), { method: 'GET', query: { workspaceId }, headers, body: undefined }) as unknown as NextApiRequest;
-  const chunks: string[] = [];
-  const state = { status: 200, headers: {} as Record<string, unknown>, headersSent: false, ended: false, json: undefined as unknown };
-  const emitter = new EventEmitter();
-  const res = Object.assign(emitter, {
-    get statusCode() {
-      return state.status;
-    },
-    set statusCode(code: number) {
-      state.status = code;
-    },
-    get headersSent() {
-      return state.headersSent;
-    },
-    status(code: number) {
-      state.status = code;
-      return res;
-    },
-    setHeader(name: string, value: unknown) {
-      state.headers[name.toLowerCase()] = value;
-      return res;
-    },
-    getHeader: (name: string) => state.headers[name.toLowerCase()],
-    removeHeader: (name: string) => delete state.headers[name.toLowerCase()],
-    writeHead(code: number, values: Record<string, unknown>) {
-      state.status = code;
-      for (const [name, value] of Object.entries(values)) state.headers[name.toLowerCase()] = value;
-      state.headersSent = true;
-      return res;
-    },
-    flushHeaders() {
-      state.headersSent = true;
-    },
-    write(chunk: string) {
-      chunks.push(chunk);
-      return true;
-    },
-    json(data: unknown) {
-      state.json = data;
-      state.headersSent = true;
-      res.end();
-      return res;
-    },
-    end() {
-      if (state.ended) return res;
-      state.ended = true;
-      state.headersSent = true;
-      emitter.emit('close');
-      return res;
-    },
-  }) as unknown as NextApiResponse;
-
-  const done = Promise.resolve(workspaceEventsHandler(req, res)).then(async () => {
-    if (process.env.API_COVERAGE_FILE) {
-      const { recordInvocation } = await import('@test/helpers/apiCoverage');
-      await recordInvocation(workspaceEventsHandler, 'GET', state.status);
-    }
-  });
-  const events = (name: string) =>
-    chunks
-      .join('')
-      .split('\n\n')
-      .filter((block) => block.startsWith(`event: ${name}\n`))
-      .map((block) => JSON.parse(block.split('\ndata: ')[1]!));
-  return {
-    state,
-    chunks,
-    done,
-    events,
-    /** The client goes away. */
-    close: async () => {
-      emitter.emit('close');
-      await done;
-    },
-  };
 }
 
 describe('queue origin and "in progress by"', () => {

@@ -25,6 +25,7 @@ import { fetchWorkspaceSettingsSafe } from '@lib/network/workspaces';
 import { compareCardsForBarDay, findActiveCard, getBarDayNow, getCardDateKey } from '@lib/cards/activeCard';
 import { DEFAULT_WORKSPACE_TIMEZONE, getWorkspaceTimezone } from '@lib/workspace/workspaceLocaleSettings';
 import type { CardDto, CardSummaryDto } from '@lib/schemas/cards';
+import type { WorkspaceSettingsDto } from '@lib/schemas/workspace';
 import type { GuestMenuExtrasDto } from '@lib/schemas/guestMenus';
 import { getActiveGuestMenuExtras } from '@lib/network/guestMenus';
 import { tourTarget } from '@lib/tours/targets';
@@ -38,6 +39,8 @@ import { QueuePanel } from '@components/queue/QueuePanel';
 import { QueueViewOptions } from '@components/queue/QueueViewOptions';
 import { useLiveQueue } from '@components/queue/useLiveQueue';
 import { useQueueView } from '@components/queue/useQueueView';
+import { useIdleReturn, useWakeLock } from '@components/devices/useKiosk';
+import { deviceCapabilities } from '@lib/devices/clientMode';
 import {
   Button,
   Card,
@@ -65,6 +68,12 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   // Effective offline state - true when network is unavailable or manually in offline mode
   const isOffline = !isOnline || isOfflineMode;
 
+  // Paired bar device (docs/DEVICES.md): its configuration drives stations, queue filter, language and theme; view
+  // settings stay in this browser. What it may do follows its access.
+  const device = userContext.device;
+  const isDevice = device !== undefined;
+  const capabilities = device ? deviceCapabilities(device.device.access) : { canQueue: true, canWorkQueue: true };
+
   // Set by user settings
 
   const [showImage, setShowImage] = useState(false);
@@ -89,14 +98,18 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   const [dayStartTime, setDayStartTime] = useState<string | undefined>(undefined);
   const [workspaceTimezone, setWorkspaceTimezone] = useState<string>(DEFAULT_WORKSPACE_TIMEZONE);
 
+  const deviceSettings = device?.workspace.settings;
   useEffect(() => {
-    fetchWorkspaceSettingsSafe(workspaceId, (settings) => {
+    const apply = (settings: WorkspaceSettingsDto) => {
       if (settings.statisticDayStartTime) {
         setDayStartTime(settings.statisticDayStartTime);
       }
       setWorkspaceTimezone(getWorkspaceTimezone(settings));
-    });
-  }, [workspaceId]);
+    };
+    // A device reads the settings of its bar with its configuration (it may not read GET /settings).
+    if (deviceSettings) apply(deviceSettings as WorkspaceSettingsDto);
+    else fetchWorkspaceSettingsSafe(workspaceId, apply);
+  }, [workspaceId, deviceSettings]);
 
   // Logical "today" (bar day) as YYYY-MM-DD, accounting for the workspace timezone and day start time
   const logicalToday = getBarDayNow(new Date(), workspaceTimezone, dayStartTime).date;
@@ -164,9 +177,18 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
       ? guestMenuExtras.extras
       : undefined;
 
-  // Stations: which groups of the card are shown, highlighted and open (choice per workspace in this browser)
-  const stationView = useStationView(typeof workspaceId === 'string' ? workspaceId : undefined);
+  // Stations: which groups of the card are shown, highlighted and open (choice per workspace in this browser, or the
+  // configuration of the device)
+  const stationView = useStationView(typeof workspaceId === 'string' ? workspaceId : undefined, device);
   const cardGroupDisplay = useCardGroupDisplay(selectedCard, stationView.stations, stationView.display);
+
+  // New queue entries of a person are recorded for their first chosen station (a device records its own).
+  const firstStationId = isDevice ? null : (stationView.activeStationIds[0] ?? null);
+  const { setQueueStationId } = userContext;
+  useEffect(() => {
+    setQueueStationId(firstStationId);
+    return () => setQueueStationId(null);
+  }, [firstStationId, setQueueStationId]);
 
   // Prefetch complete card data and cocktails for offline use
   useEffect(() => {
@@ -219,7 +241,9 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
     }
   }, [cocktailCards, router, selectedCardId, workspaceId, workspaceTimezone, dayStartTime]);
 
-  const initialSettingsSyncDone = useRef(false);
+  // View settings are taken over once per person or device.
+  const syncedSettingsOwner = useRef<string | null>(null);
+  const settingsOwner = device ? `device:${device.device.id}` : userContext.user ? `user:${userContext.user.id}` : null;
 
   const toggleBooleanSetting = useCallback(
     (key: Setting, current: boolean, setter: (value: boolean) => void) => {
@@ -231,13 +255,13 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   );
 
   useEffect(() => {
-    if (!userContext.user) {
-      initialSettingsSyncDone.current = false;
+    if (!settingsOwner) {
+      syncedSettingsOwner.current = null;
       return;
     }
-    if (initialSettingsSyncDone.current) return;
+    if (syncedSettingsOwner.current === settingsOwner) return;
 
-    const settings = userContext.user.settings;
+    const settings = userContext.viewSettings;
     setShowImage(settings?.find((s) => s.setting == Setting.showImage)?.value == 'true');
     setShowTags(settings?.find((s) => s.setting == Setting.showTags)?.value == 'true');
     setLessItems(settings?.find((s) => s.setting == Setting.lessItems)?.value == 'true');
@@ -249,8 +273,8 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
     setShowRating(settings?.find((s) => s.setting == Setting.showRating)?.value == 'true');
     setShowSettingsAtBottom(settings?.find((s) => s.setting == Setting.showSettingsAtBottom)?.value == 'true');
     setShowGuestMenuExtras(settings?.find((s) => s.setting == Setting.showGuestMenuExtras)?.value == 'true');
-    initialSettingsSyncDone.current = true;
-  }, [userContext.user?.id]);
+    syncedSettingsOwner.current = settingsOwner;
+  }, [settingsOwner, userContext.viewSettings]);
 
   // ========================
   // Clock
@@ -266,8 +290,9 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
 
   // ========================
   // Queue (components/queue): live list, panel settings and the panel itself
-  const queueView = useQueueView(workspaceId as string | undefined);
-  const liveQueue = useLiveQueue(workspaceId as string | undefined, showStatisticActions && !isOffline);
+  const queueView = useQueueView(workspaceId as string | undefined, stationView.activeStationIds);
+  // A device keeps the stream open in any case: it also carries its revocation and configuration changes.
+  const liveQueue = useLiveQueue(workspaceId as string | undefined, (showStatisticActions || isDevice) && !isOffline);
   const showQueuePanel = showStatisticActions && liveQueue.items.length > 0 && !isOffline;
   // ========================
 
@@ -278,6 +303,19 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   const [showLayoutOptions, setShowLayoutOptions] = useState(false);
 
   const [isMenuExpanded, setIsMenuExpanded] = useState(false);
+
+  // Kiosk comfort on devices: keep the screen on; after 10 minutes without interaction back to the active card.
+  useWakeLock(device?.device.keepAwake === true && !isOffline);
+  useIdleReturn(isDevice, () => {
+    modalContext.closeAllModals();
+    setIsMenuExpanded(false);
+    const activeCardId = findActiveCard(cocktailCards, new Date(), { timezone: workspaceTimezone, dayStartTime })?.id;
+    if (activeCardId && activeCardId !== selectedCardId) {
+      setSelectedCardId(activeCardId);
+      void router.replace({ pathname: '/workspaces/[workspaceId]', query: { card: activeCardId, workspaceId } }, undefined, { shallow: true });
+    }
+    window.scrollTo({ top: 0 });
+  });
   /* ───── Click‑Outside Detection ───── */
   useEffect(() => {
     if (!isMenuExpanded) return;
@@ -434,6 +472,7 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
               header={showTime ? timeComponent : undefined}
               onSelectCocktail={selectedCardId == 'search' || selectedCardId == undefined ? setSelectedCocktail : undefined}
               onRatingsChanged={handleCocktailCardRefresh}
+              canWorkQueue={capabilities.canWorkQueue}
             />
           ) : (
             <></>
@@ -588,28 +627,30 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
                           }}
                         />
                       </Label>
-                      <Label className="flex-row items-center justify-between">
-                        <LabelText className="font-bold">{t('nav:order')}</LabelText>
-                        <Radio
-                          name="card-radio"
-                          value={'order'}
-                          checked={selectedCardId == 'order'}
-                          readOnly={true}
-                          onClick={() => {
-                            setSelectedCardId('order');
-                            router
-                              .replace(
-                                {
-                                  pathname: '/workspaces/[workspaceId]',
-                                  query: { card: 'order', workspaceId: workspaceId },
-                                },
-                                undefined,
-                                { shallow: true },
-                              )
-                              .then();
-                          }}
-                        />
-                      </Label>
+                      {capabilities.canQueue ? (
+                        <Label className="flex-row items-center justify-between">
+                          <LabelText className="font-bold">{t('nav:order')}</LabelText>
+                          <Radio
+                            name="card-radio"
+                            value={'order'}
+                            checked={selectedCardId == 'order'}
+                            readOnly={true}
+                            onClick={() => {
+                              setSelectedCardId('order');
+                              router
+                                .replace(
+                                  {
+                                    pathname: '/workspaces/[workspaceId]',
+                                    query: { card: 'order', workspaceId: workspaceId },
+                                  },
+                                  undefined,
+                                  { shallow: true },
+                                )
+                                .then();
+                            }}
+                          />
+                        </Label>
+                      ) : null}
                       <Divider>
                         {t('manage:overview.cards')}
                         {loadingCards && <UiLoading size="xs" />}
@@ -619,7 +660,7 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
                       ) : cocktailCards.length == 0 ? (
                         <div className={'flex items-center justify-between'}>
                           <div>{t('entity:noCards')}</div>
-                          <Link href={`/workspaces/${workspaceId}/manage/cards/create`}>
+                          <Link href={`/workspaces/${workspaceId}/manage/cards/create`} className={isDevice ? 'hidden' : undefined}>
                             <Button type="button" variant="outline" shape="square" size="sm" className="border-primary text-primary hover:bg-primary/10">
                               <FaPlus />
                             </Button>
@@ -800,7 +841,7 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
                       </div>
                     </div>
 
-                    {stationView.stations.length > 0 ? (
+                    {stationView.stations.length > 0 && !stationView.fromDevice ? (
                       <>
                         <Divider />
                         <StationViewOptions stations={stationView.stations} preference={stationView.preference} setPreference={stationView.setPreference} />
@@ -868,11 +909,15 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
                         </FormControl>
                       </div>
                     </div>
-                    <Divider />
-                    <Tooltip tip={isOffline ? t('common:offlineUnavailable') : undefined} className="self-center">
-                      <ThemeChanger disabled={isOffline} />
-                    </Tooltip>
-                    {isOffline && <span className="text-xs text-warning">{t('common:offlineUnavailable')}</span>}
+                    {isDevice ? null : (
+                      <>
+                        <Divider />
+                        <Tooltip tip={isOffline ? t('common:offlineUnavailable') : undefined} className="self-center">
+                          <ThemeChanger disabled={isOffline} />
+                        </Tooltip>
+                        {isOffline && <span className="text-xs text-warning">{t('common:offlineUnavailable')}</span>}
+                      </>
+                    )}
                   </div>
                 </div>
                 {isDropdownScrollable && (
@@ -901,7 +946,7 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
                 <></>
               )}
             </>
-            {isOffline ? (
+            {isDevice ? null : isOffline ? (
               <Tooltip tip={t('common:offlineUnavailable')}>
                 <Button type="button" shape="square" variant="primary" className="rounded-xl md:h-12 md:min-h-12 md:w-12 md:px-0" disabled>
                   <BsFillGearFill />

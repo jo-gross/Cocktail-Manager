@@ -62,6 +62,8 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
   const [availabilitySaving, setAvailabilitySaving] = useState(false);
 
   const unavailable = isCocktailUnavailable(loadedCocktail?.unavailableUntil);
+  // Bar devices read and book; history (audit log), exports and new ratings need a personal sign-in.
+  const isDevice = userContext.device !== undefined;
   const toggleAvailability = useCallback(async () => {
     if (!workspaceId || !loadedCocktail) return;
     setAvailabilitySaving(true);
@@ -142,7 +144,8 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
     fetchCocktail(workspaceId, props.cocktailId, setLoadedCocktail, setLoading);
     fetchCocktailRatings(workspaceId, props.cocktailId, setCocktailRatings, setRatingsLoading, setRatingsError);
 
-    // Check if Chromium service is available
+    // Check if Chromium service is available (exports are not offered on bar devices)
+    if (isDevice) return;
     fetch('/api/chromium-status')
       .then((res) => res.json())
       .then((data) => {
@@ -152,7 +155,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
         console.error('Error checking Chromium status:', error);
         setChromiumAvailable(false);
       });
-  }, [props.cocktailId, workspaceId]);
+  }, [props.cocktailId, workspaceId, isDevice]);
 
   const [amountAdjustment, setAmountAdjustment] = useState<number>(100);
 
@@ -223,17 +226,19 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                 </Button>
               </Tooltip>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              shape="square"
-              title={t('common:showHistory')}
-              onClick={() =>
-                modalContext.openModal(<AuditLogHistoryModal entityType={'CocktailRecipe'} entityId={loadedCocktail.id} entityName={loadedCocktail.name} />)
-              }
-            >
-              <FaHistory />
-            </Button>
+            {isDevice ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                shape="square"
+                title={t('common:showHistory')}
+                onClick={() =>
+                  modalContext.openModal(<AuditLogHistoryModal entityType={'CocktailRecipe'} entityId={loadedCocktail.id} entityName={loadedCocktail.name} />)
+                }
+              >
+                <FaHistory />
+              </Button>
+            )}
             <>
               {userContext.isUserPermitted(Role.MANAGER) && (
                 <Link href={`/workspaces/${workspaceId}/manage/cocktails/${loadedCocktail.id}`}>
@@ -515,19 +520,21 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                         <></>
                       )}
                       <div className={'flex-grow'}></div>
-                      <Button
-                        type={'button'}
-                        variant="outline"
-                        size="sm"
-                        className="print:hidden"
-                        onClick={() =>
-                          modalContext.openModal(
-                            <AddCocktailRatingModal cocktailId={props.cocktailId} cocktailName={loadedCocktail.name} onCreated={refreshRatings} />,
-                          )
-                        }
-                      >
-                        <FaPlus /> {t('cocktail:addRating')}
-                      </Button>
+                      {isDevice ? null : (
+                        <Button
+                          type={'button'}
+                          variant="outline"
+                          size="sm"
+                          className="print:hidden"
+                          onClick={() =>
+                            modalContext.openModal(
+                              <AddCocktailRatingModal cocktailId={props.cocktailId} cocktailName={loadedCocktail.name} onCreated={refreshRatings} />,
+                            )
+                          }
+                        >
+                          <FaPlus /> {t('cocktail:addRating')}
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>

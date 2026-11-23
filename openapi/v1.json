@@ -45,6 +45,12 @@
         "in": "cookie",
         "name": "better-auth.session_token",
         "description": "Logged-in user session (browser cookie). Used by the few workspace-member operations that act on the caller's own identity (e.g. leaving a workspace, creating/revoking API keys) and therefore do NOT accept API keys — neither a workspace key nor the instance master key."
+      },
+      "DeviceCookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "cm-device",
+        "description": "Paired bar device (httpOnly browser cookie set by `POST /api/device/pair`), bound to one workspace. Accepted only by the operations that name a device tier (`x-device-tier`: `read` < `order` < `bar` < `manage`); every other operation answers 401. A personal session takes precedence over the device cookie."
       }
     },
     "schemas": {
@@ -110,7 +116,9 @@
           "BACKUPS_EXPORT",
           "BACKUPS_IMPORT",
           "STATIONS_READ",
-          "STATIONS_UPDATE"
+          "STATIONS_UPDATE",
+          "DEVICES_READ",
+          "DEVICES_UPDATE"
         ],
         "description": "Granular API-key permission scopes. See Authentication → Permissions for the full matrix."
       },
@@ -828,6 +836,15 @@
             "minimum": 0,
             "maximum": 1000000000,
             "description": "Workspace API keys that are neither revoked nor expired."
+          },
+          "devices": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "Paired bar devices that are neither revoked nor expired. Optional: older control planes do not send it (unlimited)."
           }
         },
         "required": [
@@ -1062,6 +1079,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "Workspace API keys that are neither revoked nor expired."
+          },
+          "devices": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Paired bar devices that are neither revoked nor expired."
           }
         },
         "required": [
@@ -1070,7 +1092,8 @@
           "calculations",
           "guestMenusPublished",
           "signageScreens",
-          "apiKeys"
+          "apiKeys",
+          "devices"
         ]
       },
       "InstanceEntitlementRef": {
@@ -2691,7 +2714,7 @@
             "items": {
               "$ref": "#/components/schemas/Permission"
             },
-            "maxItems": 60,
+            "maxItems": 62,
             "description": "Permission scopes to grant the key (duplicates are ignored)."
           }
         },
@@ -2725,6 +2748,22 @@
           },
           "user": {
             "$ref": "#/components/schemas/AuditLogUser"
+          },
+          "device": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "description": "The bar device that made the change (pairing, unpairing). Only present for entries of a device."
           },
           "changes": {
             "description": "Structured diff of the change, or null."
@@ -5440,6 +5479,659 @@
           "phase"
         ],
         "additionalProperties": {}
+      },
+      "Device": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "revoked",
+              "expired"
+            ],
+            "description": "`active`, `revoked` or `expired` (unused for 90 days or older than 365 days)."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "order",
+              "bar",
+              "manage"
+            ],
+            "description": "Effective tier without an operator (`requireOperator` forces `read`)."
+          },
+          "stationIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "baseAccess": {
+            "type": "string",
+            "enum": [
+              "VIEW",
+              "ORDER",
+              "BAR"
+            ]
+          },
+          "requireOperator": {
+            "type": "boolean"
+          },
+          "maxRole": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "MANAGER"
+            ]
+          },
+          "groupMode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "HIGHLIGHT",
+              "ONLY"
+            ]
+          },
+          "allowShowAll": {
+            "type": "boolean"
+          },
+          "queueFilter": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "MINE_FIRST",
+              "MINE_ONLY",
+              "STATION"
+            ]
+          },
+          "autoLockSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "de",
+              "en",
+              null
+            ]
+          },
+          "theme": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "light",
+              "dark",
+              "auto",
+              null
+            ]
+          },
+          "keepAwake": {
+            "type": "boolean"
+          },
+          "pairedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-07-04T12:00:00.000Z",
+            "description": "ISO 8601 timestamp"
+          },
+          "pairedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevicePersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who created the pairing code (or paired the browser); null when removed."
+          },
+          "lastSeenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-07-04T12:00:00.000Z",
+            "description": "Last use (updated at most every 5 minutes)."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-07-04T12:00:00.000Z",
+            "description": "The access ends then unless the device is used (extended daily, at most 365 days after pairing)."
+          },
+          "revokedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "example": "2026-07-04T12:00:00.000Z",
+            "description": "ISO 8601 timestamp"
+          },
+          "userAgent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Browser of the last use."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "access",
+          "stationIds",
+          "baseAccess",
+          "requireOperator",
+          "maxRole",
+          "groupMode",
+          "allowShowAll",
+          "queueFilter",
+          "autoLockSeconds",
+          "language",
+          "theme",
+          "keepAwake",
+          "pairedAt",
+          "pairedBy",
+          "lastSeenAt",
+          "expiresAt",
+          "revokedAt",
+          "userAgent"
+        ]
+      },
+      "DevicePersonRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "description": "A member (id and name, never the email)."
+      },
+      "DeviceUpdateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Display name (1–60 characters), shown as the origin of the device's queue entries.",
+            "example": "Tresen links"
+          },
+          "stationIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 50,
+            "description": "Stations of the device in their order (stations of this workspace); the first one is recorded on its queue entries."
+          },
+          "baseAccess": {
+            "type": "string",
+            "enum": [
+              "VIEW",
+              "ORDER",
+              "BAR"
+            ],
+            "description": "What the device may do without an operator: `VIEW` reads, `ORDER` also queues, `BAR` also works the queue and books (default)."
+          },
+          "requireOperator": {
+            "type": "boolean",
+            "description": "Without an operator the device only reads (operators come with profiles)."
+          },
+          "maxRole": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "MANAGER"
+            ],
+            "description": "Highest role an operator reaches on this device (default MANAGER)."
+          },
+          "groupMode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "HIGHLIGHT",
+              "ONLY"
+            ],
+            "description": "Group display of the bar view: `ALL`, `HIGHLIGHT` or `ONLY` (the stations)."
+          },
+          "allowShowAll": {
+            "type": "boolean",
+            "description": "Whether `ONLY` offers \"show all\"."
+          },
+          "queueFilter": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "MINE_FIRST",
+              "MINE_ONLY",
+              "STATION"
+            ],
+            "description": "Default queue filter: `ALL`, `MINE_FIRST`, `MINE_ONLY` or `STATION`."
+          },
+          "autoLockSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 3600,
+            "description": "Inactivity lock of operators in seconds; null = the default of the bar."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "de",
+              "en",
+              null
+            ],
+            "description": "UI language of the device; null = the browser language."
+          },
+          "theme": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "light",
+              "dark",
+              "auto",
+              null
+            ],
+            "description": "Theme of the device; null = the browser setting."
+          },
+          "keepAwake": {
+            "type": "boolean",
+            "description": "Keep the screen on while the bar view is open (default true)."
+          }
+        }
+      },
+      "RevokeResult": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Number of devices or codes revoked by this call."
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "DevicePairBrowserResult": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "device": {
+            "$ref": "#/components/schemas/Device"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "device"
+        ],
+        "description": "The new device; the answer sets its `cm-device` cookie."
+      },
+      "DevicePairBrowserInput": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/DeviceTemplateInput"
+          }
+        },
+        "required": [
+          "device"
+        ]
+      },
+      "DeviceTemplateInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Display name (1–60 characters), shown as the origin of the device's queue entries.",
+            "example": "Tresen links"
+          },
+          "stationIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 50,
+            "description": "Stations of the device in their order (stations of this workspace); the first one is recorded on its queue entries."
+          },
+          "baseAccess": {
+            "type": "string",
+            "enum": [
+              "VIEW",
+              "ORDER",
+              "BAR"
+            ],
+            "description": "What the device may do without an operator: `VIEW` reads, `ORDER` also queues, `BAR` also works the queue and books (default)."
+          },
+          "requireOperator": {
+            "type": "boolean",
+            "description": "Without an operator the device only reads (operators come with profiles)."
+          },
+          "maxRole": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "MANAGER"
+            ],
+            "description": "Highest role an operator reaches on this device (default MANAGER)."
+          },
+          "groupMode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "HIGHLIGHT",
+              "ONLY"
+            ],
+            "description": "Group display of the bar view: `ALL`, `HIGHLIGHT` or `ONLY` (the stations)."
+          },
+          "allowShowAll": {
+            "type": "boolean",
+            "description": "Whether `ONLY` offers \"show all\"."
+          },
+          "queueFilter": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "MINE_FIRST",
+              "MINE_ONLY",
+              "STATION"
+            ],
+            "description": "Default queue filter: `ALL`, `MINE_FIRST`, `MINE_ONLY` or `STATION`."
+          },
+          "autoLockSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 3600,
+            "description": "Inactivity lock of operators in seconds; null = the default of the bar."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "de",
+              "en",
+              null
+            ],
+            "description": "UI language of the device; null = the browser language."
+          },
+          "theme": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "light",
+              "dark",
+              "auto",
+              null
+            ],
+            "description": "Theme of the device; null = the browser setting."
+          },
+          "keepAwake": {
+            "type": "boolean",
+            "description": "Keep the screen on while the bar view is open (default true)."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "DevicePairingCode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "template": {
+            "$ref": "#/components/schemas/DeviceTemplate"
+          },
+          "maxUses": {
+            "type": "integer"
+          },
+          "uses": {
+            "type": "integer"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-07-04T12:00:00.000Z",
+            "description": "ISO 8601 timestamp"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-07-04T12:00:00.000Z",
+            "description": "ISO 8601 timestamp"
+          },
+          "createdBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevicePersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "template",
+          "maxUses",
+          "uses",
+          "expiresAt",
+          "createdAt",
+          "createdBy"
+        ],
+        "description": "An open pairing code; the code itself is shown only once, when it is created."
+      },
+      "DeviceTemplate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Display name (1–60 characters), shown as the origin of the device's queue entries.",
+            "example": "Tresen links"
+          },
+          "stationIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 50,
+            "description": "Stations of the device in their order (stations of this workspace); the first one is recorded on its queue entries."
+          },
+          "baseAccess": {
+            "type": "string",
+            "enum": [
+              "VIEW",
+              "ORDER",
+              "BAR"
+            ]
+          },
+          "requireOperator": {
+            "type": "boolean"
+          },
+          "maxRole": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "MANAGER"
+            ]
+          },
+          "groupMode": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "HIGHLIGHT",
+              "ONLY"
+            ]
+          },
+          "allowShowAll": {
+            "type": "boolean"
+          },
+          "queueFilter": {
+            "type": "string",
+            "enum": [
+              "ALL",
+              "MINE_FIRST",
+              "MINE_ONLY",
+              "STATION"
+            ]
+          },
+          "autoLockSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 60,
+            "maximum": 3600
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "de",
+              "en",
+              null
+            ]
+          },
+          "theme": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "light",
+              "dark",
+              "auto",
+              null
+            ]
+          },
+          "keepAwake": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "stationIds",
+          "baseAccess",
+          "requireOperator",
+          "maxRole",
+          "groupMode",
+          "allowShowAll",
+          "queueFilter",
+          "autoLockSeconds",
+          "language",
+          "theme",
+          "keepAwake"
+        ]
+      },
+      "DevicePairingCodeCreated": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code (`XXXX-XXXX`). Shown only in this answer; the server keeps an HMAC.",
+            "example": "K7Q2-M9XD"
+          },
+          "url": {
+            "type": "string",
+            "description": "Pairing page with the code (`/geraet?code=…`), absolute when the public URL is known."
+          },
+          "qrSvg": {
+            "type": "string",
+            "description": "QR code of `url` as SVG markup."
+          },
+          "pairingCode": {
+            "$ref": "#/components/schemas/DevicePairingCode"
+          }
+        },
+        "required": [
+          "code",
+          "url",
+          "qrSvg",
+          "pairingCode"
+        ]
+      },
+      "DevicePairingCodeCreateInput": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/DeviceTemplateInput"
+          },
+          "maxUses": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "description": "How many devices may pair with the code (default 1, at most 50)."
+          },
+          "validMinutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440,
+            "description": "Validity: single-use codes at most 15 minutes (default), codes for several devices at most 24 hours (default 60)."
+          }
+        },
+        "required": [
+          "device"
+        ]
       },
       "WorkspaceEntitlement": {
         "type": "object",
@@ -10478,6 +11170,10 @@
             "format": "date-time",
             "example": "2026-07-04T12:00:00.000Z",
             "description": "When the item was marked as in progress."
+          },
+          "stationId": {
+            "type": "string",
+            "description": "Station the item was queued for (see `GET /stations`). Only present when set: entries without a station omit it."
           }
         },
         "required": [
@@ -10569,6 +11265,12 @@
             "minimum": 1,
             "maximum": 50,
             "description": "How many identical items to enqueue (default 1, at most 50)."
+          },
+          "stationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Station to queue for (a station of this workspace, else 400 `INVALID_REFERENCE`). Ignored for bar devices: their entries get the first station of the device."
           }
         },
         "required": [
@@ -11173,6 +11875,9 @@
           },
           "user": {
             "$ref": "#/components/schemas/StatisticUser"
+          },
+          "device": {
+            "$ref": "#/components/schemas/StatisticDevice"
           }
         },
         "required": [
@@ -11240,6 +11945,22 @@
         ],
         "description": "The user who logged the statistic, or null if the user was removed."
       },
+      "StatisticDevice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "description": "The bar device that logged the statistic. Only present for bookings of a device (then `user` is null)."
+      },
       "CocktailStatisticCreateInput": {
         "type": "object",
         "properties": {
@@ -11277,6 +11998,40 @@
         },
         "required": [
           "cocktailId"
+        ]
+      },
+      "OwnBooking": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-07-04T12:00:00.000Z",
+            "description": "ISO 8601 timestamp"
+          },
+          "actionSource": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the booking originated (free-form source tag), or null."
+          },
+          "cocktail": {
+            "$ref": "#/components/schemas/StatisticCocktailRef"
+          },
+          "cocktailCard": {
+            "$ref": "#/components/schemas/StatisticCocktailCardRef"
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "actionSource",
+          "cocktail",
+          "cocktailCard"
         ]
       },
       "Tags": {
@@ -16256,13 +17011,16 @@
     "/api/v1/workspaces/{workspaceId}/announcements": {
       "get": {
         "summary": "List active announcements for a workspace",
-        "description": "**Authentication:** requires a logged-in workspace-member session. API keys (workspace or the instance master key) are NOT accepted for this operation.\n\nAnnouncements of the hosting provider that are active now and target all workspaces or this workspace. Always empty on self-hosted instances.",
+        "description": "**Authentication:** requires a logged-in workspace-member session. API keys (workspace or the instance master key) are NOT accepted for this operation.\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nAnnouncements of the hosting provider that are active now and target all workspaces or this workspace. Always empty on self-hosted instances.",
         "tags": [
           "User / Announcements"
         ],
         "security": [
           {
             "SessionCookieAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -16320,6 +17078,16 @@
               }
             }
           },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`devices`) for bar devices. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "403": {
             "description": "Insufficient permissions",
             "content": {
@@ -16330,7 +17098,8 @@
               }
             }
           }
-        }
+        },
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/api-keys": {
@@ -18207,7 +18976,7 @@
     "/api/v1/workspaces/{workspaceId}/cards": {
       "get": {
         "summary": "List cards",
-        "description": "**Required API-key permission:** `CARDS_READ` — Read cocktail cards (menus)\n\nList all cocktail cards of a workspace. Returns a slim summary without nested groups; use GET /cards/{cardId} for the full card.",
+        "description": "**Required API-key permission:** `CARDS_READ` — Read cocktail cards (menus)\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all cocktail cards of a workspace. Returns a slim summary without nested groups; use GET /cards/{cardId} for the full card.",
         "tags": [
           "Cards / Core"
         ],
@@ -18219,6 +18988,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -18287,7 +19059,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18307,7 +19079,8 @@
             }
           }
         },
-        "x-required-permission": "CARDS_READ"
+        "x-required-permission": "CARDS_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create card",
@@ -18423,7 +19196,7 @@
     "/api/v1/workspaces/{workspaceId}/cards/{cardId}": {
       "get": {
         "summary": "Get card",
-        "description": "**Required API-key permission:** `CARDS_READ` — Read cocktail cards (menus)\n\nReturns the full card including nested groups and items.",
+        "description": "**Required API-key permission:** `CARDS_READ` — Read cocktail cards (menus)\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nReturns the full card including nested groups and items.",
         "tags": [
           "Cards / Core"
         ],
@@ -18435,6 +19208,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -18498,7 +19274,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18528,7 +19304,8 @@
             }
           }
         },
-        "x-required-permission": "CARDS_READ"
+        "x-required-permission": "CARDS_READ",
+        "x-device-tier": "read"
       },
       "put": {
         "summary": "Update card",
@@ -19113,7 +19890,7 @@
     "/api/v1/workspaces/{workspaceId}/cocktails": {
       "get": {
         "summary": "List cocktails",
-        "description": "**Required API-key permission:** `COCKTAILS_READ` — Read cocktail recipes\n\nList all cocktails of a workspace, optionally filtered by a free-text search over name, tags, garnishes and ingredients. Returns slim summaries; use GET /cocktails/{cocktailId} for the full recipe.",
+        "description": "**Required API-key permission:** `COCKTAILS_READ` — Read cocktail recipes\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all cocktails of a workspace, optionally filtered by a free-text search over name, tags, garnishes and ingredients. Returns slim summaries; use GET /cocktails/{cocktailId} for the full recipe.",
         "tags": [
           "Cocktails / Core"
         ],
@@ -19125,6 +19902,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -19205,7 +19985,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19225,7 +20005,8 @@
             }
           }
         },
-        "x-required-permission": "COCKTAILS_READ"
+        "x-required-permission": "COCKTAILS_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create cocktail",
@@ -19331,7 +20112,7 @@
     "/api/v1/workspaces/{workspaceId}/cocktails/{cocktailId}": {
       "get": {
         "summary": "Get cocktail",
-        "description": "**Required API-key permission:** `COCKTAILS_READ` — Read cocktail recipes\n\nReturns the full cocktail including nested steps, ingredients, garnishes and rating aggregates.",
+        "description": "**Required API-key permission:** `COCKTAILS_READ` — Read cocktail recipes\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nReturns the full cocktail including nested steps, ingredients, garnishes and rating aggregates.",
         "tags": [
           "Cocktails / Core"
         ],
@@ -19343,6 +20124,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -19407,7 +20191,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19437,7 +20221,8 @@
             }
           }
         },
-        "x-required-permission": "COCKTAILS_READ"
+        "x-required-permission": "COCKTAILS_READ",
+        "x-device-tier": "read"
       },
       "put": {
         "summary": "Update cocktail",
@@ -20128,7 +20913,7 @@
     "/api/v1/workspaces/{workspaceId}/cocktails/{cocktailId}/image": {
       "get": {
         "summary": "Get cocktail image",
-        "description": "**Required API-key permission:** `COCKTAILS_READ` — Read cocktail recipes\n\nReturns the cocktail image bytes (the `imageUrl` target). 404 when the cocktail has no image.",
+        "description": "**Required API-key permission:** `COCKTAILS_READ` — Read cocktail recipes\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nReturns the cocktail image bytes (the `imageUrl` target). 404 when the cocktail has no image.",
         "tags": [
           "Cocktails / Media"
         ],
@@ -20140,6 +20925,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -20209,7 +20997,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20239,13 +21027,14 @@
             }
           }
         },
-        "x-required-permission": "COCKTAILS_READ"
+        "x-required-permission": "COCKTAILS_READ",
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/cocktails/{cocktailId}/ratings": {
       "get": {
         "summary": "List ratings",
-        "description": "**Required API-key permission:** `RATINGS_READ` — Read cocktail ratings\n\nList all ratings of a cocktail (newest first).",
+        "description": "**Required API-key permission:** `RATINGS_READ` — Read cocktail ratings\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all ratings of a cocktail (newest first).",
         "tags": [
           "Ratings / Core"
         ],
@@ -20257,6 +21046,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -20324,7 +21116,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -20354,7 +21146,8 @@
             }
           }
         },
-        "x-required-permission": "RATINGS_READ"
+        "x-required-permission": "RATINGS_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create rating",
@@ -21153,10 +21946,866 @@
         "x-required-permission": "COCKTAILS_CREATE"
       }
     },
+    "/api/v1/workspaces/{workspaceId}/devices": {
+      "get": {
+        "summary": "List devices",
+        "description": "**Required API-key permission:** `DEVICES_READ` — Read paired bar devices and open device pairing codes\n\nPaired bar devices of the workspace, active ones first, then by name. Revoked and expired devices stay listed (`status`).",
+        "tags": [
+          "Devices / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "DEVICES_READ"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "all"
+              ],
+              "default": "all",
+              "description": "`active`: only devices that are neither revoked nor expired; `all` (default) also the others."
+            },
+            "required": false,
+            "description": "`active`: only devices that are neither revoked nor expired; `all` (default) also the others.",
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Device"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "DEVICES_READ"
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/devices/{deviceId}": {
+      "patch": {
+        "summary": "Configure device",
+        "description": "**Required API-key permission:** `DEVICES_UPDATE` — Create device pairing codes, configure and revoke bar devices\n\nRenames or configures a device; omitted fields keep their value. The device reloads its configuration at once.",
+        "tags": [
+          "Devices / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "DEVICES_UPDATE"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "deviceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceUpdateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Configure device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Device"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A station does not belong to this workspace (`INVALID_REFERENCE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Device not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The device is revoked (`DEVICE_REVOKED`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "DEVICES_UPDATE"
+      },
+      "delete": {
+        "summary": "Revoke device",
+        "description": "**Required API-key permission:** `DEVICES_UPDATE` — Create device pairing codes, configure and revoke bar devices\n\nRevokes the device at once: its next request and its open event streams end. The device stays listed as `revoked`, so its queue entries and bookings keep their origin. `count` is 0 when it was revoked already.",
+        "tags": [
+          "Devices / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "DEVICES_UPDATE"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "deviceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoke device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RevokeResult"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Device not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "DEVICES_UPDATE"
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/devices/pair-browser": {
+      "post": {
+        "summary": "Pair this browser as a device",
+        "description": "**Authentication:** requires a logged-in workspace-member session. API keys (workspace or the instance master key) are NOT accepted for this operation.\n\nShortcut for a manager on a tablet: creates a single-use code internally, pairs the calling browser with it and sets its `cm-device` cookie. The client then signs the personal session out, so the browser works as the device.",
+        "tags": [
+          "Devices / Core"
+        ],
+        "security": [
+          {
+            "SessionCookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevicePairBrowserInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pair this browser as a device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DevicePairBrowserResult"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A station does not belong to this workspace (`INVALID_REFERENCE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_LIMIT_REACHED` (`devices`), `PLAN_FEATURE_MISSING` (`devices`), `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/devices/pairing-codes": {
+      "get": {
+        "summary": "List open pairing codes",
+        "description": "**Required API-key permission:** `DEVICES_READ` — Read paired bar devices and open device pairing codes\n\nPairing codes that are neither revoked, expired nor used up, newest first. The codes themselves are never shown again.",
+        "tags": [
+          "Devices / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "DEVICES_READ"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List open pairing codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DevicePairingCode"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "DEVICES_READ"
+      },
+      "post": {
+        "summary": "Create pairing code",
+        "description": "**Required API-key permission:** `DEVICES_UPDATE` — Create device pairing codes, configure and revoke bar devices\n\nCreates a pairing code: 8 characters of Crockford base32, single use and valid 15 minutes by default, or for up to 50 devices and up to 24 hours. Each use creates a device from `device` (codes for several devices number their names). The code is returned only in this answer, with the pairing URL and its QR code. At most 50 open codes per workspace.",
+        "tags": [
+          "Devices / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "DEVICES_UPDATE"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevicePairingCodeCreateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Create pairing code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DevicePairingCodeCreated"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A station does not belong to this workspace (`INVALID_REFERENCE`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_LIMIT_REACHED` (`devices`), `PLAN_FEATURE_MISSING` (`devices`), `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The workspace already has 50 open codes (`PAIRING_CODE_LIMIT_REACHED`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "DEVICES_UPDATE"
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/devices/pairing-codes/{codeId}": {
+      "delete": {
+        "summary": "Revoke pairing code",
+        "description": "**Required API-key permission:** `DEVICES_UPDATE` — Create device pairing codes, configure and revoke bar devices\n\nRevokes an open pairing code; devices already paired with it stay. `count` is 0 when it was not open any more.",
+        "tags": [
+          "Devices / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "DEVICES_UPDATE"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "codeId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoke pairing code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RevokeResult"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Pairing code not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "DEVICES_UPDATE"
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/devices/revoke-all": {
+      "post": {
+        "summary": "Revoke all devices",
+        "description": "**Required API-key permission:** `DEVICES_UPDATE` — Create device pairing codes, configure and revoke bar devices\n\nRevokes every active device of the workspace (\"alle Geräte abmelden\"). Open pairing codes stay; revoke them separately.",
+        "tags": [
+          "Devices / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "DEVICES_UPDATE"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoke all devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RevokeResult"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "DEVICES_UPDATE"
+      }
+    },
     "/api/v1/workspaces/{workspaceId}/entitlement": {
       "get": {
         "summary": "Get the plan of the workspace",
-        "description": "**Required API-key permission:** `WORKSPACE_READ` — Read workspace settings and audit logs\n\nPlan name, status, limits, features and usage. Also answers in a suspended workspace (status view).",
+        "description": "**Required API-key permission:** `WORKSPACE_READ` — Read workspace settings and audit logs\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nPlan name, status, limits, features and usage. Also answers in a suspended workspace (status view).",
         "tags": [
           "Workspace / Plan"
         ],
@@ -21168,6 +22817,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -21223,7 +22875,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21243,19 +22895,23 @@
             }
           }
         },
-        "x-required-permission": "WORKSPACE_READ"
+        "x-required-permission": "WORKSPACE_READ",
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/events": {
       "get": {
         "summary": "Live workspace events",
-        "description": "**Authentication:** requires a logged-in workspace-member session. API keys (workspace or the instance master key) are NOT accepted for this operation.\n\nServer-Sent Events stream (`text/event-stream`) for the bar view. Right after connecting and after every change it sends `event: queue` with `data: {\"items\": [QueueItem…], \"etag\": \"W/…\"}` (the same list and ETag as `GET /queue`). A comment line every 25 s keeps proxies from closing the connection. Access is re-checked every 60 s; a user who is no longer a member gets `event: revoked` and the stream ends. At most 5 open streams per user and workspace (counted per app process, so with several instances per instance; else 429 `TOO_MANY_STREAMS`). API keys keep polling `GET /queue` with `If-None-Match`.",
+        "description": "**Authentication:** requires a logged-in workspace-member session. API keys (workspace or the instance master key) are NOT accepted for this operation.\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nServer-Sent Events stream (`text/event-stream`) for the bar view, for session members and paired bar devices. Right after connecting and after every change it sends `event: queue` with `data: {\"items\": [QueueItem…], \"etag\": \"W/…\"}` (the same list and ETag as `GET /queue`). A comment line every 25 s keeps proxies from closing the connection. Access is re-checked every 60 s; a user who is no longer a member gets `event: revoked` (`{\"reason\": \"ACCESS_REVOKED\"}`) and the stream ends. A device is re-checked at once when it is changed or revoked: a revoked or expired device gets `event: revoked` (`DEVICE_REVOKED`, `DEVICE_EXPIRED`, or the plan code `PLAN_FEATURE_MISSING`/`WORKSPACE_SUSPENDED`), a changed one `event: device` (`{\"deviceId\": …}`) to reload its configuration. At most 5 open streams per user or device and workspace (counted per app process, so with several instances per instance; else 429 `TOO_MANY_STREAMS`). API keys keep polling `GET /queue` with `If-None-Match`.",
         "tags": [
           "Events / Stream"
         ],
         "security": [
           {
             "SessionCookieAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -21303,7 +22959,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21323,7 +22979,7 @@
             }
           },
           "429": {
-            "description": "Too many open event streams for this user and workspace.",
+            "description": "Too many open event streams for this user or device and workspace.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21332,13 +22988,14 @@
               }
             }
           }
-        }
+        },
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/garnishes": {
       "get": {
         "summary": "List garnishes",
-        "description": "**Required API-key permission:** `GARNISHES_READ` — Read garnishes\n\nList all garnishes of a workspace, optionally filtered by name.",
+        "description": "**Required API-key permission:** `GARNISHES_READ` — Read garnishes\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all garnishes of a workspace, optionally filtered by name.",
         "tags": [
           "Garnishes / Core"
         ],
@@ -21350,6 +23007,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -21419,7 +23079,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21439,7 +23099,8 @@
             }
           }
         },
-        "x-required-permission": "GARNISHES_READ"
+        "x-required-permission": "GARNISHES_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create garnish",
@@ -21545,7 +23206,7 @@
     "/api/v1/workspaces/{workspaceId}/garnishes/{garnishId}": {
       "get": {
         "summary": "Get garnish",
-        "description": "**Required API-key permission:** `GARNISHES_READ` — Read garnishes",
+        "description": "**Required API-key permission:** `GARNISHES_READ` — Read garnishes\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.",
         "tags": [
           "Garnishes / Core"
         ],
@@ -21557,6 +23218,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -21622,7 +23286,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21652,7 +23316,8 @@
             }
           }
         },
-        "x-required-permission": "GARNISHES_READ"
+        "x-required-permission": "GARNISHES_READ",
+        "x-device-tier": "read"
       },
       "put": {
         "summary": "Update garnish",
@@ -21991,7 +23656,7 @@
     "/api/v1/workspaces/{workspaceId}/garnishes/{garnishId}/image": {
       "get": {
         "summary": "Get garnish image",
-        "description": "**Required API-key permission:** `GARNISHES_READ` — Read garnishes\n\nReturns the garnish image bytes (the `imageUrl` target). 404 when the garnish has no image.",
+        "description": "**Required API-key permission:** `GARNISHES_READ` — Read garnishes\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nReturns the garnish image bytes (the `imageUrl` target). 404 when the garnish has no image.",
         "tags": [
           "Garnishes / Media"
         ],
@@ -22003,6 +23668,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -22073,7 +23741,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22103,7 +23771,8 @@
             }
           }
         },
-        "x-required-permission": "GARNISHES_READ"
+        "x-required-permission": "GARNISHES_READ",
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/garnishes/check": {
@@ -22418,7 +24087,7 @@
     "/api/v1/workspaces/{workspaceId}/glasses": {
       "get": {
         "summary": "List glasses",
-        "description": "**Required API-key permission:** `GLASSES_READ` — Read glasses\n\nList all glasses of a workspace, optionally filtered by name.",
+        "description": "**Required API-key permission:** `GLASSES_READ` — Read glasses\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all glasses of a workspace, optionally filtered by name.",
         "tags": [
           "Glasses / Core"
         ],
@@ -22430,6 +24099,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -22499,7 +24171,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22519,7 +24191,8 @@
             }
           }
         },
-        "x-required-permission": "GLASSES_READ"
+        "x-required-permission": "GLASSES_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create glass",
@@ -22625,7 +24298,7 @@
     "/api/v1/workspaces/{workspaceId}/glasses/{glassId}": {
       "get": {
         "summary": "Get glass",
-        "description": "**Required API-key permission:** `GLASSES_READ` — Read glasses",
+        "description": "**Required API-key permission:** `GLASSES_READ` — Read glasses\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.",
         "tags": [
           "Glasses / Core"
         ],
@@ -22637,6 +24310,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -22702,7 +24378,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -22732,7 +24408,8 @@
             }
           }
         },
-        "x-required-permission": "GLASSES_READ"
+        "x-required-permission": "GLASSES_READ",
+        "x-device-tier": "read"
       },
       "put": {
         "summary": "Update glass",
@@ -23081,7 +24758,7 @@
     "/api/v1/workspaces/{workspaceId}/glasses/{glassId}/image": {
       "get": {
         "summary": "Get glass image",
-        "description": "**Required API-key permission:** `GLASSES_READ` — Read glasses\n\nReturns the glass image bytes (the `imageUrl` target). 404 when the glass has no image.",
+        "description": "**Required API-key permission:** `GLASSES_READ` — Read glasses\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nReturns the glass image bytes (the `imageUrl` target). 404 when the glass has no image.",
         "tags": [
           "Glasses / Media"
         ],
@@ -23093,6 +24770,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -23163,7 +24843,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -23193,7 +24873,8 @@
             }
           }
         },
-        "x-required-permission": "GLASSES_READ"
+        "x-required-permission": "GLASSES_READ",
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/glasses/{glassId}/references": {
@@ -25725,7 +27406,7 @@
     "/api/v1/workspaces/{workspaceId}/guest-menus/active/extras": {
       "get": {
         "summary": "Cocktails only on the active guest menu",
-        "description": "**Required API-key permission:** `COCKTAILS_READ` — Read cocktail recipes\n\nCocktails shown on the currently active (published, scheduled) guest menu that are not on the given bartender card – for the \"only on guest menu\" group in the bartender view.",
+        "description": "**Required API-key permission:** `COCKTAILS_READ` — Read cocktail recipes\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nCocktails shown on the currently active (published, scheduled) guest menu that are not on the given bartender card – for the \"only on guest menu\" group in the bartender view.",
         "tags": [
           "Guest Menus / Core"
         ],
@@ -25737,6 +27418,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -25803,7 +27487,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25823,7 +27507,8 @@
             }
           }
         },
-        "x-required-permission": "COCKTAILS_READ"
+        "x-required-permission": "COCKTAILS_READ",
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/guest-menus/reorder": {
@@ -27152,7 +28837,7 @@
     "/api/v1/workspaces/{workspaceId}/ingredients": {
       "get": {
         "summary": "List ingredients",
-        "description": "**Required API-key permission:** `INGREDIENTS_READ` — Read ingredients\n\nList all ingredients of a workspace, optionally filtered by name or short name.",
+        "description": "**Required API-key permission:** `INGREDIENTS_READ` — Read ingredients\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all ingredients of a workspace, optionally filtered by name or short name.",
         "tags": [
           "Ingredients / Core"
         ],
@@ -27164,6 +28849,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -27233,7 +28921,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27253,7 +28941,8 @@
             }
           }
         },
-        "x-required-permission": "INGREDIENTS_READ"
+        "x-required-permission": "INGREDIENTS_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create ingredient",
@@ -27359,7 +29048,7 @@
     "/api/v1/workspaces/{workspaceId}/ingredients/{ingredientId}": {
       "get": {
         "summary": "Get ingredient",
-        "description": "**Required API-key permission:** `INGREDIENTS_READ` — Read ingredients",
+        "description": "**Required API-key permission:** `INGREDIENTS_READ` — Read ingredients\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.",
         "tags": [
           "Ingredients / Core"
         ],
@@ -27371,6 +29060,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -27436,7 +29128,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27466,7 +29158,8 @@
             }
           }
         },
-        "x-required-permission": "INGREDIENTS_READ"
+        "x-required-permission": "INGREDIENTS_READ",
+        "x-device-tier": "read"
       },
       "put": {
         "summary": "Update ingredient",
@@ -27815,7 +29508,7 @@
     "/api/v1/workspaces/{workspaceId}/ingredients/{ingredientId}/image": {
       "get": {
         "summary": "Get ingredient image",
-        "description": "**Required API-key permission:** `INGREDIENTS_READ` — Read ingredients\n\nReturns the ingredient image bytes (the `imageUrl` target). 404 when the ingredient has no image.",
+        "description": "**Required API-key permission:** `INGREDIENTS_READ` — Read ingredients\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nReturns the ingredient image bytes (the `imageUrl` target). 404 when the ingredient has no image.",
         "tags": [
           "Ingredients / Media"
         ],
@@ -27827,6 +29520,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -27897,7 +29593,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -27927,7 +29623,8 @@
             }
           }
         },
-        "x-required-permission": "INGREDIENTS_READ"
+        "x-required-permission": "INGREDIENTS_READ",
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/ingredients/{ingredientId}/references": {
@@ -29575,7 +31272,7 @@
     "/api/v1/workspaces/{workspaceId}/queue": {
       "get": {
         "summary": "List queue",
-        "description": "**Required API-key permission:** `QUEUE_READ` — Read the cocktail queue\n\nList all cocktail queue items of a workspace, oldest first. The answer carries a weak `ETag`; send it as `If-None-Match` to get `304 Not Modified` without a body while nothing changed.",
+        "description": "**Required API-key permission:** `QUEUE_READ` — Read the cocktail queue\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all cocktail queue items of a workspace, oldest first. The answer carries a weak `ETag`; send it as `If-None-Match` to get `304 Not Modified` without a body while nothing changed.",
         "tags": [
           "Queue / Core"
         ],
@@ -29587,6 +31284,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -29674,7 +31374,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29694,13 +31394,14 @@
             }
           }
         },
-        "x-required-permission": "QUEUE_READ"
+        "x-required-permission": "QUEUE_READ",
+        "x-device-tier": "read"
       }
     },
     "/api/v1/workspaces/{workspaceId}/queue/{queueItemId}": {
       "put": {
         "summary": "Update queue item",
-        "description": "**Required API-key permission:** `QUEUE_UPDATE` — Update queue items\n\nUpdate the in-progress state of a queue item. `inProgress: true` records the caller as the one making it, `false` clears it.",
+        "description": "**Required API-key permission:** `QUEUE_UPDATE` — Update queue items\n\n**Bar devices:** tier `bar` — devices with base access `BAR`, with the `cm-device` cookie when no personal session is present.\n\nUpdate the in-progress state of a queue item. `inProgress: true` records the caller as the one making it, `false` clears it.",
         "tags": [
           "Queue / Core"
         ],
@@ -29712,6 +31413,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -29784,7 +31488,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29814,13 +31518,14 @@
             }
           }
         },
-        "x-required-permission": "QUEUE_UPDATE"
+        "x-required-permission": "QUEUE_UPDATE",
+        "x-device-tier": "bar"
       }
     },
     "/api/v1/workspaces/{workspaceId}/queue/add": {
       "post": {
         "summary": "Add to queue",
-        "description": "**Required API-key permission:** `QUEUE_CREATE` — Add cocktails to the queue\n\nEnqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator).",
+        "description": "**Required API-key permission:** `QUEUE_CREATE` — Add cocktails to the queue\n\n**Bar devices:** tier `order` — devices with base access `ORDER` or `BAR`, with the `cm-device` cookie when no personal session is present.\n\nEnqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator, bar devices as the device).",
         "tags": [
           "Queue / Core"
         ],
@@ -29832,6 +31537,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -29879,7 +31587,7 @@
             }
           },
           "400": {
-            "description": "The cocktail does not exist in this workspace.",
+            "description": "The cocktail or the station does not exist in this workspace.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29899,7 +31607,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -29919,13 +31627,14 @@
             }
           }
         },
-        "x-required-permission": "QUEUE_CREATE"
+        "x-required-permission": "QUEUE_CREATE",
+        "x-device-tier": "order"
       }
     },
     "/api/v1/workspaces/{workspaceId}/queue/remove": {
       "post": {
         "summary": "Remove from queue",
-        "description": "**Required API-key permission:** `QUEUE_DELETE` — Remove cocktails from the queue\n\nAtomically remove the oldest queue item matching the given cocktail and notes (concurrent calls each remove a different item), or exactly the item `queueItemId`.",
+        "description": "**Required API-key permission:** `QUEUE_DELETE` — Remove cocktails from the queue\n\n**Bar devices:** tier `bar` — devices with base access `BAR`, with the `cm-device` cookie when no personal session is present.\n\nAtomically remove the oldest queue item matching the given cocktail and notes (concurrent calls each remove a different item), or exactly the item `queueItemId`.",
         "tags": [
           "Queue / Core"
         ],
@@ -29937,6 +31646,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -30001,7 +31713,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30041,7 +31753,8 @@
             }
           }
         },
-        "x-required-permission": "QUEUE_DELETE"
+        "x-required-permission": "QUEUE_DELETE",
+        "x-device-tier": "bar"
       }
     },
     "/api/v1/workspaces/{workspaceId}/settings": {
@@ -30240,7 +31953,7 @@
     "/api/v1/workspaces/{workspaceId}/stations": {
       "get": {
         "summary": "List stations",
-        "description": "**Required API-key permission:** `STATIONS_READ` — Read bar stations\n\nLists the stations of a workspace in display order.",
+        "description": "**Required API-key permission:** `STATIONS_READ` — Read bar stations\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nLists the stations of a workspace in display order.",
         "tags": [
           "Stations / Core"
         ],
@@ -30252,6 +31965,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -30310,7 +32026,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -30330,7 +32046,8 @@
             }
           }
         },
-        "x-required-permission": "STATIONS_READ"
+        "x-required-permission": "STATIONS_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create station",
@@ -32524,7 +34241,7 @@
     "/api/v1/workspaces/{workspaceId}/statistics/cocktails/add": {
       "post": {
         "summary": "Log a cocktail statistic",
-        "description": "**Required API-key permission:** `STATISTICS_CREATE` — Record sales statistics\n\nRecords that a cocktail was made and reconciles the cocktail queue. Returns 400 when the queue contains ambiguous entries that require the caller to choose which one to remove. With `queueItemId`, exactly that queue item is consumed.",
+        "description": "**Required API-key permission:** `STATISTICS_CREATE` — Record sales statistics\n\n**Bar devices:** tier `bar` — devices with base access `BAR`, with the `cm-device` cookie when no personal session is present.\n\nRecords that a cocktail was made and reconciles the cocktail queue. Returns 400 when the queue contains ambiguous entries that require the caller to choose which one to remove. With `queueItemId`, exactly that queue item is consumed.",
         "tags": [
           "Statistics / Logging"
         ],
@@ -32536,6 +34253,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -32600,7 +34320,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_READ_ONLY`, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32640,7 +34360,8 @@
             }
           }
         },
-        "x-required-permission": "STATISTICS_CREATE"
+        "x-required-permission": "STATISTICS_CREATE",
+        "x-device-tier": "bar"
       }
     },
     "/api/v1/workspaces/{workspaceId}/statistics/logs": {
@@ -32698,10 +34419,10 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "description": "Case-insensitive filter over cocktail, card and user name."
+              "description": "Case-insensitive filter over cocktail, card, user and device name."
             },
             "required": false,
-            "description": "Case-insensitive filter over cocktail, card and user name.",
+            "description": "Case-insensitive filter over cocktail, card, user and device name.",
             "name": "search",
             "in": "query"
           },
@@ -32906,6 +34627,106 @@
           }
         },
         "x-required-permission": "STATISTICS_DELETE"
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/statistics/own-bookings": {
+      "get": {
+        "summary": "List own bookings of the current bar day",
+        "description": "**Required API-key permission:** `STATISTICS_READ` — Read sales statistics\n\n**Bar devices:** tier `bar` — devices with base access `BAR`, with the `cm-device` cookie when no personal session is present.\n\nBookings of the caller in the current bar day (workspace time zone and day start), newest first, at most 200: a bar device sees the bookings of the device, a person their own (API keys those of their creator; the master key none). Without names or emails of persons.",
+        "tags": [
+          "Statistics / Logging"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "STATISTICS_READ"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List own bookings of the current bar day",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OwnBooking"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "STATISTICS_READ",
+        "x-device-tier": "bar"
       }
     },
     "/api/v1/workspaces/{workspaceId}/tags": {
@@ -33953,7 +35774,7 @@
     "/api/v1/workspaces/{workspaceId}/translations": {
       "get": {
         "summary": "Get translations",
-        "description": "**Required API-key permission:** `WORKSPACE_READ` — Read workspace settings and audit logs\n\nReturn the workspace display-name translation catalog as a parsed object.",
+        "description": "**Required API-key permission:** `WORKSPACE_READ` — Read workspace settings and audit logs\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nReturn the workspace display-name translation catalog as a parsed object.",
         "tags": [
           "Workspace / Settings"
         ],
@@ -33965,6 +35786,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -34020,7 +35844,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34040,7 +35864,8 @@
             }
           }
         },
-        "x-required-permission": "WORKSPACE_READ"
+        "x-required-permission": "WORKSPACE_READ",
+        "x-device-tier": "read"
       },
       "put": {
         "summary": "Upsert a translation",
@@ -34392,7 +36217,7 @@
     "/api/v1/workspaces/{workspaceId}/units": {
       "get": {
         "summary": "List units",
-        "description": "**Required API-key permission:** `UNITS_READ` — Read units and unit conversions\n\nList all units of a workspace, optionally filtered by name.",
+        "description": "**Required API-key permission:** `UNITS_READ` — Read units and unit conversions\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all units of a workspace, optionally filtered by name.",
         "tags": [
           "Units / Core"
         ],
@@ -34404,6 +36229,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -34473,7 +36301,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34493,7 +36321,8 @@
             }
           }
         },
-        "x-required-permission": "UNITS_READ"
+        "x-required-permission": "UNITS_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create unit",
@@ -34720,7 +36549,7 @@
     "/api/v1/workspaces/{workspaceId}/units/conversions": {
       "get": {
         "summary": "List unit conversions",
-        "description": "**Required API-key permission:** `UNITS_READ` — Read units and unit conversions\n\nList all unit conversions of a workspace.",
+        "description": "**Required API-key permission:** `UNITS_READ` — Read units and unit conversions\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nList all unit conversions of a workspace.",
         "tags": [
           "Units / Conversions"
         ],
@@ -34732,6 +36561,9 @@
           },
           {
             "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
           }
         ],
         "parameters": [
@@ -34790,7 +36622,7 @@
             }
           },
           "402": {
-            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -34810,7 +36642,8 @@
             }
           }
         },
-        "x-required-permission": "UNITS_READ"
+        "x-required-permission": "UNITS_READ",
+        "x-device-tier": "read"
       },
       "post": {
         "summary": "Create unit conversion",
@@ -35750,6 +37583,12 @@
       "x-position": 1
     },
     {
+      "name": "Devices / Core",
+      "description": "Paired bar devices and their pairing codes.",
+      "x-displayName": "Core",
+      "x-position": 1
+    },
+    {
       "name": "Guest Menus / Core",
       "description": "Guest menus: list, create, meta data, schedule, priorities.",
       "x-displayName": "Core",
@@ -36000,6 +37839,12 @@
       "name": "Stations",
       "tags": [
         "Stations / Core"
+      ]
+    },
+    {
+      "name": "Devices",
+      "tags": [
+        "Devices / Core"
       ]
     },
     {

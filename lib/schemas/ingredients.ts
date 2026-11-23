@@ -228,6 +228,7 @@ export const ingredientsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'INGREDIENTS_READ',
+      device: 'read',
       tags: [ApiTags.ingredientsCore],
       summary: 'List ingredients',
       description: 'List all ingredients of a workspace, optionally filtered by name or short name.',
@@ -253,6 +254,7 @@ export const ingredientsItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'INGREDIENTS_READ',
+      device: 'read',
       tags: [ApiTags.ingredientsCore],
       summary: 'Get ingredient',
       params: IngredientItemParams,
@@ -369,6 +371,7 @@ export const ingredientsImageApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'INGREDIENTS_READ',
+      device: 'read',
       tags: [ApiTags.ingredientsMedia],
       summary: 'Get ingredient image',
       description: 'Returns the ingredient image bytes (the `imageUrl` target). 404 when the ingredient has no image.',

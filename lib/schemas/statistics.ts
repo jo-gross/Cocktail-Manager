@@ -38,6 +38,14 @@ export const StatisticUserRefSchema = z
   })
   .openapi('StatisticUser');
 
+/** Slim embedded bar-device reference. */
+export const StatisticDeviceRefSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+  })
+  .openapi('StatisticDevice');
+
 /**
  * Public cocktail-statistic DTO — ISO timestamps, no `workspaceId`/raw FKs,
  * relations flattened to slim `{ id, name }` refs.
@@ -50,10 +58,28 @@ export const CocktailStatisticItemDtoSchema = z
     cocktail: StatisticCocktailRefSchema,
     cocktailCard: StatisticCocktailCardRefSchema.nullable().openapi({ description: 'The cocktail card the drink was served from, or null.' }),
     user: StatisticUserRefSchema.nullable().openapi({ description: 'The user who logged the statistic, or null if the user was removed.' }),
+    device: StatisticDeviceRefSchema.optional().openapi({
+      description: 'The bar device that logged the statistic. Only present for bookings of a device (then `user` is null).',
+    }),
   })
   .openapi('CocktailStatisticItem');
 
 export type CocktailStatisticItemDto = z.infer<typeof CocktailStatisticItemDtoSchema>;
+
+/** A booking of the caller (no person, no device: the caller knows who they are). */
+export const OwnBookingDtoSchema = z
+  .object({
+    id: z.string(),
+    date: DateTimeString,
+    actionSource: z.string().nullable().openapi({ description: 'Where the booking originated (free-form source tag), or null.' }),
+    cocktail: StatisticCocktailRefSchema,
+    cocktailCard: StatisticCocktailCardRefSchema.nullable().openapi({ description: 'The cocktail card the drink was served from, or null.' }),
+  })
+  .openapi('OwnBooking');
+
+export type OwnBookingDto = z.infer<typeof OwnBookingDtoSchema>;
+
+export const MAX_OWN_BOOKINGS = 200;
 
 /** Body for logging a cocktail statistic entry (mirrors the legacy add endpoint). */
 export const CocktailStatisticCreateSchema = z
@@ -90,7 +116,7 @@ export type CocktailStatisticListQuery = z.infer<typeof CocktailStatisticListQue
 export const StatisticLogListQuerySchema = z.object({
   startDate: StatisticDateQueryParam.optional().openapi({ description: 'Inclusive start date (interpreted with the workspace day-start-time setting).' }),
   endDate: StatisticDateQueryParam.optional().openapi({ description: 'Inclusive end date (interpreted with the workspace day-start-time setting).' }),
-  search: z.string().max(MAX_STATISTIC_SEARCH_LENGTH).optional().openapi({ description: 'Case-insensitive filter over cocktail, card and user name.' }),
+  search: z.string().max(MAX_STATISTIC_SEARCH_LENGTH).optional().openapi({ description: 'Case-insensitive filter over cocktail, card, user and device name.' }),
   page: z.coerce.number().int().min(1).default(1).openapi({ description: '1-based page number.' }),
   limit: z.coerce
     .number()
@@ -127,6 +153,7 @@ export const statisticsCocktailsAddApiDoc = {
     POST: {
       roles: ['USER'],
       permission: 'STATISTICS_CREATE',
+      device: 'bar',
       tags: [ApiTags.statisticsLogging],
       summary: 'Log a cocktail statistic',
       description:
@@ -174,6 +201,25 @@ export const statisticsLogsCollectionApiDoc = {
       params: WorkspaceIdParam,
       query: StatisticLogListQuerySchema,
       response: z.array(CocktailStatisticItemDtoSchema),
+    },
+  },
+} satisfies ResourceApiDoc;
+
+export const statisticsOwnBookingsApiDoc = {
+  basePath: '/workspaces/{workspaceId}/statistics/own-bookings',
+  operations: {
+    GET: {
+      roles: ['USER'],
+      permission: 'STATISTICS_READ',
+      device: 'bar',
+      tags: [ApiTags.statisticsLogging],
+      summary: 'List own bookings of the current bar day',
+      description:
+        'Bookings of the caller in the current bar day (workspace time zone and day start), newest first, at most ' +
+        `${MAX_OWN_BOOKINGS}: a bar device sees the bookings of the device, a person their own (API keys those of their creator; ` +
+        'the master key none). Without names or emails of persons.',
+      params: WorkspaceIdParam,
+      response: z.array(OwnBookingDtoSchema),
     },
   },
 } satisfies ResourceApiDoc;

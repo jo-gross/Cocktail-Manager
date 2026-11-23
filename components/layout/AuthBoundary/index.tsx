@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { authClient } from '@lib/auth-client';
 import { Role, User, UserSetting } from '@generated/prisma/client';
@@ -10,9 +10,11 @@ import { alertService } from '@lib/alertService';
 import { useRouter } from 'next/router';
 import type { WorkspaceDto } from '@lib/schemas/workspace';
 import type { TranslationsDto } from '@lib/schemas/translations';
+import type { DeviceSessionDto } from '@lib/schemas/devices';
 import { getTranslations, getWorkspace } from '@lib/network/workspaces';
 import { upsertUserSettingRequest } from '@lib/network/userSettings';
-import { alertApiV1Error } from '@lib/network/apiV1';
+import { ApiV1RequestError, alertApiV1Error } from '@lib/network/apiV1';
+import { fetchDeviceSession, unpairThisDevice } from '@lib/network/devices';
 import { getActiveLocale, i18n } from '@lib/i18n/client';
 import { normalizeLocale, type AppLocale } from '@lib/i18n/locales';
 import { resolveLabelOrNull } from '@lib/i18n/labelFallback';
@@ -22,17 +24,46 @@ import type { UserSettingUpdateInput } from '@lib/schemas/userSettings';
 import { clearOfflineData } from '@lib/offline/invalidation';
 import { classifyRequestError } from '@lib/network/requestErrors';
 import { waitForPageToStay } from '@lib/pageLifecycle';
+import { onUnauthorized } from '@lib/devices/accessEvents';
+import { readDeviceHint, subscribeDeviceHint, writeDeviceHint } from '@lib/devices/deviceHint';
+import { devicePrincipalOf, deviceWorkspaceDto, readDeviceSettings, writeDeviceSetting, type ClientPrincipal, type ViewSetting } from '@lib/devices/clientMode';
 
 interface AlertBoundaryProps {
   children: React.ReactNode;
 }
 
+/** `unknown`: `GET /api/device` has not answered yet; `none`: not paired. */
+type DeviceState = 'unknown' | 'none' | 'device';
+
+const browserStorage = () => (typeof window === 'undefined' ? null : window.localStorage);
+
+/** A 401 re-checks the device at most this often. */
+const DEVICE_RECHECK_THROTTLE_MS = 5_000;
+
 export function AuthBoundary(props: AlertBoundaryProps) {
-  const { t } = useTranslation(['auth', 'common', 'errors']);
+  const { t } = useTranslation(['auth', 'common', 'errors', 'devices']);
   // Use BetterAuth's useSession hook
   const { data: session, isPending: sessionLoading } = authClient.useSession();
   const [user, setUser] = useState<(User & { settings: UserSetting[] }) | undefined>();
   const [userLoading, setUserLoading] = useState<boolean>(false);
+
+  // Device mode (docs/DEVICES.md): only while no person is signed in; the person always wins.
+  const [deviceState, setDeviceState] = useState<DeviceState>('unknown');
+  const [device, setDevice] = useState<DeviceSessionDto | undefined>();
+  const [deviceSettings, setDeviceSettings] = useState<ViewSetting[]>([]);
+  const deviceRef = useRef<DeviceSessionDto | undefined>(undefined);
+  /** `GET /api/device` was asked for the current absence of a session. */
+  const deviceCheckRequested = useRef(false);
+  /** The running `GET /api/device`: a refused workspace request waits for it instead of asking again. */
+  const deviceCheck = useRef<Promise<boolean> | null>(null);
+  /** Device mode ended and the start page is loading: the bar of the device is not loaded (for nobody) meanwhile. */
+  const leavingDeviceMode = useRef(false);
+  /** This browser unpairs itself: its own stream reports the revocation as well, which must read as the unpairing. */
+  const unpairing = useRef(false);
+  /** The device answer the workspace copy was made from. */
+  const appliedDevice = useRef<DeviceSessionDto | undefined>(undefined);
+  const lastDeviceCheck = useRef(0);
+  const [queueStationId, setQueueStationId] = useState<string | null>(null);
 
   const [workspace, setWorkspace] = useState<WorkspaceDto | undefined>();
   const [translations, setTranslations] = useState<TranslationsDto>({});
@@ -42,6 +73,14 @@ export function AuthBoundary(props: AlertBoundaryProps) {
   const [workspaceLoading, setWorkspaceLoading] = useState<boolean>(false);
 
   const router = useRouter();
+
+  const sessionUserId = (session?.user as { id?: string } | undefined)?.id;
+  const noSession = !sessionLoading && !sessionUserId;
+  const deviceMode = noSession && deviceState === 'device' && device !== undefined;
+  // Only a browser believed to be a device (lib/devices/deviceHint.ts) waits for the session, and without one for the
+  // device, before it loads a workspace. Every other browser loads at once, exactly as before bar devices existed.
+  const deviceHint = useSyncExternalStore(subscribeDeviceHint, readDeviceHint, () => false);
+  const devicePending = deviceHint && (sessionLoading || (noSession && deviceState === 'unknown'));
 
   const cancelLogin = useCallback(async () => {
     await authClient.signOut();
@@ -90,6 +129,97 @@ export function AuthBoundary(props: AlertBoundaryProps) {
     }
   }, [fetchUser, session?.user, user, userLoading, sessionLoading]);
 
+  /** Applies the answer of `GET /api/device`; a device that is gone ends device mode (cache cleared, back to the start page). */
+  const applyDeviceSession = useCallback(
+    (next: DeviceSessionDto | null) => {
+      const previous = deviceRef.current;
+      deviceRef.current = next ?? undefined;
+      setDevice(next ?? undefined);
+      setDeviceState(next ? 'device' : 'none');
+      writeDeviceHint(next !== null);
+      if (next) {
+        setDeviceSettings(readDeviceSettings(browserStorage(), next.device.id, next.device.access));
+        return;
+      }
+      setDeviceSettings([]);
+      if (previous) {
+        // Revoked, expired or unpaired: no bar data may stay on the tablet.
+        setWorkspace(undefined);
+        setTranslations({});
+        setContentLocales(null);
+        clearOfflineData().catch(console.error);
+        leavingDeviceMode.current = true;
+        // After the navigation: a route change clears the alerts.
+        void router
+          .replace('/')
+          .catch(() => false)
+          .then(() => {
+            leavingDeviceMode.current = false;
+            if (unpairing.current) alertService.success(t('devices:mode.unpaired'));
+            else alertService.warn(t('devices:mode.revoked'));
+            unpairing.current = false;
+          });
+      }
+    },
+    [router, t],
+  );
+
+  /** Asks `GET /api/device` and applies the answer; resolves whether this browser is an active device. */
+  const refreshDevice = useCallback(async (): Promise<boolean> => {
+    lastDeviceCheck.current = Date.now();
+    deviceCheckRequested.current = true;
+    const check = (async () => {
+      try {
+        const next = await fetchDeviceSession();
+        applyDeviceSession(next);
+        return next !== null;
+      } catch (error) {
+        // Offline or a server error: a known device keeps working (offline bar view); otherwise nobody is signed in.
+        console.debug('AuthBoundary -> fetchDeviceSession', error);
+        if (!deviceRef.current) setDeviceState('none');
+        return deviceRef.current !== undefined;
+      }
+    })();
+    deviceCheck.current = check;
+    try {
+      return await check;
+    } finally {
+      if (deviceCheck.current === check) deviceCheck.current = null;
+    }
+  }, [applyDeviceSession]);
+
+  const unpairDevice = useCallback(async () => {
+    // Before the request: the device's own stream reports the revocation as soon as it happens.
+    unpairing.current = true;
+    try {
+      await unpairThisDevice();
+      await refreshDevice();
+    } finally {
+      // Device mode ended (the flag is read after the navigation) or the device is still there (offline, failed).
+      if (deviceRef.current) unpairing.current = false;
+    }
+  }, [refreshDevice]);
+
+  // Without a personal session the browser may be a paired device. A person signing in on a paired tablet puts the
+  // device aside (device mode needs the absence of a session); after the sign-out it is asked again.
+  useEffect(() => {
+    if (sessionUserId) {
+      deviceCheckRequested.current = false;
+      return;
+    }
+    if (!noSession || deviceCheckRequested.current) return;
+    void refreshDevice();
+  }, [noSession, sessionUserId, refreshDevice]);
+
+  // A refused request in device mode: the device may have been revoked.
+  useEffect(() => {
+    if (!deviceMode) return;
+    return onUnauthorized(() => {
+      if (Date.now() - lastDeviceCheck.current < DEVICE_RECHECK_THROTTLE_MS) return;
+      void refreshDevice();
+    });
+  }, [deviceMode, refreshDevice]);
+
   useEffect(() => {
     const onLanguageChanged = (lng: string) => {
       setUiLocale(normalizeLocale(lng));
@@ -105,6 +235,28 @@ export function AuthBoundary(props: AlertBoundaryProps) {
     async (force = false) => {
       const workspaceId = router.query.workspaceId;
       if (!workspaceId) return;
+      // A browser believed to be a device waits until the session (and without one the device) is known.
+      if (devicePending) return;
+      // A device that just ended leaves for the start page; loading its bar now would fail and navigate a second time.
+      if (leavingDeviceMode.current) return;
+
+      if (deviceMode && device) {
+        // A device reads its own bar from `GET /api/device` (never the members); a foreign bar is refused by DeviceBoundary.
+        const otherWorkspace = workspace?.id !== device.workspace.id;
+        if (!force && !otherWorkspace && appliedDevice.current === device) return;
+        // A new device answer (`event: device`) may carry changed settings.
+        appliedDevice.current = device;
+        setWorkspace(deviceWorkspaceDto(device));
+        setContentLocales(getWorkspaceContentLocales(device.workspace.settings));
+        if (!force && !otherWorkspace) return;
+        try {
+          setTranslations((await getTranslations(device.workspace.id)) ?? {});
+        } catch (error) {
+          console.error('AuthBoundary -> fetchTranslations (device)', error);
+        }
+        return;
+      }
+
       if (!force && workspaceId == workspace?.id) return;
 
       const wsId = Array.isArray(workspaceId) ? workspaceId[0] : workspaceId;
@@ -117,6 +269,12 @@ export function AuthBoundary(props: AlertBoundaryProps) {
         setContentLocales(getWorkspaceContentLocales(workspaceData.settings ?? {}));
       } catch (error) {
         console.error('AuthBoundary -> fetchWorkspace', error);
+        // Not signed in as a person (401): this may be a bar device without its loading hint (e.g. cleared storage).
+        // Ask the device before leaving; device mode then loads its bar.
+        if (error instanceof ApiV1RequestError && error.status === 401 && (await (deviceCheck.current ?? refreshDevice()))) {
+          setWorkspaceLoading(false);
+          return;
+        }
         await router.replace('/');
         alertApiV1Error(error, t('auth:error.loadWorkspace'));
         setWorkspaceLoading(false);
@@ -133,7 +291,7 @@ export function AuthBoundary(props: AlertBoundaryProps) {
         setWorkspaceLoading(false);
       }
     },
-    [router, workspace?.id, t],
+    [router, workspace?.id, t, devicePending, deviceMode, device, refreshDevice],
   );
 
   useEffect(() => {
@@ -174,11 +332,28 @@ export function AuthBoundary(props: AlertBoundaryProps) {
     [getTranslationOrNull],
   );
 
+  const principal: ClientPrincipal | null | undefined = useMemo(() => {
+    if (sessionLoading) return undefined;
+    if (sessionUserId) return user ? { kind: 'user', userId: user.id } : undefined;
+    if (deviceMode && device) return devicePrincipalOf(device);
+    return deviceState === 'none' ? null : undefined;
+  }, [sessionLoading, sessionUserId, user, deviceMode, device, deviceState]);
+
+  const viewSettings = useMemo<ViewSetting[]>(() => (deviceMode ? deviceSettings : (user?.settings ?? [])), [deviceMode, deviceSettings, user?.settings]);
+
   return (
     <>
       <UserContext.Provider
         value={{
           user: user,
+          principal,
+          device: deviceMode ? device : undefined,
+          devicePending,
+          refreshDevice,
+          unpairDevice,
+          viewSettings,
+          queueStationId,
+          setQueueStationId,
           workspace: workspace,
           translations: translations,
           contentLocales,
@@ -210,6 +385,12 @@ export function AuthBoundary(props: AlertBoundaryProps) {
             }
           },
           updateUserSetting: (setting: string, value: string | null) => {
+            if (deviceMode && device) {
+              // A device keeps its view settings in this browser; it has no account to store them in.
+              writeDeviceSetting(browserStorage(), device.device.id, setting, value);
+              setDeviceSettings(readDeviceSettings(browserStorage(), device.device.id, device.device.access));
+              return;
+            }
             void (async () => {
               try {
                 await upsertUserSettingRequest({ setting: setting as UserSettingUpdateInput['setting'], value });

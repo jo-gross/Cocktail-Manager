@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LIMIT_KEYS,
+  OPTIONAL_LIMIT_KEYS,
   SnapshotWireSchema,
   decideLimit,
   decideStatus,
@@ -31,6 +32,14 @@ describe('SnapshotWireSchema', () => {
     });
     expect(parsed).toEqual(base);
     expect(parsed.hash).toBe(base.hash);
+  });
+
+  it('accepts the optional devices limit (older control planes leave it out)', () => {
+    const base = snapshot({ features: ['devices'] });
+    expect(SnapshotWireSchema.parse({ ...base, limits: { ...base.limits, devices: 5 } }).limits.devices).toBe(5);
+    expect(SnapshotWireSchema.parse({ ...base, limits: { ...base.limits, devices: null } }).limits.devices).toBeNull();
+    expect(SnapshotWireSchema.parse(base).limits).not.toHaveProperty('devices');
+    expect(SnapshotWireSchema.safeParse({ ...base, limits: { ...base.limits, devices: -1 } }).success).toBe(false);
   });
 
   it('accepts scheduledEnd set, null or missing and strips unknown fields inside it', () => {
@@ -147,9 +156,29 @@ describe('readStoredSnapshot (lenient read of stored snapshots)', () => {
   it('falls back field by field for an empty object and refuses non-objects', () => {
     const read = readStoredSnapshot({}, { version: 3, hash: 'h' })!;
     expect(read.snapshot).toMatchObject({ version: 3, status: 'ACTIVE', planKey: '', billing: 'contact', nextChangeAt: null, scheduledEnd: null });
-    for (const key of LIMIT_KEYS) expect(read.snapshot.limits[key]).toBeNull();
+    // Optional keys stay absent (unlimited, like `null`); the others fall back to `null`.
+    for (const key of LIMIT_KEYS) {
+      if (OPTIONAL_LIMIT_KEYS.includes(key)) expect(read.snapshot.limits).not.toHaveProperty(key);
+      else expect(read.snapshot.limits[key]).toBeNull();
+    }
     expect(hasFeature({ snapshot: read.snapshot, source: 'workspace' }, 'signage')).toBe(true);
     for (const value of [null, 'x', 3, []]) expect(readStoredSnapshot(value)).toBeNull();
+  });
+
+  it('keeps the optional devices limit: absent stays absent and unlimited, a value is kept, an unreadable one is flagged', () => {
+    const stored = snapshot();
+    const without = readStoredSnapshot(stored)!;
+    expect(without.invalidFields).toEqual([]);
+    expect(without.snapshot.limits).not.toHaveProperty('devices');
+    expect(limitOf({ snapshot: without.snapshot, source: 'workspace' }, 'devices')).toBeNull();
+
+    const withDevices = readStoredSnapshot({ ...stored, limits: { ...stored.limits, devices: 3 } })!;
+    expect(withDevices.invalidFields).toEqual([]);
+    expect(limitOf({ snapshot: withDevices.snapshot, source: 'workspace' }, 'devices')).toBe(3);
+
+    const broken = readStoredSnapshot({ ...stored, limits: { ...stored.limits, devices: 'many' } })!;
+    expect(broken.invalidFields).toEqual(['limits.devices']);
+    expect(broken.snapshot.limits.devices).toBeNull();
   });
 });
 

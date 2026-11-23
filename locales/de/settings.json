@@ -177,7 +177,9 @@
     "BACKUPS_EXPORT": "Vollständige Workspace-Backups exportieren",
     "BACKUPS_IMPORT": "Workspace-Backups importieren",
     "STATIONS_READ": "Stationen lesen",
-    "STATIONS_UPDATE": "Stationen anlegen, ändern und löschen"
+    "STATIONS_UPDATE": "Stationen anlegen, ändern und löschen",
+    "DEVICES_READ": "Bar-Geräte und offene Gerätecodes lesen",
+    "DEVICES_UPDATE": "Gerätecodes erstellen, Bar-Geräte konfigurieren und widerrufen"
   },
   "timezone": "Zeitzone",
   "timezoneHelp": "Bestimmt zusammen mit dem Tagesbeginn, welcher Bartag gerade ist (aktive Karte, „heute aus“).",
@@ -232,6 +234,10 @@
     "users": {
       "title": "Nutzer",
       "description": "Mitglieder, Rollen, Beitrittsanfragen und Einladungscodes."
+    },
+    "devices": {
+      "title": "Geräte",
+      "description": "Bar-Geräte koppeln, konfigurieren und widerrufen."
     },
     "apiKeys": {
       "title": "API Keys",

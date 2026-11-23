@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { fetchQueueIfChanged, type QueueSnapshot } from '@lib/network/queue';
 import type { QueueItemDto } from '@lib/schemas/queue';
 import { startLiveQueue } from '@lib/queue/liveConnection';
+import { UserContext } from '@lib/context/UserContextProvider';
 
 const EMPTY_QUEUE: QueueItemDto[] = [];
 
@@ -18,9 +19,17 @@ function usePageVisible(): boolean {
 /**
  * The queue of a workspace, kept current through the workspace event stream (one `EventSource` per tab) while
  * `enabled` and the tab is visible, with polling as fallback (see lib/queue/liveConnection.ts). A hidden tab closes the
- * stream and reloads at once when it becomes visible again.
+ * stream and reloads at once when it becomes visible again. On a bar device the stream also carries its own changes:
+ * a changed configuration reloads it, a revocation ends device mode.
  */
 export function useLiveQueue(workspaceId: string | undefined, enabled: boolean) {
+  const { device, refreshDevice } = useContext(UserContext);
+  const isDevice = device !== undefined;
+  // Through a ref: a new callback identity must not reconnect the stream.
+  const refreshDeviceRef = useRef(refreshDevice);
+  useEffect(() => {
+    refreshDeviceRef.current = refreshDevice;
+  }, [refreshDevice]);
   // Tagged with the workspace, so switching workspaces never shows the previous queue.
   const [queue, setQueue] = useState<{ workspaceId: string | undefined; items: QueueItemDto[] }>({ workspaceId, items: [] });
   const etagRef = useRef<{ workspaceId: string | undefined; etag: string | null }>({ workspaceId, etag: null });
@@ -53,8 +62,10 @@ export function useLiveQueue(workspaceId: string | undefined, enabled: boolean) 
 
   useEffect(() => {
     if (!workspaceId || !enabled || !visible) return;
-    return startLiveQueue({ url: `/api/v1/workspaces/${workspaceId}/events`, refresh, apply });
-  }, [workspaceId, enabled, visible, refresh, apply]);
+    const recheckDevice = () => void refreshDeviceRef.current();
+    const deviceEvents = isDevice ? { onRevoked: recheckDevice, onDeviceChanged: recheckDevice } : {};
+    return startLiveQueue({ url: `/api/v1/workspaces/${workspaceId}/events`, refresh, apply, ...deviceEvents });
+  }, [workspaceId, enabled, visible, refresh, apply, isDevice]);
 
   return { items: queue.workspaceId === workspaceId ? queue.items : EMPTY_QUEUE, refresh };
 }

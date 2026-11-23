@@ -6,7 +6,9 @@
  * - No event within 5 s, a closed stream or 3 errors in a row: poll every 5 s instead.
  * - While polling, try the stream again about every 60 s (±20 % jitter, so tablets do not retry in step); polling
  *   stops as soon as the new stream delivers.
- * - `revoked` (access withdrawn) ends everything: polling and retries would fail as well.
+ * - `revoked` (access withdrawn) ends everything: polling and retries would fail as well. Its reason goes to
+ *   `onRevoked` (a bar device then re-checks itself).
+ * - `device` (the configuration of this bar device changed) calls `onDeviceChanged`.
  */
 import type { QueueSnapshot } from '@lib/network/queue';
 
@@ -32,6 +34,19 @@ export interface LiveQueueOptions {
   /** Defaults to the browser's `EventSource`; without one the queue is polled. */
   createEventSource?: ((url: string) => EventSourceLike) | null;
   random?: () => number;
+  /** The stream ended with `event: revoked` (`reason` e.g. `ACCESS_REVOKED`, `DEVICE_REVOKED`). */
+  onRevoked?: (reason: string) => void;
+  /** `event: device`: the configuration of this bar device changed. */
+  onDeviceChanged?: () => void;
+}
+
+function revokedReason(data: string | undefined): string {
+  try {
+    const reason = (JSON.parse(data ?? '{}') as { reason?: unknown }).reason;
+    return typeof reason === 'string' ? reason : 'ACCESS_REVOKED';
+  } catch {
+    return 'ACCESS_REVOKED';
+  }
 }
 
 const CLOSED = 2;
@@ -109,8 +124,13 @@ export function startLiveQueue(options: LiveQueueOptions): () => void {
         console.error('Invalid queue event', error);
       }
     });
-    stream.addEventListener('revoked', () => {
-      if (source === stream) stop();
+    stream.addEventListener('revoked', (event) => {
+      if (source !== stream) return;
+      stop();
+      options.onRevoked?.(revokedReason(event.data));
+    });
+    stream.addEventListener('device', () => {
+      if (source === stream) options.onDeviceChanged?.();
     });
     stream.onerror = () => {
       if (source !== stream) return;

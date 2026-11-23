@@ -34,6 +34,9 @@ import { collectionHandler as guestMenusHandler, publishHandler } from '@lib/api
 import { signageHandler, slidesHandler } from '@lib/api/v1/signage';
 import { collectionHandler as apiKeysHandler } from '@lib/api/v1/apiKeys';
 import { overviewHandler } from '@lib/api/v1/statisticsAdvanced';
+import { collectionHandler as queueHandler } from '@lib/api/v1/queue';
+import { pairingCodesHandler } from '@lib/api/v1/devices';
+import { devicePairHandler, deviceSessionHandler } from '@lib/devices/handlers';
 import { acceptHandler } from '@lib/api/v1/joinRequests';
 import { applyHandler } from '@lib/api/v1/templates';
 import { leaveHandler } from '@lib/api/v1/leave';
@@ -53,11 +56,13 @@ import publicImagesHandler from '../../../../pages/api/public/images/[workspaceS
 import { EntitlementApplyResultSchema, WorkspaceEntitlementDtoSchema, type WorkspaceEntitlementDto } from '@lib/schemas/entitlements';
 import { InstanceInfoSchema, InstanceWorkspaceDetailSchema, type InstanceWorkspaceSummaryDto } from '@lib/schemas/instance';
 import type { SnapshotWire } from '@lib/entitlements/snapshot';
+import type { DeviceSessionDto } from '@lib/schemas/devices';
 import { UNLIMITED, snapshotWire } from '@test/helpers/entitlements';
 import { seedApiKey, seedCocktail, seedGlass, seedWorkspace, type SeededWorkspace } from '@test/helpers/dbFixtures';
 import { calculationExportItem, seedCalculation, seedContent } from '@test/helpers/fixtures/g3';
 import { callAs, dataOf, errorCodeOf, roleUser, seedTenantPair, type Caller } from '@test/helpers/scenario';
-import type { HandlerResult } from '@test/helpers/invokeHandler';
+import { invokeHandler, type HandlerResult } from '@test/helpers/invokeHandler';
+import { deviceCookie, deviceCookieOf, seedDevice, seedPairingCode } from '@test/helpers/devices';
 
 const writeHeaders = (overrides: Record<string, string> = {}) => ({
   'x-cm-actor': 'admin@control-plane.test',
@@ -895,7 +900,7 @@ describe('ENTITLEMENTS_MODE=off', () => {
     const workspaceId = a.workspace.id;
     const owner = roleUser(a, 'OWNER');
     const key = await seedApiKey(workspaceId, owner.user.id, ['COCKTAILS_READ', 'COCKTAILS_CREATE']);
-    const zero = { cocktails: 0, members: 0, calculations: 0, guestMenusPublished: 0, signageScreens: 0, apiKeys: 0 };
+    const zero = { cocktails: 0, members: 0, calculations: 0, guestMenusPublished: 0, signageScreens: 0, apiKeys: 0, devices: 0 };
     await pushDefault(snapshotWire({ limits: zero, status: 'SUSPENDED' }));
     await pushWorkspace(workspaceId, snapshotWire({ limits: zero, status: 'SUSPENDED' }));
 
@@ -914,6 +919,20 @@ describe('ENTITLEMENTS_MODE=off', () => {
     // Byte for byte the document of v1.22: no branding CSS, no extra line.
     expect(tent).not.toContain('gm-powered-by');
     expect(tent).toContain('</p></div>\n</div>');
+
+    // Bar devices: codes, pairing and requests without the feature, over a zero limit, while "suspended".
+    expect(
+      (await callAs(roleUser(a, 'MANAGER'), pairingCodesHandler, { method: 'POST', query: { workspaceId }, body: { device: { name: 'Tablet' } } })).status,
+    ).toBe(200);
+    const code = await seedPairingCode(workspaceId, { maxUses: 2, expiresAt: new Date(Date.now() + 60 * 60 * 1000) });
+    for (let use = 0; use < 2; use++) {
+      const paired = await invokeHandler(devicePairHandler, { method: 'POST', body: { code: code.code }, headers: { 'sec-fetch-site': 'same-origin' } });
+      expect(paired.status, JSON.stringify(paired.json)).toBe(200);
+      const token = deviceCookieOf(paired)!.token;
+      expect((await callAs({ deviceToken: token }, queueHandler, { method: 'GET', query: { workspaceId } })).status).toBe(200);
+      const device = dataOf<DeviceSessionDto>(await invokeHandler(deviceSessionHandler, { method: 'GET', headers: deviceCookie(token) }));
+      expect(device.plan).toEqual({ status: 'ACTIVE', devicesIncluded: true });
+    }
   });
 
   it('answers byte for byte as without the control plane: restrictive snapshots and announcements change no body, and no query reads them', async () => {
@@ -930,6 +949,7 @@ describe('ENTITLEMENTS_MODE=off', () => {
       data: { workspaceId, name: 'Karte', slug: 'karte', enabled: true, isDefault: true, draft: document, published: document, publishedAt: new Date() },
     });
     const q = { workspaceId };
+    const device = await seedDevice(workspaceId, { name: 'Tresen' });
 
     /** Representative existing routes: reads by role and API key, writes, exports and every public output. */
     async function responses() {
@@ -960,6 +980,9 @@ describe('ENTITLEMENTS_MODE=off', () => {
         callAs('anonymous', publicImagesHandler, { method: 'GET', query: { workspaceSlug: 'off-bar', kind: 'workspace-logo', id: workspaceId } }),
       );
       await record('GET public signage feed', callAs('anonymous', publicSignageHandler, { method: 'GET', query: { id: workspaceId } }));
+      await record('GET /api/device (device)', invokeHandler(deviceSessionHandler, { method: 'GET', headers: deviceCookie(device.token) }));
+      await record('GET queue (device)', callAs({ deviceToken: device.token }, queueHandler, { method: 'GET', query: q }));
+      await record('GET cocktails (device)', callAs({ deviceToken: device.token }, cocktailsHandler, { method: 'GET', query: q }));
       results['table tent html'] = { status: 200, body: (await buildTableTentHtml(a.workspace, menu, { target: 'bar' })).html };
       // A write and its undo, so the reads of the next run see the same data.
       const created = await callAs({ apiKeyJwt: key.jwt }, cocktailsHandler, { method: 'POST', query: q, body: { name: 'Off write' } });
@@ -975,7 +998,7 @@ describe('ENTITLEMENTS_MODE=off', () => {
     const before = await responses();
 
     // Everything the control plane could have pushed, as restrictive as possible.
-    const zero = { cocktails: 0, members: 0, calculations: 0, guestMenusPublished: 0, signageScreens: 0, apiKeys: 0 };
+    const zero = { cocktails: 0, members: 0, calculations: 0, guestMenusPublished: 0, signageScreens: 0, apiKeys: 0, devices: 0 };
     applyResult(await pushDefault(snapshotWire({ limits: zero, status: 'SUSPENDED' })));
     applyResult(await pushWorkspace(workspaceId, snapshotWire({ limits: zero, status: 'SUSPENDED' })));
     const announcement = { level: 'critical', body: { de: 'Gesperrt', en: 'Suspended' } };

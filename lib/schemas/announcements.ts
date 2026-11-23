@@ -112,6 +112,7 @@ export const workspaceAnnouncementsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: null,
+      device: 'read',
       sessionOnly: true,
       tags: [ApiTags.userAnnouncements],
       summary: 'List active announcements for a workspace',

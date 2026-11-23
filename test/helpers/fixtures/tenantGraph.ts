@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import prisma from '../../../prisma/prisma';
 import { createDefaultGuestMenuDocument } from '@lib/guest-menu/schema';
 import type { SeededWorkspace } from '../dbFixtures';
+import { seedDevice, seedPairingCode } from '../devices';
 import type { Prisma } from '@generated/prisma/client';
 
 export interface TenantGraph {
@@ -108,6 +109,8 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
   await prisma.workspaceSetting.create({
     data: { workspaceId, setting: 'translations', value: JSON.stringify({ de: { [name('key')]: name('translation') } }) },
   });
+  const device = await seedDevice(workspaceId, { name: name('device'), stationIds: [station.id], pairedByUserId: owner.user.id });
+  const pairingCode = await seedPairingCode(workspaceId, { device: { name: name('code device'), stationIds: [station.id] }, createdById: owner.user.id });
 
   return {
     marker,
@@ -137,6 +140,8 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
       userId: member.user.id,
       applicantUserId: applicant.id,
       keyId: apiKey.id,
+      deviceId: device.id,
+      codeId: pairingCode.id,
     },
   };
 }

@@ -21,6 +21,7 @@ import {
   isFreeWorkspace,
   limitOf,
   parseFreeWorkspacesPerOwner,
+  type EntitlementStatus,
   type FeatureKey,
   type LimitKey,
 } from './snapshot';
@@ -107,17 +108,37 @@ export async function isWorkspaceSuspended(workspaceId: string, db: Db = prisma)
   return (await loadEffectiveSnapshot(workspaceId, db))?.snapshot.status === 'SUSPENDED';
 }
 
+export type WorkspaceAccessVia = 'session' | 'apiKey' | 'device';
+
+/** Feature an access path needs besides the workspace status: workspace API keys `api`, bar devices `devices`. */
+const ACCESS_FEATURES: Partial<Record<WorkspaceAccessVia, FeatureKey>> = { apiKey: 'api', device: 'devices' };
+
 /**
  * Central check of `withWorkspacePermission`/`withWorkspaceSession` after authentication: the workspace status
- * (`READ_ONLY`, `SUSPENDED`) and, for workspace API keys, the `api` feature. Existing keys stay stored but are refused
- * while the plan lacks `api`. The instance master key is not checked (operator access of the control plane).
+ * (`READ_ONLY`, `SUSPENDED`) and the feature of the access path (`api` for workspace API keys, `devices` for bar
+ * devices). Existing keys and devices stay stored but are refused while the plan lacks the feature. The instance
+ * master key is not checked (operator access of the control plane).
  */
-export async function workspaceAccessError(req: NextApiRequest, workspaceId: string, via: 'session' | 'apiKey'): Promise<ApiError | null> {
+export async function workspaceAccessError(req: NextApiRequest, workspaceId: string, via: WorkspaceAccessVia): Promise<ApiError | null> {
   const effective = await loadEffectiveSnapshot(workspaceId);
   if (!effective) return null;
-  if (via === 'apiKey' && !hasFeature(effective, 'api')) return planFeatureMissing('api');
+  const feature = ACCESS_FEATURES[via];
+  if (feature && !hasFeature(effective, feature)) return planFeatureMissing(feature);
   const decision = decideStatus(effective.snapshot.status, req.method, statusExemptionsOf(req));
   return decision.allowed ? null : workspaceStatusBlocked(decision);
+}
+
+export interface DevicePlanState {
+  /** Status of the workspace (`ACTIVE` without a snapshot, i.e. always with `ENTITLEMENTS_MODE=off`). */
+  status: EntitlementStatus;
+  /** Whether the plan includes bar devices (always with `ENTITLEMENTS_MODE=off`). */
+  devicesIncluded: boolean;
+}
+
+/** Plan state a device shows (`GET /api/device`); no database access with `ENTITLEMENTS_MODE=off`. */
+export async function devicePlanState(workspaceId: string, db: Db = prisma): Promise<DevicePlanState> {
+  const effective = await loadEffectiveSnapshot(workspaceId, db);
+  return { status: effective?.snapshot.status ?? 'ACTIVE', devicesIncluded: hasFeature(effective, 'devices') };
 }
 
 /**

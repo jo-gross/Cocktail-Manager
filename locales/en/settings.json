@@ -177,7 +177,9 @@
     "BACKUPS_EXPORT": "Export full workspace backups",
     "BACKUPS_IMPORT": "Import workspace backups",
     "STATIONS_READ": "Read stations",
-    "STATIONS_UPDATE": "Create, change and delete stations"
+    "STATIONS_UPDATE": "Create, change and delete stations",
+    "DEVICES_READ": "Read bar devices and open device codes",
+    "DEVICES_UPDATE": "Create device codes, configure and revoke bar devices"
   },
   "timezone": "Time zone",
   "timezoneHelp": "Together with the day start time, determines the current bar day (active card, “out today”).",
@@ -232,6 +234,10 @@
     "users": {
       "title": "Users",
       "description": "Members, roles, join requests and invitation codes."
+    },
+    "devices": {
+      "title": "Devices",
+      "description": "Pair, configure and revoke bar devices."
     },
     "apiKeys": {
       "title": "API keys",

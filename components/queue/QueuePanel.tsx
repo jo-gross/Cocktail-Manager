@@ -20,6 +20,7 @@ const FILTER_LABEL_KEYS = {
   ALL: 'manage:overview.queueFilter.all',
   MINE_FIRST: 'manage:overview.queueFilter.mineFirst',
   MINE_ONLY: 'manage:overview.queueFilter.mineOnly',
+  STATION: 'manage:overview.queueFilter.station',
 } as const satisfies Record<QueueFilter, string>;
 
 const isStaging = process.env.NODE_ENV == 'development' || process.env.DEPLOYMENT == 'staging';
@@ -35,19 +36,23 @@ export interface QueuePanelProps {
   /** On the search page a click selects the cocktail; elsewhere it opens the detail modal. */
   onSelectCocktail?: (cocktailId: string) => void;
   onRatingsChanged?: (cocktailId: string) => void;
+  /** Whether the caller may work the queue ("in progress", done, reject); bar devices below `bar` only watch it. */
+  canWorkQueue?: boolean;
 }
 
 /** The bar queue: filter chips, "in progress" and waiting entries with origin, and the per-entry actions. */
-export function QueuePanel({ workspaceId, items, view, refresh, header, onSelectCocktail, onRatingsChanged }: QueuePanelProps) {
+export function QueuePanel({ workspaceId, items, view, refresh, header, onSelectCocktail, onRatingsChanged, canWorkQueue = true }: QueuePanelProps) {
   const { t } = useTranslation(['manage', 'nav', 'common', 'entity']);
   const modalContext = useContext(ModalContext);
   // Keyed by row (its oldest entry), so two rows of the same cocktail stay independent.
   const [submitting, setSubmitting] = useState<Record<string, SubmitMode>>({});
 
   const queueView = useMemo(
-    () => buildQueueView(items, { filter: view.filter, grouping: view.grouping, self: view.self }),
-    [items, view.filter, view.grouping, view.self],
+    () => buildQueueView(items, { filter: view.filter, grouping: view.grouping, self: view.self, stationIds: view.stationIds }),
+    [items, view.filter, view.grouping, view.self, view.stationIds],
   );
+  // "Meine Station" only where stations are chosen (a person's choice or the device's stations).
+  const filters = QUEUE_FILTERS.filter((filter) => filter !== 'STATION' || view.stationIds.length > 0);
 
   const setRowSubmitting = useCallback((rowKey: string, mode: SubmitMode, active: boolean) => {
     setSubmitting((previous) => {
@@ -102,100 +107,102 @@ export function QueuePanel({ workspaceId, items, view, refresh, header, onSelect
           <Button type="button" variant="outline" shape="square" size="sm" onClick={() => openDetails(row)}>
             <FaEye />
           </Button>
-          <ButtonGroup className="grid w-full grid-cols-3">
-            {(row.inProgress || view.showFastQueueCheck) && (
-              <Button
-                type="button"
-                variant="success"
-                joinItem
-                size="sm"
-                className={view.showFastQueueCheck && !row.inProgress ? '' : 'col-span-2'}
-                disabled={!!busy}
-                aria-label={t('manage:overview.queueDone')}
-                onClick={() =>
-                  addCocktailToStatistic({
-                    workspaceId,
-                    cocktailId: row.cocktailId,
-                    actionSource: 'QUEUE',
-                    notes: row.notes ?? '-',
-                    queueItemId: row.queueItemId,
-                    setSubmitting: (active) => setRowSubmitting(row.key, 'ACCEPT', active),
-                    onSuccess: refresh,
-                  })
-                }
-              >
-                {busy === 'ACCEPT' && <UiLoading size="sm" />}
-                <FaCheck />
-              </Button>
-            )}
-            {!row.inProgress && (
-              <Button
-                type="button"
-                variant="info"
-                joinItem
-                size="sm"
-                className={view.showFastQueueCheck ? '' : 'col-span-2'}
-                disabled={!!busy}
-                aria-label={t('manage:overview.queueStart')}
-                onClick={() =>
-                  changeQueueProcess({
-                    workspaceId,
-                    cocktailQueueItemId: row.queueItemId,
-                    inProgress: true,
-                    setSubmitting: (active) => setRowSubmitting(row.key, 'IN_PROGRESS', active),
-                    onSuccess: refresh,
-                  })
-                }
-              >
-                {busy === 'IN_PROGRESS' && <UiLoading size="sm" />}
-                <FaArrowTurnUp />
-              </Button>
-            )}
-            {row.inProgress ? (
-              <Button
-                type="button"
-                variant="error"
-                joinItem
-                size="sm"
-                disabled={!!busy}
-                aria-label={t('manage:overview.queueStop')}
-                onClick={() =>
-                  changeQueueProcess({
-                    workspaceId,
-                    cocktailQueueItemId: row.queueItemId,
-                    inProgress: false,
-                    setSubmitting: (active) => setRowSubmitting(row.key, 'NOT_ANYMORE_IN_PROGRESS', active),
-                    onSuccess: refresh,
-                  })
-                }
-              >
-                {busy === 'NOT_ANYMORE_IN_PROGRESS' && <UiLoading size="sm" />}
-                <FaArrowTurnDown />
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="error"
-                joinItem
-                size="sm"
-                disabled={!!busy}
-                aria-label={t('manage:overview.queueReject')}
-                onClick={() =>
-                  removeCocktailFromQueue({
-                    workspaceId,
-                    cocktailId: row.cocktailId,
-                    notes: row.notes,
-                    queueItemId: row.queueItemId,
-                    setSubmitting: (active) => setRowSubmitting(row.key, 'REJECT', active),
-                    reload: refresh,
-                  })
-                }
-              >
-                {busy === 'REJECT' && <UiLoading size="sm" />}
-                <FaTimes />
-              </Button>
-            )}
-          </ButtonGroup>
+          {canWorkQueue ? (
+            <ButtonGroup className="grid w-full grid-cols-3">
+              {(row.inProgress || view.showFastQueueCheck) && (
+                <Button
+                  type="button"
+                  variant="success"
+                  joinItem
+                  size="sm"
+                  className={view.showFastQueueCheck && !row.inProgress ? '' : 'col-span-2'}
+                  disabled={!!busy}
+                  aria-label={t('manage:overview.queueDone')}
+                  onClick={() =>
+                    addCocktailToStatistic({
+                      workspaceId,
+                      cocktailId: row.cocktailId,
+                      actionSource: 'QUEUE',
+                      notes: row.notes ?? '-',
+                      queueItemId: row.queueItemId,
+                      setSubmitting: (active) => setRowSubmitting(row.key, 'ACCEPT', active),
+                      onSuccess: refresh,
+                    })
+                  }
+                >
+                  {busy === 'ACCEPT' && <UiLoading size="sm" />}
+                  <FaCheck />
+                </Button>
+              )}
+              {!row.inProgress && (
+                <Button
+                  type="button"
+                  variant="info"
+                  joinItem
+                  size="sm"
+                  className={view.showFastQueueCheck ? '' : 'col-span-2'}
+                  disabled={!!busy}
+                  aria-label={t('manage:overview.queueStart')}
+                  onClick={() =>
+                    changeQueueProcess({
+                      workspaceId,
+                      cocktailQueueItemId: row.queueItemId,
+                      inProgress: true,
+                      setSubmitting: (active) => setRowSubmitting(row.key, 'IN_PROGRESS', active),
+                      onSuccess: refresh,
+                    })
+                  }
+                >
+                  {busy === 'IN_PROGRESS' && <UiLoading size="sm" />}
+                  <FaArrowTurnUp />
+                </Button>
+              )}
+              {row.inProgress ? (
+                <Button
+                  type="button"
+                  variant="error"
+                  joinItem
+                  size="sm"
+                  disabled={!!busy}
+                  aria-label={t('manage:overview.queueStop')}
+                  onClick={() =>
+                    changeQueueProcess({
+                      workspaceId,
+                      cocktailQueueItemId: row.queueItemId,
+                      inProgress: false,
+                      setSubmitting: (active) => setRowSubmitting(row.key, 'NOT_ANYMORE_IN_PROGRESS', active),
+                      onSuccess: refresh,
+                    })
+                  }
+                >
+                  {busy === 'NOT_ANYMORE_IN_PROGRESS' && <UiLoading size="sm" />}
+                  <FaArrowTurnDown />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="error"
+                  joinItem
+                  size="sm"
+                  disabled={!!busy}
+                  aria-label={t('manage:overview.queueReject')}
+                  onClick={() =>
+                    removeCocktailFromQueue({
+                      workspaceId,
+                      cocktailId: row.cocktailId,
+                      notes: row.notes,
+                      queueItemId: row.queueItemId,
+                      setSubmitting: (active) => setRowSubmitting(row.key, 'REJECT', active),
+                      reload: refresh,
+                    })
+                  }
+                >
+                  {busy === 'REJECT' && <UiLoading size="sm" />}
+                  <FaTimes />
+                </Button>
+              )}
+            </ButtonGroup>
+          ) : null}
         </div>
       </div>
     );
@@ -223,7 +230,8 @@ export function QueuePanel({ workspaceId, items, view, refresh, header, onSelect
     ));
   }
 
-  const filteredEmpty = view.filter === 'MINE_ONLY' ? t('manage:overview.queueNoOwnEntries') : undefined;
+  const filteredEmpty =
+    view.filter === 'MINE_ONLY' ? t('manage:overview.queueNoOwnEntries') : view.filter === 'STATION' ? t('manage:overview.queueNoStationEntries') : undefined;
 
   return (
     <aside
@@ -232,7 +240,7 @@ export function QueuePanel({ workspaceId, items, view, refresh, header, onSelect
     >
       {header ? <div className={'pb-2'}>{header}</div> : <></>}
       <div className="flex flex-row flex-wrap justify-center gap-1 pb-2" role="group" aria-label={t('manage:overview.queueFilter.label')}>
-        {QUEUE_FILTERS.map((filter) => (
+        {filters.map((filter) => (
           <Button
             key={filter}
             type="button"

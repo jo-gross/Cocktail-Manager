@@ -24,8 +24,8 @@ export const QUEUE_ACTOR_KINDS = ['user', 'profile', 'device'] as const;
 export type QueueActorKind = (typeof QUEUE_ACTOR_KINDS)[number];
 
 /**
- * Who queued or is making a queue item. Only `user` (a person with a session or the creator of an API key) is produced
- * today; bar devices and profiles use the same shape later. Never contains an email.
+ * Who queued or is making a queue item: `user` (a person with a session or the creator of an API key) or `device`
+ * (a paired bar device); profiles use the same shape later. Never contains an email.
  */
 export const QueueActorSchema = z
   .object({
@@ -50,6 +50,10 @@ export const QueueItemDtoSchema = z
     origin: z.union([QueueActorSchema, z.null()]).openapi({ description: 'Who queued the item; null for the master key, removed users and older items.' }),
     inProgressBy: z.union([QueueActorSchema, z.null()]).openapi({ description: 'Who is making the item; null when it is not in progress.' }),
     inProgressAt: DateTimeString.nullable().openapi({ description: 'When the item was marked as in progress.' }),
+    stationId: z
+      .string()
+      .optional()
+      .openapi({ description: 'Station the item was queued for (see `GET /stations`). Only present when set: entries without a station omit it.' }),
   })
   .openapi('QueueItem');
 
@@ -69,6 +73,10 @@ export const QueueAddSchema = z
       .max(MAX_QUEUE_ADD_AMOUNT)
       .optional()
       .openapi({ description: `How many identical items to enqueue (default 1, at most ${MAX_QUEUE_ADD_AMOUNT}).` }),
+    stationId: z.string().min(1).max(100).optional().openapi({
+      description:
+        'Station to queue for (a station of this workspace, else 400 `INVALID_REFERENCE`). Ignored for bar devices: their entries get the first station of the device.',
+    }),
   })
   .openapi('QueueAddInput');
 
@@ -110,6 +118,7 @@ export const queueCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'QUEUE_READ',
+      device: 'read',
       tags: [ApiTags.queueCore],
       summary: 'List queue',
       description:
@@ -129,13 +138,15 @@ export const queueAddApiDoc = {
     POST: {
       roles: ['USER'],
       permission: 'QUEUE_CREATE',
+      device: 'order',
       tags: [ApiTags.queueCore],
       summary: 'Add to queue',
-      description: 'Enqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator).',
+      description:
+        'Enqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator, bar devices as the device).',
       params: WorkspaceIdParam,
       body: QueueAddSchema,
       response: z.array(QueueItemDtoSchema),
-      errorResponses: { 400: 'The cocktail does not exist in this workspace.' },
+      errorResponses: { 400: 'The cocktail or the station does not exist in this workspace.' },
     },
   },
 } satisfies ResourceApiDoc;
@@ -146,6 +157,7 @@ export const queueRemoveApiDoc = {
     POST: {
       roles: ['USER'],
       permission: 'QUEUE_DELETE',
+      device: 'bar',
       tags: [ApiTags.queueCore],
       summary: 'Remove from queue',
       description:
@@ -165,6 +177,7 @@ export const queueItemApiDoc = {
     PUT: {
       roles: ['USER'],
       permission: 'QUEUE_UPDATE',
+      device: 'bar',
       tags: [ApiTags.queueCore],
       summary: 'Update queue item',
       description: 'Update the in-progress state of a queue item. `inProgress: true` records the caller as the one making it, `false` clears it.',

@@ -4,7 +4,7 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CocktailStatisticItemDto } from '@lib/schemas/statistics';
 import { alertService } from '@lib/alertService';
-import { FaSyncAlt, FaTrashAlt } from 'react-icons/fa';
+import { FaSyncAlt, FaTabletAlt, FaTrashAlt } from 'react-icons/fa';
 import { UserContext } from '@lib/context/UserContextProvider';
 import ListSearchField from '../../../../../components/ListSearchField';
 import { NextPageWithPullToRefresh } from '../../../../../types/next';
@@ -38,7 +38,7 @@ import type { SortDirection } from '@components/ui';
 
 const LogsPage: NextPageWithPullToRefresh = () => {
   const router = useRouter();
-  const { t } = useTranslation(['manage', 'common', 'nav', 'entity', 'errors']);
+  const { t } = useTranslation(['manage', 'common', 'nav', 'entity', 'errors', 'devices']);
   const { workspaceId } = router.query;
   const userContext = useContext(UserContext);
 
@@ -100,7 +100,7 @@ const LogsPage: NextPageWithPullToRefresh = () => {
       case 'card':
         return item.cocktailCard?.name ?? '';
       case 'user':
-        return item.user?.name ?? '';
+        return item.user?.name ?? item.device?.name ?? '';
       default:
         return null;
     }
@@ -198,7 +198,17 @@ const LogsPage: NextPageWithPullToRefresh = () => {
                         <TableCell>{formatDateTime(new Date(item.date))}</TableCell>
                         <TableCell>{item.cocktail?.name || t('entity:deletedCocktail')}</TableCell>
                         <TableCell>{item.cocktailCard?.name || '-'}</TableCell>
-                        <TableCell>{item.user?.name || '-'}</TableCell>
+                        <TableCell>
+                          {item.device ? (
+                            // Bookings of a bar device carry the device instead of a person.
+                            <span className="inline-flex items-center gap-1" title={t('devices:mode.label')}>
+                              <FaTabletAlt aria-hidden className="shrink-0 text-base-content/60" />
+                              {item.device.name}
+                            </span>
+                          ) : (
+                            item.user?.name || '-'
+                          )}
+                        </TableCell>
                         <TableCell className={'flex items-center justify-end space-x-2'}>
                           <Button
                             type="button"

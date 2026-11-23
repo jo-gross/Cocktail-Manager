@@ -65,6 +65,8 @@ model User {
   guideProgress         UserGuideProgress[]
   queuedItems           CocktailQueue[]       @relation("CocktailQueueCreatedBy")
   queueItemsInProgress  CocktailQueue[]       @relation("CocktailQueueInProgressBy")
+  pairedDevices         WorkspaceDevice[]     @relation("WorkspaceDevicePairedBy")
+  devicePairingCodes    DevicePairingCode[]   @relation("DevicePairingCodeCreatedBy")
 
   @@map("User")
 }
@@ -261,6 +263,8 @@ model Workspace {
   TagCategory                       TagCategory[]
   TagDefinition                     TagDefinition[]
   BarStation                        BarStation[]
+  devices                           WorkspaceDevice[]
+  devicePairingCodes                DevicePairingCode[]
   entitlement                       WorkspaceEntitlement?
 
   @@index([updatedAt])
@@ -562,6 +566,8 @@ model BarStation {
   color       String?
   sortOrder   Int                        @default(0)
   groups      CocktailCardGroupStation[]
+  devices     WorkspaceDeviceStation[]
+  queueItems  CocktailQueue[]
 
   @@index([workspaceId])
 }
@@ -631,6 +637,9 @@ model CocktailStatisticItem {
   cocktailCardId String?
   cocktailCard   CocktailCard?  @relation(fields: [cocktailCardId], references: [id], onDelete: SetNull)
   actionSource   String?
+  /// Bar device that booked the cocktail (anonymous devices leave `userId` null).
+  deviceId       String?
+  device         WorkspaceDevice? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, date])
 }
@@ -722,6 +731,16 @@ model CocktailQueue {
   inProgressByUser   User?     @relation("CocktailQueueInProgressBy", fields: [inProgressByUserId], references: [id], onDelete: SetNull)
   inProgressAt       DateTime?
 
+  /// Bar device that queued the entry (set from the device access, never from the body).
+  createdByDeviceId    String?
+  createdByDevice      WorkspaceDevice? @relation("CocktailQueueCreatedByDevice", fields: [createdByDeviceId], references: [id], onDelete: SetNull)
+  /// Bar device that is making the entry; set with `inProgress`, cleared with it.
+  inProgressByDeviceId String?
+  inProgressByDevice   WorkspaceDevice? @relation("CocktailQueueInProgressByDevice", fields: [inProgressByDeviceId], references: [id], onDelete: SetNull)
+  /// Station the entry was queued for: the first station of a device, or the one a person chose.
+  stationId            String?
+  station              BarStation?      @relation(fields: [stationId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
@@ -810,6 +829,8 @@ enum Permission {
   BACKUPS_IMPORT
   STATIONS_READ
   STATIONS_UPDATE
+  DEVICES_READ
+  DEVICES_UPDATE
 }
 
 model WorkspaceApiKey {
@@ -862,6 +883,9 @@ model AuditLog {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   userId      String?
   user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// Bar device that made the change (pairing, unpairing; later changes through operators).
+  deviceId    String?
+  device      WorkspaceDevice? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
   entityType  String
   entityId    String
   action      String
@@ -1062,6 +1086,118 @@ model GlassTranslation {
   name    String?
 
   @@id([glassId, locale])
+}
+
+// ---------------------------------------------------------------------------
+// Bar devices (see docs/DEVICES.md): browsers paired with one bar that work without a personal account. Never part of
+// backups or templates.
+// ---------------------------------------------------------------------------
+
+/// What an anonymous device may do: read, also queue (`ORDER`), or everything at the bar (`BAR`).
+enum DeviceAccess {
+  VIEW
+  ORDER
+  BAR
+}
+
+/// Group display of the bartender view (lib/stations/groupDisplay.ts).
+enum DeviceGroupMode {
+  ALL
+  HIGHLIGHT
+  ONLY
+}
+
+/// Default filter of the queue panel (lib/queue/view.ts).
+enum DeviceQueueFilter {
+  ALL
+  MINE_FIRST
+  MINE_ONLY
+  STATION
+}
+
+/// A browser (usually a tablet) paired with exactly one bar. Revoked devices stay as rows, so queue entries, bookings
+/// and audit entries keep their origin; `revokedAt` or a passed `expiresAt` ends the access at once.
+model WorkspaceDevice {
+  id              String                   @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name            String
+  /// SHA-256 (hex) of the 256-bit token in the `cm-device` cookie; the token itself is never stored.
+  tokenHash       String                   @unique
+  baseAccess      DeviceAccess             @default(BAR)
+  /// Highest role an operator reaches on this device (stage D4); never ADMIN or OWNER.
+  maxRole         Role                     @default(MANAGER)
+  /// Without an operator the device may only read (operators come with stage D4).
+  requireOperator Boolean                  @default(false)
+  groupMode       DeviceGroupMode          @default(ALL)
+  allowShowAll    Boolean                  @default(true)
+  queueFilter     DeviceQueueFilter        @default(ALL)
+  /// Inactivity lock for operators in seconds (stage D4); null = default of the bar.
+  autoLockSeconds Int?
+  /// UI language (`de`, `en`); null = the browser's.
+  language        String?
+  /// `light`, `dark` or `auto`; null = the browser's.
+  theme           String?
+  /// Keep the screen on in the bar view (`navigator.wakeLock`).
+  keepAwake       Boolean                  @default(true)
+  pairedAt        DateTime                 @default(now())
+  /// Who created the pairing code (or paired this browser); null when that person was removed.
+  pairedByUserId  String?
+  pairedByUser    User?                    @relation("WorkspaceDevicePairedBy", fields: [pairedByUserId], references: [id], onDelete: SetNull)
+  /// Sliding expiry, extended by use at most once a day and never past 365 days after `pairedAt`.
+  expiresAt       DateTime
+  lastSeenAt      DateTime?
+  userAgent       String?
+  revokedAt       DateTime?
+  stations        WorkspaceDeviceStation[]
+  queuedItems     CocktailQueue[]          @relation("CocktailQueueCreatedByDevice")
+  queueInProgress CocktailQueue[]          @relation("CocktailQueueInProgressByDevice")
+  statistics      CocktailStatisticItem[]
+  auditLogs       AuditLog[]
+
+  @@index([workspaceId])
+}
+
+/// Stations of a device in its order; the first one is recorded on the queue entries of the device.
+model WorkspaceDeviceStation {
+  deviceId  String
+  device    WorkspaceDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  stationId String
+  station   BarStation      @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  sortOrder Int             @default(0)
+
+  @@id([deviceId, stationId])
+  @@index([stationId])
+}
+
+/// Code to pair devices (`XXXX-XXXX`, Crockford base32). Only an HMAC of the code is stored; the plain code is shown
+/// once. Each use creates a device from `template`.
+model DevicePairingCode {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// HMAC-SHA256 (hex) of the normalised code, keyed with BETTER_AUTH_SECRET and a domain separator.
+  codeHash    String    @unique
+  /// Device template (`DeviceTemplateSchema` in lib/schemas/devices.ts).
+  template    Json
+  maxUses     Int       @default(1)
+  uses        Int       @default(0)
+  expiresAt   DateTime
+  createdById String?
+  createdBy   User?     @relation("DevicePairingCodeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+
+  @@index([workspaceId])
+}
+
+/// Failed pairing attempts of the instance: the global failure budget of `POST /api/device/pair` counts the rows of
+/// the last 10 minutes; older rows are deleted with the next failure.
+model DevicePairingFailure {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 // ---------------------------------------------------------------------------

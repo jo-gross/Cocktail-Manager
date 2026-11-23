@@ -32,9 +32,9 @@ For authentication-related environment variables, see [Authentication Methods](A
 
 | Variable              | Description                                                                                                                                                                                                                              | Default | Example                                 |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------- |
-| `TRUST_PROXY`         | Which proxy headers identify the client IP for rate limits (guest menu PIN attempts, public menu/image endpoints). `false`/unset: socket address only. `true` or a number N: N-th `X-Forwarded-For` entry from the right (`true` = 1 = the address your nearest proxy saw), fallback `X-Real-IP`. `cloudflare`: `CF-Connecting-IP`. | `false` | `true`, `2`, `cloudflare`               |
+| `TRUST_PROXY`         | Which proxy headers identify the client IP for rate limits (guest menu PIN attempts, public menu/image endpoints, bar device pairing). `false`/unset: socket address only. `true` or a number N: N-th `X-Forwarded-For` entry from the right (`true` = 1 = the address your nearest proxy saw), fallback `X-Real-IP`. `cloudflare`: `CF-Connecting-IP`. | `false` | `true`, `2`, `cloudflare`               |
 
-**Reverse proxy setups (nginx, Traefik, Caddy, Cloudflare, …):** set `TRUST_PROXY`. Without it every request reaches the app from the proxy's address, so all guests share **one** rate-limit bucket (a few wrong PIN entries by one guest can briefly lock out others). Only trust as many hops as you actually run – a client can prepend arbitrary entries to `X-Forwarded-For`, which is why the entries are counted from the right. Only use `cloudflare` if the app is reachable exclusively through Cloudflare. If an `X-Forwarded-For` header arrives while `TRUST_PROXY` is unset, the server logs a one-time warning.
+**Reverse proxy setups (nginx, Traefik, Caddy, Cloudflare, …):** set `TRUST_PROXY`. Without it every request reaches the app from the proxy's address, so all guests share **one** rate-limit bucket (a few wrong PIN entries by one guest can briefly lock out others; likewise, all tablets share one bar device pairing allowance). Only trust as many hops as you actually run – a client can prepend arbitrary entries to `X-Forwarded-For`, which is why the entries are counted from the right. Only use `cloudflare` if the app is reachable exclusively through Cloudflare. If an `X-Forwarded-For` header arrives while `TRUST_PROXY` is unset, the server logs a one-time warning.
 
 **Live queue behind a proxy:** the bar view receives queue changes over Server-Sent Events
 (`GET /api/v1/workspaces/{workspaceId}/events`, a long-lived `text/event-stream` response with a comment line every
@@ -42,12 +42,15 @@ For authentication-related environment variables, see [Authentication Methods](A
 without extra configuration. Proxies must not buffer the response and must allow idle reads of at least 30 seconds
 (nginx `proxy_read_timeout` defaults to 60 s, Cloudflare closes after 100 s). If the stream does not deliver within
 5 seconds, the bar view loads the queue every 5 seconds instead (with `If-None-Match`, unchanged answers are `304`)
-and tries the stream again about every 60 seconds. Each person may hold at most 5 streams per workspace and app
-process; with several app instances the limit applies per instance.
+and tries the stream again about every 60 seconds. Each person and each bar device may hold at most 5 streams per
+workspace and app process; with several app instances the limit applies per instance. A revoked bar device loses its
+open streams at once, on every instance (the revocation is sent over `cm_events` as well).
 
 **Public URL:** canonical/`og:url` links and QR codes of guest menus use `NEXT_PUBLIC_APP_URL` (inlined at build time), `NEXTAUTH_URL` or `BETTER_AUTH_URL` (runtime, see [Authentication Methods](AUTH.md)). If none is set, the origin is taken from the request's `Host`/`X-Forwarded-Host` headers (logged once as a warning) – a spoofed `Host` header could then end up in cached guest menu pages. Set `BETTER_AUTH_URL` to the public URL in production.
 
 Independently of the client IP, guest menu PIN entry is limited per menu: after 30 wrong codes within about 10 minutes (from any IP) new unlock attempts get `429` with `Retry-After` until the budget refills; guests that already unlocked the menu are not affected.
+
+**Bar devices** ([DEVICES.md](DEVICES.md)) need no variable of their own. Pairing (`POST /api/device/pair`) allows 20 failed attempts per client IP within 10 minutes (successful pairings use none) and at most 1000 failed attempts per instance within 10 minutes (from any IP; then every attempt gets `429` until older failures expire, while a manager can still set up a tablet with "Dieses Gerät einrichten" in Einstellungen → Geräte). Behind a reverse proxy without `TRUST_PROXY`, all clients share one pairing allowance, so a few wrong codes anywhere can briefly block pairing for everyone. The device cookie `cm-device` is `Secure` when the request arrives over https, directly or with `X-Forwarded-Proto: https` from your proxy. Pairing links and their QR codes use the origin of the manager's browser, else the public URL below.
 
 ### Workspace Management
 
@@ -280,3 +283,4 @@ For runtime configuration changes:
 - Keep all credentials secure
 - In production, consider using secret management services (e.g., Docker secrets, Kubernetes secrets, AWS Secrets Manager)
 - For authentication-related security notes, see [Authentication Methods](AUTH.md)
+- Rotating `BETTER_AUTH_SECRET` also invalidates open bar device pairing codes (they are stored as an HMAC keyed with it); paired devices keep working

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QueueActorDto, QueueItemDto } from '@lib/schemas/queue';
-import { buildQueueView, filterQueue, groupByOrigin, groupChronologically, isOwnQueueItem } from '../view';
+import { buildQueueView, filterQueue, groupByOrigin, groupChronologically, isOwnQueueItem, isStationQueueItem } from '../view';
 
 const anna: QueueActorDto = { kind: 'user', id: 'anna', name: 'Anna', color: '#1d4ed8' };
 const ben: QueueActorDto = { kind: 'user', id: 'ben', name: 'Ben', color: '#047857' };
@@ -37,6 +37,39 @@ describe('own entries', () => {
     expect(filterQueue(items, 'MINE_ONLY', self).map((entry) => entry.origin?.id)).toEqual(['anna']);
     expect(filterQueue(items, 'ALL', self)).toHaveLength(3);
     expect(filterQueue(items, 'MINE_FIRST', self)).toHaveLength(3);
+  });
+});
+
+describe('bar devices', () => {
+  const tresen: QueueActorDto = { kind: 'device', id: 'dev1', name: 'Tresen', color: '#7c3aed' };
+  const deviceSelf = { kind: 'device' as const, id: 'dev1' };
+
+  it('counts what the device queued or is making as its own, never a person with the same id', () => {
+    expect(isOwnQueueItem(item('Mojito', { origin: tresen }), deviceSelf)).toBe(true);
+    expect(isOwnQueueItem(item('Mojito', { origin: anna, inProgress: true, inProgressBy: tresen }), deviceSelf)).toBe(true);
+    expect(isOwnQueueItem(item('Mojito', { origin: { ...anna, id: 'dev1' } }), deviceSelf)).toBe(false);
+    expect(isOwnQueueItem(item('Mojito', { origin: tresen }), self)).toBe(false);
+  });
+});
+
+describe('"Meine Station"', () => {
+  const items = [item('Mojito', { stationId: 'bar' }), item('Mojito', { stationId: 'terrace' }), item('Daiquiri')];
+
+  it('keeps the entries queued for one of the stations', () => {
+    expect(isStationQueueItem(items[0], ['bar'])).toBe(true);
+    expect(isStationQueueItem(items[2], ['bar'])).toBe(false);
+    expect(filterQueue(items, 'STATION', self, ['bar']).map((entry) => entry.stationId)).toEqual(['bar']);
+    expect(filterQueue(items, 'STATION', self, ['terrace', 'bar'])).toHaveLength(2);
+  });
+
+  it('shows everything without stations', () => {
+    expect(filterQueue(items, 'STATION', self, [])).toHaveLength(3);
+    expect(filterQueue(items, 'STATION', self)).toHaveLength(3);
+  });
+
+  it('applies in the panel view, rows and sections as with "Alle"', () => {
+    const view = buildQueueView(items, { filter: 'STATION', grouping: 'ALPHABETIC', self, stationIds: ['bar'] });
+    expect(view.waiting.flatMap((section) => section.rows.map((row) => [row.cocktailName, row.count]))).toEqual([['Mojito', 1]]);
   });
 });
 

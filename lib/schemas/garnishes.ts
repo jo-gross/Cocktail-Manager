@@ -135,6 +135,7 @@ export const garnishesCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GARNISHES_READ',
+      device: 'read',
       tags: [ApiTags.garnishesCore],
       summary: 'List garnishes',
       description: 'List all garnishes of a workspace, optionally filtered by name.',
@@ -160,6 +161,7 @@ export const garnishesItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GARNISHES_READ',
+      device: 'read',
       tags: [ApiTags.garnishesCore],
       summary: 'Get garnish',
       params: GarnishItemParams,
@@ -260,6 +262,7 @@ export const garnishesImageApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GARNISHES_READ',
+      device: 'read',
       tags: [ApiTags.garnishesMedia],
       summary: 'Get garnish image',
       description: 'Returns the garnish image bytes (the `imageUrl` target). 404 when the garnish has no image.',

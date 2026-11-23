@@ -6,6 +6,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import type { Permission, Role, User, Workspace } from '@generated/prisma/client';
 import type { z } from 'zod';
+import type { DeviceTier } from '@lib/devices/access';
+import type { Actor, DevicePrincipal } from '@lib/http/requestAuth';
 
 export type HttpVerb = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -32,6 +34,11 @@ export interface RouteSpec {
    * (`roles` empty). The handler ctx has no workspace for both.
    */
   auth?: 'workspace' | 'user' | 'master';
+  /**
+   * Lowest tier a paired bar device needs (docs/DEVICES.md): `read` < `order` < `bar` < `manage`. Without it the
+   * operation refuses devices with 401 (allow list, the default is "no device"). Only for workspace operations.
+   */
+  device?: DeviceTier;
   summary: string;
   description?: string;
   tags: string[];
@@ -75,7 +82,12 @@ type InferOr<S, D = undefined> = S extends z.ZodTypeAny ? z.infer<S> : D;
 export interface HandlerCtx<S extends RouteSpec> {
   req: NextApiRequest;
   res: NextApiResponse;
+  /** The person (session user, the creator of an API key), the master key's or a device's synthetic user. */
   user: User;
+  /** Who to record as origin, booker or author (persons as `userId`, bar devices as `deviceId`). */
+  actor: Actor;
+  /** The bar device of the request, `null` for persons, API keys and the master key. */
+  device: DevicePrincipal | null;
   workspace: Workspace;
   params: InferOr<S['params']>;
   query: InferOr<S['query']>;

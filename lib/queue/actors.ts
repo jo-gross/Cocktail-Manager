@@ -1,8 +1,8 @@
 /**
  * Origin and "in progress by" of queue items (pure, browser-safe).
  *
- * An actor is who queued or makes an entry: a person today, later also a bar device or a profile. Its colour is derived
- * from the id, so every client shows the same badge colour without storing one.
+ * An actor is who queued or makes an entry: a person or a bar device, later also a profile. Its colour is derived from
+ * the id, so every client shows the same badge colour without storing one.
  */
 import type { QueueActorDto, QueueActorKind } from '@lib/schemas/queue';
 
@@ -40,6 +40,12 @@ export function queueActorColor(kind: QueueActorKind, id: string): string {
 export function userQueueActor(user: { id: string; name: string | null } | null | undefined): QueueActorDto | null {
   if (!user) return null;
   return { kind: 'user', id: user.id, name: user.name ?? '', color: queueActorColor('user', user.id) };
+}
+
+/** A bar device as a queue actor (name from `names`), or null without a device. */
+export function deviceQueueActor(deviceId: string | null | undefined, names: ReadonlyMap<string, string>): QueueActorDto | null {
+  if (!deviceId) return null;
+  return { kind: 'device', id: deviceId, name: names.get(deviceId) ?? '', color: queueActorColor('device', deviceId) };
 }
 
 /** Stable key of an actor for grouping and comparisons (`none` for unknown origins). */

@@ -10,6 +10,8 @@ import {
 } from '@lib/stations/stationPreference';
 import type { CardDto, CardGroupDto } from '@lib/schemas/cards';
 import type { StationDto } from '@lib/schemas/stations';
+import type { DeviceSessionDto } from '@lib/schemas/devices';
+import { deviceStationDisplay } from '@lib/devices/clientMode';
 
 const browserStorage = () => (typeof window === 'undefined' ? null : window.localStorage);
 
@@ -20,19 +22,25 @@ export interface StationView {
   setPreference: (preference: StationPreference) => void;
   /** Input of the group display (see lib/stations/groupDisplay.ts). */
   display: StationDisplayInput;
+  /** The choice comes from the device configuration (managed centrally, not changeable in the bar view). */
+  fromDevice: boolean;
+  /** Chosen stations that exist, in the bar's order ("Meine Station", the station of new queue entries). */
+  activeStationIds: string[];
 }
 
 /**
- * Stations of the bar and the station choice of a personal account (per workspace, kept in this browser).
- * Without a network the list comes from the service worker's API cache; if it cannot be loaded at all the view
- * behaves as without stations.
+ * Stations of the bar and the station choice: of a personal account (per workspace, kept in this browser), or of the
+ * paired device (its configuration, with `allowShowAll` from the device). Without a network the list comes from the
+ * service worker's API cache; if it cannot be loaded at all the view behaves as without stations.
  */
-export function useStationView(workspaceId: string | undefined): StationView {
-  const [stations, setStations] = useState<StationDto[]>([]);
+export function useStationView(workspaceId: string | undefined, device?: DeviceSessionDto): StationView {
+  const [loadedStations, setStations] = useState<StationDto[]>([]);
   const [preference, setPreferenceState] = useState<StationPreference>(DEFAULT_STATION_PREFERENCE);
+  const fromDevice = device !== undefined;
 
   useEffect(() => {
-    if (!workspaceId) return;
+    // A device brings the stations of its bar with its configuration.
+    if (!workspaceId || fromDevice) return;
     let cancelled = false;
     setPreferenceState(readStationPreference(browserStorage(), workspaceId));
     getStations(workspaceId)
@@ -44,7 +52,7 @@ export function useStationView(workspaceId: string | undefined): StationView {
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [workspaceId, fromDevice]);
 
   const setPreference = useCallback(
     (next: StationPreference) => {
@@ -54,8 +62,13 @@ export function useStationView(workspaceId: string | undefined): StationView {
     [workspaceId],
   );
 
-  const display = useMemo(() => toStationDisplayInput(preference), [preference]);
-  return { stations, preference, setPreference, display };
+  const stations = useMemo(() => (device ? device.stations : loadedStations), [device, loadedStations]);
+  const display = useMemo(() => (device ? deviceStationDisplay(device) : toStationDisplayInput(preference)), [device, preference]);
+  const activeStationIds = useMemo(
+    () => stations.filter((station) => display.stationIds.includes(station.id)).map((station) => station.id),
+    [stations, display],
+  );
+  return { stations, preference, setPreference, display, fromDevice, activeStationIds };
 }
 
 export interface CardGroupDisplayState {

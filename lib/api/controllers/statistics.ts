@@ -6,16 +6,18 @@
 import prisma from '../../../prisma/prisma';
 import { getEndOfDay, getStartOfDay } from '@lib/dateHelpers';
 import { ApiError } from '@lib/http/ApiError';
-import { actorUserId } from '@lib/http/requestAuth';
+import type { Actor } from '@lib/http/requestAuth';
 import { assertIdsInWorkspace } from '@lib/api/scope';
 import { runTx } from '@lib/db/tx';
 import { consumeOldestQueueItem, consumeQueueItemById } from '@lib/api/controllers/queue';
 import { notifyWorkspaceEvent } from '@lib/events/notify';
 import { StatisticBadRequestMessage } from '../../../models/StatisticBadRequest';
-import { toCocktailStatisticItemDto } from '@lib/api/dto/statistics';
+import { toCocktailStatisticItemDto, toOwnBookingDto } from '@lib/api/dto/statistics';
+import { loadDeviceNames } from '@lib/devices/names';
+import { getBarDayRange } from '@lib/cards/activeCard';
 import { Prisma, WorkspaceSettingKey } from '@generated/prisma/client';
-import type { User, Workspace } from '@generated/prisma/client';
-import type { CocktailStatisticCreateInput, CocktailStatisticItemDto } from '@lib/schemas/statistics';
+import type { Workspace } from '@generated/prisma/client';
+import { MAX_OWN_BOOKINGS, type CocktailStatisticCreateInput, type CocktailStatisticItemDto, type OwnBookingDto } from '@lib/schemas/statistics';
 import type { PaginationMeta } from '@lib/http/responses';
 
 /** Slim relation include for the statistic-item DTO. */
@@ -51,7 +53,12 @@ export async function listCocktailStatistics(workspace: Workspace, opts: { start
   if (dateFilter) where.date = dateFilter;
 
   const items = await prisma.cocktailStatisticItem.findMany({ where, include: statisticItemInclude });
-  return items.map(toCocktailStatisticItemDto);
+  const deviceNames = await loadDeviceNames(
+    prisma,
+    workspace.id,
+    items.map((item) => item.deviceId),
+  );
+  return items.map((item) => toCocktailStatisticItemDto(item, deviceNames));
 }
 
 export async function listStatisticLogs(
@@ -70,6 +77,7 @@ export async function listStatisticLogs(
       { cocktail: { name: { contains: searchTerm, mode: 'insensitive' } } },
       { cocktailCard: { name: { contains: searchTerm, mode: 'insensitive' } } },
       { user: { name: { contains: searchTerm, mode: 'insensitive' } } },
+      { device: { name: { contains: searchTerm, mode: 'insensitive' } } },
     ];
   }
 
@@ -86,7 +94,12 @@ export async function listStatisticLogs(
     }),
   ]);
 
-  const items = logs.map(toCocktailStatisticItemDto);
+  const deviceNames = await loadDeviceNames(
+    prisma,
+    workspace.id,
+    logs.map((item) => item.deviceId),
+  );
+  const items = logs.map((item) => toCocktailStatisticItemDto(item, deviceNames));
 
   return {
     items,
@@ -107,7 +120,7 @@ export async function listStatisticLogs(
  * With `queueItemId`, exactly that item is consumed (404 when gone, 409 when it
  * belongs to another cocktail) and nothing is recorded otherwise.
  */
-export async function addCocktailStatistic(workspace: Workspace, user: User, input: CocktailStatisticCreateInput): Promise<CocktailStatisticItemDto> {
+export async function addCocktailStatistic(workspace: Workspace, actor: Actor, input: CocktailStatisticCreateInput): Promise<CocktailStatisticItemDto> {
   const { cocktailId, actionSource, notes, ignoreQueue, queueItemId } = input;
   const cardId = input.cocktailCardId && input.cocktailCardId !== 'search' ? input.cocktailCardId : null;
 
@@ -139,20 +152,49 @@ export async function addCocktailStatistic(workspace: Workspace, user: User, inp
     }
     if (queueChanged) await notifyWorkspaceEvent(tx, workspace.id, 'queue');
 
-    return tx.cocktailStatisticItem.create({
+    const item = await tx.cocktailStatisticItem.create({
       data: {
         date: new Date(),
         workspaceId: workspace.id,
-        userId: actorUserId(user.id),
+        // Who booked: the person (API keys as their creator), a bar device, nobody for the master key.
+        userId: actor.userId,
+        deviceId: actor.deviceId,
         cocktailId,
         cocktailCardId: cardId,
         actionSource,
       },
       include: statisticItemInclude,
     });
+    return { item, deviceNames: await loadDeviceNames(tx, workspace.id, [item.deviceId]) };
   });
 
-  return toCocktailStatisticItemDto(created);
+  return toCocktailStatisticItemDto(created.item, created.deviceNames);
+}
+
+/**
+ * Bookings of the caller in the current bar day (newest first, at most `MAX_OWN_BOOKINGS`): a device's bookings, or a
+ * person's own (API keys: their creator's). The master key has no own bookings.
+ */
+export async function listOwnBookings(workspace: Workspace, actor: Actor): Promise<OwnBookingDto[]> {
+  const mine: Prisma.CocktailStatisticItemWhereInput | null = actor.deviceId ? { deviceId: actor.deviceId } : actor.userId ? { userId: actor.userId } : null;
+  if (!mine) return [];
+
+  const settings = await prisma.workspaceSetting.findMany({
+    where: { workspaceId: workspace.id, setting: { in: [WorkspaceSettingKey.timezone, WorkspaceSettingKey.statisticDayStartTime] } },
+  });
+  const value = (key: WorkspaceSettingKey) => settings.find((setting) => setting.setting === key)?.value ?? null;
+  const { start, end } = getBarDayRange(new Date(), {
+    timezone: value(WorkspaceSettingKey.timezone),
+    dayStartTime: value(WorkspaceSettingKey.statisticDayStartTime),
+  });
+
+  const items = await prisma.cocktailStatisticItem.findMany({
+    where: { workspaceId: workspace.id, ...mine, date: { gte: start, lt: end } },
+    include: { cocktail: { select: { id: true, name: true } }, cocktailCard: { select: { id: true, name: true } } },
+    orderBy: [{ date: 'desc' }, { id: 'desc' }],
+    take: MAX_OWN_BOOKINGS,
+  });
+  return items.map(toOwnBookingDto);
 }
 
 export async function deleteCocktailStatistic(workspace: Workspace, cocktailStatisticId: string): Promise<{ count: number }> {
