@@ -67,6 +67,11 @@ export function AuthBoundary(props: AlertBoundaryProps) {
   const deviceCheck = useRef<Promise<boolean> | null>(null);
   /** Device mode ended and the start page is loading: the bar of the device is not loaded (for nobody) meanwhile. */
   const leavingDeviceMode = useRef(false);
+  /**
+   * The same for rendering: the page of the device stays covered until the start page is there. Rendered without the
+   * device, it would load its bar as nobody and fail with error alerts.
+   */
+  const [leavingDevice, setLeavingDevice] = useState(false);
   /** This browser unpairs itself: its own stream reports the revocation as well, which must read as the unpairing. */
   const unpairing = useRef(false);
   /** The device answer the workspace copy was made from. */
@@ -154,6 +159,8 @@ export function AuthBoundary(props: AlertBoundaryProps) {
       writeDeviceHint(next !== null);
       if (next) {
         setDeviceSettings(readDeviceSettings(browserStorage(), next.device.id, next.device.access));
+        // Device mode starts: a page that loaded as nobody first (its hint was missing) must not report the refusals.
+        if (!previous) alertService.discardPendingErrors();
         return;
       }
       setDeviceSettings([]);
@@ -164,12 +171,14 @@ export function AuthBoundary(props: AlertBoundaryProps) {
         setContentLocales(null);
         clearOfflineData().catch(console.error);
         leavingDeviceMode.current = true;
+        setLeavingDevice(true);
         // After the navigation: a route change clears the alerts.
         void router
           .replace('/')
           .catch(() => false)
           .then(() => {
             leavingDeviceMode.current = false;
+            setLeavingDevice(false);
             if (unpairing.current) alertService.success(t('devices:mode.unpaired'));
             else alertService.warn(t('devices:mode.revoked'));
             unpairing.current = false;
@@ -405,7 +414,8 @@ export function AuthBoundary(props: AlertBoundaryProps) {
           user: user,
           principal,
           device: deviceMode ? device : undefined,
-          devicePending,
+          // Leaving device mode: workspace pages keep waiting (DeviceBoundary covers them) until the start page shows.
+          devicePending: devicePending || leavingDevice,
           refreshDevice,
           unpairDevice,
           signInOperator: signInDeviceOperator,

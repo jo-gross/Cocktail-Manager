@@ -5,8 +5,10 @@ import { FieldArray, Formik, FormikErrors, FormikProps } from 'formik';
 import { z } from 'zod';
 import { FaArchive, FaBoxOpen, FaTrashAlt } from 'react-icons/fa';
 import { useRouter } from 'next/router';
+import { Role } from '@generated/prisma/client';
 import { ModalContext } from '@lib/context/ModalContextProvider';
 import { RoutingContext } from '@lib/context/RoutingContextProvider';
+import { UserContext } from '@lib/context/UserContextProvider';
 import { alertService } from '@lib/alertService';
 import { zodFormikValidate } from '@lib/forms/zodFormikValidate';
 import { FormikDirtyReporter } from '@lib/forms/FormikDirtyReporter';
@@ -368,6 +370,8 @@ export function CardEditorArchiveActions({ card, workspaceId }: CardEditorArchiv
   const routingContext = useContext(RoutingContext);
   const unsavedChanges = useUnsavedChangesContext();
   const router = useRouter();
+  // Deleting a card needs ADMIN (MANAGERs and bar devices may edit and archive it).
+  const canDelete = useContext(UserContext).isUserPermitted(Role.ADMIN);
 
   return (
     <div className="mt-4 md:mt-6">
@@ -389,30 +393,32 @@ export function CardEditorArchiveActions({ card, workspaceId }: CardEditorArchiv
             {card.archived ? <FaBoxOpen aria-hidden /> : <FaArchive aria-hidden />}
             {card.archived ? t('unarchiveCard') : t('archiveCard')}
           </Button>
-          <Button
-            type="button"
-            variant="outline-error"
-            onClick={() =>
-              modalContext.openModal(
-                <DeleteConfirmationModal
-                  spelling={'DELETE'}
-                  entityName={t('entity:theCard', { name: card.name })}
-                  onApprove={async () => {
-                    try {
-                      await apiV1Mutate(`/api/v1/workspaces/${workspaceId}/cards/${card.id}`, 'DELETE');
-                      alertService.success(t('entity:cardDeleted'));
-                      await unsavedChanges.completeSave(() => routingContext.conditionalBack(`/workspaces/${workspaceId}/manage/cards`));
-                    } catch (error) {
-                      alertApiV1Error(error, t('errors:deleteCard'));
-                    }
-                  }}
-                />,
-              )
-            }
-          >
-            <FaTrashAlt aria-hidden />
-            {t('deleteCard')}
-          </Button>
+          {canDelete && (
+            <Button
+              type="button"
+              variant="outline-error"
+              onClick={() =>
+                modalContext.openModal(
+                  <DeleteConfirmationModal
+                    spelling={'DELETE'}
+                    entityName={t('entity:theCard', { name: card.name })}
+                    onApprove={async () => {
+                      try {
+                        await apiV1Mutate(`/api/v1/workspaces/${workspaceId}/cards/${card.id}`, 'DELETE');
+                        alertService.success(t('entity:cardDeleted'));
+                        await unsavedChanges.completeSave(() => routingContext.conditionalBack(`/workspaces/${workspaceId}/manage/cards`));
+                      } catch (error) {
+                        alertApiV1Error(error, t('errors:deleteCard'));
+                      }
+                    }}
+                  />,
+                )
+              }
+            >
+              <FaTrashAlt aria-hidden />
+              {t('deleteCard')}
+            </Button>
+          )}
         </div>
       </FormSection>
     </div>

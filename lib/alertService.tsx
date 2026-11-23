@@ -13,6 +13,7 @@ export const alertService = {
   warn,
   alert,
   clear,
+  discardPendingErrors,
 };
 
 export const AlertType = {
@@ -56,12 +57,24 @@ function success(message: string, options?: Partial<Omit<Alert, 'message' | 'typ
   alert({ alertContainerId: defaultId, itemId: 0, ...options, type: AlertType.Success, message });
 }
 
+/** Errors raised up to this time that still wait for their grace period are not shown. */
+let discardRaisedUntil = 0;
+
+/**
+ * Drops the errors raised up to `at` that still wait for their grace period. A bar device whose loading hint was missing
+ * (e.g. storage cleared) loads its page as nobody first; once it is recognised, the refusals of those requests are no
+ * longer true.
+ */
+function discardPendingErrors(at: number = Date.now()) {
+  discardRaisedUntil = at;
+}
+
 // Errors wait for the unload grace period: requests cancelled by a reload/navigation (login redirect,
 // demo login reload) fail right before the page goes away and must not flash alerts.
 function error(message: string, status?: number, statusText?: string, options?: Partial<Omit<Alert, 'message' | 'type'>>) {
   const raisedAt = Date.now();
   void waitForPageToStay(raisedAt).then((pageStays) => {
-    if (!pageStays) return;
+    if (!pageStays || raisedAt <= discardRaisedUntil) return;
     const alertContainerId = options?.alertContainerId ?? defaultId;
     // Parallel loads failing for the same reason report one alert, not one per request
     if (isDuplicateError(`${alertContainerId}|${status ?? ''}|${statusText ?? ''}|${message}`)) return;

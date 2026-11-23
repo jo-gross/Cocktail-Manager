@@ -33,7 +33,7 @@ export const ownBookingsHandler = defineApiHandlers(statisticsOwnBookingsApiDoc.
 });
 
 export const cocktailsItemHandler = defineApiHandlers(statisticsCocktailsItemApiDoc.operations, {
-  DELETE: ({ workspace, params }) => statistics.deleteCocktailStatistic(workspace, params.cocktailStatisticId),
+  DELETE: ({ workspace, user, params }) => statistics.deleteCocktailStatistic(workspace, user, params.cocktailStatisticId),
 });
 
 export const logsCollectionHandler = defineApiHandlers(statisticsLogsCollectionApiDoc.operations, {
@@ -44,5 +44,5 @@ export const logsCollectionHandler = defineApiHandlers(statisticsLogsCollectionA
 });
 
 export const logsItemHandler = defineApiHandlers(statisticsLogsItemApiDoc.operations, {
-  DELETE: ({ workspace, params }) => statistics.deleteCocktailStatistic(workspace, params.cocktailStatisticId),
+  DELETE: ({ workspace, user, params }) => statistics.deleteCocktailStatistic(workspace, user, params.cocktailStatisticId),
 });

@@ -42,7 +42,10 @@ export const CardGroupDtoSchema = z
     name: z.string(),
     groupNumber: z.number().int().openapi({ description: 'Ordering index of the group within the card.' }),
     groupPrice: z.number().nullable().openapi({ description: 'Uniform price applied to the whole group, or null.' }),
-    stationIds: z.array(z.string()).openapi({ description: 'Ids of the bar stations the group is assigned to (empty = none).' }),
+    stationIds: z
+      .array(z.string())
+      .optional()
+      .openapi({ description: 'Ids of the bar stations the group is assigned to; only present when the group has stations (missing = none).' }),
     items: z.array(CardItemDtoSchema),
   })
   .openapi('CardGroup');

@@ -16,6 +16,49 @@ defaults, archiving), the device branch in `middleware/api/authenticationMiddlew
 and `lib/api/v1/`, the client in `components/devices/`, `components/profiles/`, `components/layout/AuthBoundary` and
 `pages/geraet.tsx`. See also [Entitlements](ENTITLEMENTS.md), [Instance API](INSTANCE-API.md) and [ENV.md](ENV.md).
 
+## Overview for operators
+
+| Part | What it is | Who sets it up |
+| --- | --- | --- |
+| [Stations](#stations) | Work areas of the bar ("Tresen", "Terrasse"); card groups belong to stations, tablets show the groups of theirs | managers: Verwaltung → Stationen, the card editor |
+| Bar devices | Tablets paired once with a device code; no account, no member, no seat ([Pairing codes](#pairing-codes)) | managers: Einstellungen → Geräte |
+| [Profiles](#operators-profiles-with-pin) | Staff who switch in on a device with name, colour and PIN: staff without an account (bar rights) or the profile of a member (the member's role, at most MANAGER) | managers (staff); every member for themselves ("Mein Bar-Profil") |
+| Live queue | Queue changes reach every open bar view within a second, with origin and "in progress by" per entry ([Live events](#live-events-and-open-streams)) | nothing to set up |
+
+- **Self-hosted** (`ENTITLEMENTS_MODE=off`, the default): everything is available, without limits and without new
+  variables. Behind a reverse proxy, check the [proxy notes](ENV.md#live-queue-behind-a-reverse-proxy) and set
+  `TRUST_PROXY`, so the pairing allowance counts per client IP.
+- **Hosted** (`managed`): devices need the plan feature `devices` and count against the limit `devices`
+  ([Plans](#plans)). Roll out the control plane's plan catalog with devices before an app version with devices.
+- **Unchanged without the feature:** a bar without stations, devices and profiles looks and answers as before; only the
+  queue updates live, with polling as fallback.
+- **Lost or stolen tablet:** revoke it under Einstellungen → Geräte; its next request and its open views are signed out
+  at once ([Management](#management-einstellungen--geräte)). "Alle Geräte abmelden" revokes every device of the bar.
+- **Backups** contain the stations and the device defaults of the bar, never devices, codes or profiles
+  ([Backups](#backups)).
+- **Privacy:** recording who did what is off by default; read the note before switching it on
+  ([Attribution and privacy](#attribution-and-privacy)).
+
+## Stations
+
+- **What:** a work area of the bar: a name (up to 60 characters, unique per bar ignoring case), an optional colour of a
+  fixed palette and an order; at most 50 per bar. Managed under Verwaltung → Stationen (sessions with MANAGER, workspace
+  API keys with `STATIONS_READ`/`STATIONS_UPDATE`, devices with a MANAGER operator); every member and device of the bar
+  reads them. Deleting a station removes it from card groups, devices and profiles; queue entries keep no station.
+- **Card groups:** in the card editor each group gets its stations (none, one or several). Cloning a card keeps them;
+  the card body takes `stationIds` per group (omitted: unchanged). In card answers only groups with stations carry
+  `stationIds`, so the cards of a bar without stations answer exactly as before.
+- **Bar view:** a device shows the groups of its stations as configured (`groupMode`): all groups as without stations,
+  "Stationen hervorheben" (its groups first and open, the others collapsed) or "Nur Station" (only its groups, with
+  "Alle anzeigen" unless switched off). Persons choose stations and display per bar in their browser (`localStorage`
+  `cm.stationView.<workspaceId>`); without a choice nothing changes. The order view always shows every group.
+- **Queue:** entries of a device carry its first station, persons may name one of theirs. The filter "Meine Station"
+  shows the entries of the chosen stations.
+- **Profiles:** staff profiles may have stations; a device with stations offers only profiles without stations or with
+  one of its stations.
+
+Code: `lib/stations/`, `lib/api/controllers/stations.ts`, `components/stations/`, `components/bar/`.
+
 ## Access
 
 - **Cookie `cm-device`:** a random 256-bit token (base64url), `HttpOnly`, `SameSite=Lax`, path `/`, `Secure` on https
@@ -107,7 +150,7 @@ The `manage` tier: the content a MANAGER keeps (docs/plans/DEVICE-ACCESS-PLAN.md
 | Calculations | `GET/POST calculations`, `GET/PUT calculations/{calculationId}`, `GET/POST calculations/groups`, `PUT/DELETE calculations/groups/{groupId}`, `POST calculations/groups/assign` |
 | Guest menus (with publishing) | `GET/POST guest-menus`, `GET/PATCH/DELETE guest-menus/{menuId}`, `PUT …/draft`, `POST …/duplicate`, `GET …/preview`, `POST …/preview-token/regenerate`, `POST …/publish`, `POST …/unpublish`, `GET …/qr.svg`, `PUT guest-menus/reorder`, `GET/POST guest-menus/templates`, `GET/PUT/DELETE guest-menus/templates/{templateId}`, `GET guest-menus/templates/built-in` |
 | Monitor content (not its key) | `GET/PUT admin/signage`, `POST/PATCH admin/signage/slides`, `DELETE admin/signage/slides/{slideId}`, `PATCH admin/signage/slides/{slideId}/guest-menu`, `GET admin/signage/slides/{slideId}/image`, `POST admin/signage/slides/guest-menu` |
-| Bookings | `DELETE statistics/cocktails/{cocktailStatisticId}`, `DELETE statistics/logs/{cocktailStatisticId}` |
+| Bookings | `DELETE statistics/cocktails/{cocktailStatisticId}`, `DELETE statistics/logs/{cocktailStatisticId}` (the same deletion under two paths; "Heutige Buchungen" on the device uses `statistics/logs`, like the booking logs) |
 
 Deliberately without a tier (a personal sign-in is needed), among others:
 
@@ -401,6 +444,7 @@ so next to the switch.
 | Bookings (`CocktailStatisticItem`) | the device; `userId` stays `null`, also for member profiles | the device, the profile and `userId` = the member of a member profile (`null` for staff) |
 | "Heute aus" (audit entry) | the device | the device, the profile and the member |
 | Content changes (`manage`, audit entries) | the device and the **member** (content changes stay accountable) | additionally the profile |
+| Deleting a booking ("Heutige Buchungen", MANAGER operators; audit entry `CocktailStatisticItem`, `DELETE`) | the device and the member | additionally the profile |
 | Operator sessions (who was signed in where and when) | only while active: deleted when they end | ended ones kept with time and reason for 90 days |
 | Last sign-in of a profile (`lastUsedAt`, "Zuletzt angemeldet" on the profiles page) | not written, not shown; switching off clears it | written with every PIN sign-in |
 
@@ -408,7 +452,11 @@ so next to the switch.
   its id) or, while attributed, `profile` (`createdByProfileId`, `inProgressByProfileId`, name and colour of the
   profile). A device's entries get its first station (a `stationId` in the body is ignored); persons may name one of the
   bar's stations. `stationId` appears in the DTO only when set. "Own" entries of a device are those of its operator
-  while attributed, else those the device queued or makes.
+  while attributed, else those the device queued or makes. Entries of unknown origin (from before the upgrade, or added
+  with the master key) show no badge; only the grouping by origin lists them, under "Unbekannt".
+- **Deleting bookings:** booking deletions of persons are not audited (as before devices). A deletion on a device is:
+  `deleteCocktailStatistic` writes a `CocktailStatisticItem` `DELETE` entry with the deleted row while it runs in a device
+  request, so it names the member, the device and, while attributed, the profile.
 - **Bookings:** `deviceId` on the statistic row; the DTO carries `device: { id, name }` only for bookings of a device and
   `profile: { id, name }` only for attributed bookings. "Buchungs-Logs" shows the profile (with its device), the device
   or the person. The logs search also matches device and profile names. Device mode shows no evaluations of persons.
@@ -438,6 +486,19 @@ so next to the switch.
 - **Plan card:** "x von y Geräten" in managed mode; the management page shows the usage next to the list.
 - **Instance API:** `usage.devices` (see [Instance API](INSTANCE-API.md#usage-counts)).
 
+## Backups
+
+A workspace backup (Einstellungen → Daten, `admin/backups/export`) contains:
+
+- **the stations** and the stations of every card group (`barStations`, `cocktailCardGroupStations`; both optional, so
+  older backups import as before). On import a station of the same name (ignoring case) is reused, the others are added
+  after the bar's stations, and the groups get the stations of the backup.
+- **the device defaults of the bar** (`deviceAutoLockSeconds`, `minPinLength`, `attributeProfiles`), as settings.
+
+It never contains devices, device codes, profiles, PINs, operator sessions or failure budgets: a restored bar pairs its
+tablets again and its staff set up their profiles again. Queue entries, bookings and the audit log are not part of a
+backup either, so their device and profile references never leave the instance.
+
 ## Client (device mode)
 
 - **Principal:** `UserContext` knows who uses the browser: a person, or a device (`principal`, `device`). Without a
@@ -451,9 +512,13 @@ so next to the switch.
     `GET /api/device`. On bad Wi-Fi the service worker therefore falls back to the offline copy as quickly as before.
   - **With the hint** workspace pages wait for the session and, without one, for the device check, so a device never
     sees a page it may not open.
-  - **A device without its hint** (e.g. cleared storage) loads like a person's browser; its workspace request is
-    refused (401), which asks `GET /api/device` before leaving the page. The device is found, device mode starts and
-    the hint is set again; only a browser that is no device either goes to the start page with the usual message.
+  - **A device without its hint** (e.g. cleared storage, or Safari removing the site data of a site not visited for
+    7 days) loads like a person's browser; its workspace request is refused (401), which asks `GET /api/device` before
+    leaving the page. The device is found, device mode starts, the hint is set again and the error alerts of the refused
+    requests that still wait for their grace period are dropped (`alertService.discardPendingErrors`); only a browser
+    that is no device either goes to the start page with the usual message.
+  - **Leaving device mode** (revoked, expired, unpaired): `DeviceBoundary` keeps covering the page until the start page
+    shows, so the page never loads its bar as nobody.
 - **`proxy.ts`** lets `/workspaces/*` pass with the device cookie.
 - **Routes** (`DeviceBoundary`, `deviceRouteDecision`): the bar view of its own bar (cards, order view, search,
   cocktail details), `/geraet`, `/signage` and the error pages; with a MANAGER operator also the content pages
@@ -465,7 +530,8 @@ so next to the switch.
   the pages take the bar's settings from the device (`GET /api/device`) instead of `GET settings`; role checks of the
   pages use the operator's role (`isUserPermitted`). Tours and the setup checklist stay off.
 - **Header** (`DeviceModeBar`): device name, the operator chip (colour and name; "Anonym" without one, tappable while
-  profiles exist), "Sperren" with an operator, and a menu with "Profil wechseln", "Heutige Buchungen" (from `bar`),
+  profiles exist), "Sperren" with an operator, and a menu with "Profil wechseln", "Heutige Buchungen" (from `bar`; the
+  bookings of the device in the bar day, and for MANAGER operators a delete action per booking with a confirmation),
   "Verwaltung" (MANAGER operators), "Persönlich anmelden" and "Gerät entkoppeln" (MANAGER operators, with a
   confirmation).
 - **Configuration drives** the station display (`groupMode` and `allowShowAll` of the device; "Nur Station" without
@@ -502,10 +568,12 @@ so next to the switch.
 
 - Unit: `lib/devices/__tests__/` (code normalisation, generation and HMAC, device tokens, tier ordering, effective
   access and operator roles, end conditions of operator sessions, lifetime, cookie attributes and the same-origin check,
-  schemas, client mapping and routes with operators, the load path of `AuthBoundary` with and without the hint and with
-  operators, the client's auto-lock), `lib/profiles/__tests__/` (PIN rules, lockout escalation, device defaults),
-  `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a device), `lib/entitlements/__tests__/snapshot.test.ts`
-  (optional `devices` limit).
+  schemas, client mapping and routes with operators, the load path of `AuthBoundary` with and without the hint, with
+  operators and when device mode ends, the client's auto-lock, "Heutige Buchungen" with the delete action of MANAGER
+  operators), `lib/__tests__/alertService.test.ts` (dropped errors of a device found late), `lib/profiles/__tests__/` (PIN
+  rules, lockout escalation, device defaults), `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a
+  device, rows without unknown origins), `lib/queue/__tests__/queuePanelOrigins.test.tsx` (no badge for unknown origins,
+  "Unbekannt" only as a section), `lib/entitlements/__tests__/snapshot.test.ts` (optional `devices` limit).
 - Integration: `lib/__tests__/api/v1/devices.integration.test.ts` (pairing: single use, multi-use, expired, wrong
   code, uniform failures, cross-site, failures per IP, successful pairings using no allowance, the global budget at
   its boundary, plan; the device's own routes; lifetime and cap;
@@ -515,7 +583,8 @@ so next to the switch.
   `lib/__tests__/api/v1/profiles.integration.test.ts` (PIN: correct, wrong, uniform failures, profile and device
   lockouts, parallel attempts; reset ends sessions; auto-lock with the bar default and the device's value; 12-hour
   maximum; member removed or leaving; archived profiles; revoked devices; effective roles and `manage`; writes of member
-  operators attributed to the member with device and profile in the audit; attribution off and on for queue, bookings,
+  operators attributed to the member with device and profile in the audit; booking deletions of MANAGER operators audited
+  the same way, those of persons not; attribution off and on for queue, bookings,
   "heute aus" and audit; management and own profiles; the ADMIN rule of the device defaults; ended sessions deleted at
   once without attribution, also when it is switched off by a setting or a backup import, and kept with their reason
   for 90 days with it; device defaults notifying every device of the bar; the `operator`

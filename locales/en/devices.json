@@ -51,6 +51,7 @@
     "title": "Bookings of this device today",
     "empty": "This device has not booked anything today.",
     "error": "The bookings could not be loaded.",
+    "delete": "Delete the booking of {{name}} at {{time}}",
     "count_one": "{{count}} booking",
     "count_other": "{{count}} bookings"
   },

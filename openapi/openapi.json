@@ -3621,7 +3621,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Ids of the bar stations the group is assigned to (empty = none)."
+            "description": "Ids of the bar stations the group is assigned to; only present when the group has stations (missing = none)."
           },
           "items": {
             "type": "array",
@@ -3635,7 +3635,6 @@
           "name",
           "groupNumber",
           "groupPrice",
-          "stationIds",
           "items"
         ]
       },

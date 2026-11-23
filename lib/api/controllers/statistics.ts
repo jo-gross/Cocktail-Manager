@@ -16,8 +16,10 @@ import { toCocktailStatisticItemDto, toOwnBookingDto } from '@lib/api/dto/statis
 import { loadDeviceNames } from '@lib/devices/names';
 import { loadProfileRefs } from '@lib/profiles/names';
 import { getBarDayRange } from '@lib/cards/activeCard';
+import { createLog } from '@lib/auditLog';
+import { currentAuditAttribution } from '@lib/devices/auditAttribution';
 import { Prisma, WorkspaceSettingKey } from '@generated/prisma/client';
-import type { Workspace } from '@generated/prisma/client';
+import type { User, Workspace } from '@generated/prisma/client';
 import { MAX_OWN_BOOKINGS, type CocktailStatisticCreateInput, type CocktailStatisticItemDto, type OwnBookingDto } from '@lib/schemas/statistics';
 import type { PaginationMeta } from '@lib/http/responses';
 
@@ -211,11 +213,24 @@ export async function listOwnBookings(workspace: Workspace, actor: Actor): Promi
   return items.map(toOwnBookingDto);
 }
 
-export async function deleteCocktailStatistic(workspace: Workspace, cocktailStatisticId: string): Promise<{ count: number }> {
-  const { count } = await prisma.cocktailStatisticItem.deleteMany({
-    where: { id: cocktailStatisticId, workspaceId: workspace.id },
-  });
-  if (count === 0) throw new ApiError(404, 'NOT_FOUND', 'Cocktail statistic not found');
+/**
+ * Deletes a booking. On a bar device (a MANAGER operator, "Heutige Buchungen") the deletion is audited like the
+ * operator's content changes: the member, the device and, while the bar attributes profiles, the profile
+ * (`lib/devices/auditAttribution.ts`). Deletions of persons, API keys and the master key stay unaudited, as before.
+ */
+export async function deleteCocktailStatistic(workspace: Workspace, user: User, cocktailStatisticId: string): Promise<{ count: number }> {
+  const where = { id: cocktailStatisticId, workspaceId: workspace.id };
+  if (!currentAuditAttribution()) {
+    const { count } = await prisma.cocktailStatisticItem.deleteMany({ where });
+    if (count === 0) throw new ApiError(404, 'NOT_FOUND', 'Cocktail statistic not found');
+    return { count };
+  }
 
-  return { count };
+  return runTx(async (tx) => {
+    const booking = await tx.cocktailStatisticItem.findFirst({ where });
+    const { count } = booking ? await tx.cocktailStatisticItem.deleteMany({ where }) : { count: 0 };
+    if (!booking || count === 0) throw new ApiError(404, 'NOT_FOUND', 'Cocktail statistic not found');
+    await createLog(tx, workspace.id, user.id, 'CocktailStatisticItem', booking.id, 'DELETE', booking as unknown as Record<string, unknown>, null);
+    return { count };
+  });
 }

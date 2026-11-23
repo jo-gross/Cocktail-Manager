@@ -55,7 +55,8 @@ export function toCardDto(card: CardWithGroups): CardDto {
       name: group.name,
       groupNumber: group.groupNumber,
       groupPrice: group.groupPrice,
-      stationIds: group.stations.map((station) => station.stationId).sort(),
+      // Only groups with stations name them, so cards of bars without stations keep their exact shape.
+      ...(group.stations.length > 0 ? { stationIds: group.stations.map((station) => station.stationId).sort() } : {}),
       items: group.items.map((item) => ({
         cocktail: { id: item.cocktail.id, name: item.cocktail.name },
         itemNumber: item.itemNumber,

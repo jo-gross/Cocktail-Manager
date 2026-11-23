@@ -51,6 +51,7 @@
     "title": "Buchungen dieses Geräts heute",
     "empty": "Dieses Gerät hat heute noch nichts gebucht.",
     "error": "Die Buchungen konnten nicht geladen werden.",
+    "delete": "Buchung von {{name}} um {{time}} löschen",
     "count_one": "{{count}} Buchung",
     "count_other": "{{count}} Buchungen"
   },

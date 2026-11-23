@@ -7,7 +7,8 @@ import type { QueueActorDto } from '@lib/schemas/queue';
 
 /**
  * Name and colour of who queued or makes an entry (bar devices with a tablet icon, operator profiles with a badge icon
- * in their own colour); a neutral badge for unknown origins.
+ * in their own colour). A neutral "Unbekannt" badge heads the section of unknown origins when grouping by origin; rows
+ * of unknown origin show no badge.
  */
 export function QueueActorBadge({ actor, title }: { actor: QueueActorDto | null; title?: string }) {
   const { t } = useTranslation('manage');

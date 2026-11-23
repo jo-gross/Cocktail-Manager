@@ -19,7 +19,8 @@ interface UserContextProps {
   device: DeviceSessionDto | undefined;
   /**
    * This browser is believed to be a bar device (lib/devices/deviceHint.ts) and the session, or without one the device,
-   * is not known yet: workspace pages wait. Always false in browsers that were never paired.
+   * is not known yet, or device mode just ended and the start page is loading: workspace pages wait. Always false in
+   * browsers that were never paired.
    */
   devicePending: boolean;
   /**

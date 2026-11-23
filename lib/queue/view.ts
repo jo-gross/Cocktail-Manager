@@ -33,8 +33,11 @@ export interface QueueRow {
   inProgress: boolean;
   /** Identical entries in the shown queue, for chronological rows (undefined otherwise). */
   total: number | undefined;
-  /** Distinct origins of the row's entries (null = unknown). */
-  origins: Array<QueueActorDto | null>;
+  /**
+   * Distinct known origins of the row's entries. Entries of unknown origin (from before the upgrade, or added with the
+   * master key) add none, so their row shows no badge; only the "Herkunft" grouping names them, as a section.
+   */
+  origins: QueueActorDto[];
   /** Distinct people making the row's entries. */
   inProgressBy: QueueActorDto[];
 }
@@ -102,7 +105,7 @@ function toRow(entries: QueueItemDto[], inProgress: boolean, total?: number): Qu
     oldestTimestamp: first.createdAt,
     inProgress,
     total,
-    origins: uniqueActors(sorted.map((entry) => entry.origin ?? null)),
+    origins: uniqueActors(sorted.flatMap((entry) => (entry.origin ? [entry.origin] : []))),
     inProgressBy: uniqueActors(sorted.flatMap((entry) => (entry.inProgressBy ? [entry.inProgressBy] : []))),
   };
 }

@@ -7,7 +7,9 @@
  * - a device whose hint is missing is found after the refused workspace request, without leaving the bar;
  * - operators exist only in device mode: a device that requires one opens the profile picker, persons never load
  *   profiles or operator state;
- * - an answer of `GET /api/device` asked before this tab signed an operator in does not undo the sign-in.
+ * - an answer of `GET /api/device` asked before this tab signed an operator in does not undo the sign-in;
+ * - a device that ends (revoked, expired, unpaired) covers its page until the start page is there, so the page never
+ *   renders (and loads its bar) without the device.
  */
 import React, { act, useContext, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -64,12 +66,14 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 let requests: string[];
 let answers: Record<string, () => Response | Promise<Response>>;
 let mounts: number;
+let rendersWithoutDevice: number;
 let container: HTMLDivElement;
 let root: Root;
 let userContext: React.ContextType<typeof UserContext>;
 
 function Page() {
   const context = useContext(UserContext);
+  if (!context.device) rendersWithoutDevice++;
   useEffect(() => {
     mounts++;
   }, []);
@@ -115,6 +119,7 @@ beforeEach(() => {
   router.replace.mockClear();
   requests = [];
   mounts = 0;
+  rendersWithoutDevice = 0;
   answers = {
     '/api/v1/workspaces/ws1': () => json(200, { data: WORKSPACE }),
     '/api/v1/workspaces/ws1/translations': () => json(200, { data: {} }),
@@ -206,6 +211,25 @@ describe('AuthBoundary load path', () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  it('shows no errors of the requests a device without its hint made as nobody before it was recognised', async () => {
+    const { alertService } = await import('@lib/alertService');
+    const shown: string[] = [];
+    const subscription = alertService.onAlert().subscribe((alert) => shown.push(alert.message));
+    answers['/api/v1/workspaces/ws1'] = () => json(401, { error: { code: 'UNAUTHENTICATED', message: 'not authenticated' } });
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    // Like the page's own loads (settings, cards) while it renders as nobody: refused, reported after the grace period.
+    alertService.error('not authenticated', 401, 'UNAUTHENTICATED');
+    try {
+      await render();
+      await resolveSession(null);
+      expect(userContext.device?.device.id).toBe('dev1');
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+      expect(shown).toEqual([]);
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
+
   it('opens the profile picker on a device that requires an operator; its operator shows in the header', async () => {
     window.localStorage.setItem('cm.deviceHint', '1');
     answers['/api/device'] = () =>
@@ -265,6 +289,35 @@ describe('AuthBoundary load path', () => {
     expect(requests).toEqual(['/api/device']);
     expect(chip()).toBe('Mia');
     expect(container.querySelector('[data-testid="profile-picker"]')).toBeNull();
+  });
+
+  it('covers the page of a device that ends until the start page is there', async () => {
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    expect(container.textContent).toContain('page');
+
+    // The device is revoked (its stream or a refused request asks again); the start page takes a moment to load.
+    let navigate: (done: boolean) => void = () => undefined;
+    router.replace.mockImplementationOnce(() => new Promise<boolean>((resolve) => (navigate = resolve)));
+    answers['/api/device'] = () => json(200, { data: null });
+    requests = [];
+    rendersWithoutDevice = 0;
+    await act(async () => {
+      await userContext.refreshDevice();
+    });
+    await flush();
+    expect(router.replace).toHaveBeenCalledWith('/');
+    // Meanwhile the bar page is covered: it never rendered without its device and loaded nothing as nobody.
+    expect(container.textContent).not.toContain('page');
+    expect(rendersWithoutDevice).toBe(0);
+    expect(requests).toEqual(['/api/device']);
+    expect(window.localStorage.getItem('cm.deviceHint')).toBeNull();
+
+    await act(async () => navigate(true));
+    await flush();
+    expect(container.textContent).toContain('page');
   });
 
   it('never asks a person for profiles or operators', async () => {

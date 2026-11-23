@@ -19,7 +19,7 @@ import exportHandler from '@lib/backup/exportHandler';
 import importHandler from '@lib/backup/importHandler';
 import * as profilesApi from '@lib/api/v1/profiles';
 import { addHandler, collectionHandler as queueHandler, itemHandler as queueItemHandler } from '@lib/api/v1/queue';
-import { cocktailsAddHandler, logsCollectionHandler } from '@lib/api/v1/statistics';
+import { cocktailsAddHandler, cocktailsItemHandler, logsCollectionHandler, logsItemHandler } from '@lib/api/v1/statistics';
 import { collectionHandler as auditLogsHandler } from '@lib/api/v1/auditLogs';
 import { availabilityHandler } from '@lib/api/v1/cocktails';
 import { collectionHandler as glassesHandler, itemHandler as glassItemHandler } from '@lib/api/v1/glasses';
@@ -665,6 +665,48 @@ describe('effective role of operators', () => {
     const staff = operatorOf(device, await signedIn(device, (await seedProfile(workspaceId, { name: 'Aushilfe' })).id));
     expectStatus(await callAs(staff, calculationsHandler, { method: 'POST', query, body: calcBody }), 403);
     expect(await prisma.cocktailCalculation.count({ where: { workspaceId } })).toBe(1);
+  });
+
+  it('a MANAGER operator deletes a booking: audited with the member, the device and, when attributed, the profile', async () => {
+    const { a } = await seedTenantPair();
+    const workspaceId = a.workspace.id;
+    const query = { workspaceId };
+    const manager = roleUser(a, 'MANAGER');
+    const { cocktail } = await seedContent(workspaceId);
+    const device = await seedDevice(workspaceId);
+    const profile = await seedProfile(workspaceId, { linkedUserId: manager.user.id, name: 'Mia' });
+    const caller = operatorOf(device, await signedIn(device, profile.id));
+    const book = async () =>
+      (await prisma.cocktailStatisticItem.create({ data: { workspaceId, cocktailId: cocktail.id, deviceId: device.id, date: new Date() } })).id;
+    const auditOf = (id: string) => prisma.auditLog.findMany({ where: { entityType: 'CocktailStatisticItem', entityId: id } });
+
+    // "Heutige Buchungen" uses the deletion of the booking logs.
+    const first = await book();
+    expectStatus(await callAs(caller, logsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: first } }), 200);
+    expect(await prisma.cocktailStatisticItem.count({ where: { id: first } })).toBe(0);
+    expect(await auditOf(first)).toEqual([
+      expect.objectContaining({
+        action: 'DELETE',
+        userId: manager.user.id,
+        deviceId: device.id,
+        profileId: null,
+        snapshot: expect.objectContaining({ cocktailId: cocktail.id }),
+      }),
+    ]);
+
+    // The same deletion under the statistics resource, while the bar attributes profiles.
+    await setting(workspaceId, 'attributeProfiles', 'true');
+    const second = await book();
+    expectStatus(await callAs(caller, cocktailsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: second } }), 200);
+    expect(await auditOf(second)).toEqual([expect.objectContaining({ userId: manager.user.id, deviceId: device.id, profileId: profile.id })]);
+    expectStatus(await callAs(caller, logsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: second } }), 404);
+
+    // Deletions of persons stay unaudited, as before devices; staff operators (bar rights) may not delete.
+    const third = await book();
+    const staff = operatorOf(device, await signedIn(device, (await seedProfile(workspaceId, { name: 'Aushilfe' })).id));
+    expectStatus(await callAs(staff, logsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: third } }), 403);
+    expectStatus(await callAs(manager, logsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: third } }), 200);
+    expect(await auditOf(third)).toEqual([]);
   });
 });
 

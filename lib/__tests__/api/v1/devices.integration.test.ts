@@ -19,12 +19,14 @@ import { addHandler, collectionHandler as queueHandler, itemHandler as queueItem
 import { cocktailsAddHandler, logsCollectionHandler, ownBookingsHandler } from '@lib/api/v1/statistics';
 import { collectionHandler as auditLogsHandler } from '@lib/api/v1/auditLogs';
 import { collectionHandler as stationsHandler } from '@lib/api/v1/stations';
+import { collectionHandler as cardsHandler, itemHandler as cardHandler } from '@lib/api/v1/cards';
 import { instanceWorkspaceHandler, workspaceHandler as entitlementHandler } from '@lib/api/v1/entitlements';
 import { settingsHandler } from '@lib/api/v1/workspace';
 import { DEFAULT_HEARTBEAT_MS, DEFAULT_MAX_STREAMS_PER_PRINCIPAL, DEFAULT_RECHECK_MS } from '@lib/events/hub';
 import { getWorkspaceEventHub } from '@lib/events/stream';
 import type { SnapshotWire } from '@lib/entitlements/snapshot';
 import type { AuditLogDto } from '@lib/schemas/auditLogs';
+import type { CardDto } from '@lib/schemas/cards';
 import type { DeviceDto, DeviceProfilesDto, DeviceSessionDto, PairBrowserResult, PairingCodeCreated, PairingCodeDto, RevokeResult } from '@lib/schemas/devices';
 import type { QueueItemDto } from '@lib/schemas/queue';
 import type { CocktailStatisticItemDto, OwnBookingDto } from '@lib/schemas/statistics';
@@ -1091,8 +1093,14 @@ describe('bars without devices and profiles', () => {
       sql.push(typeof config === 'string' ? config : (config?.text ?? ''));
       return (originalQuery as (...values: unknown[]) => unknown).apply(this, args);
     } as never);
-    let queue: HandlerResult, logs: HandlerResult, audit: HandlerResult, booked: HandlerResult, settings: HandlerResult;
+    let queue: HandlerResult, logs: HandlerResult, audit: HandlerResult, booked: HandlerResult, settings: HandlerResult, card: HandlerResult;
     try {
+      const created = await callAs(manager, cardsHandler, {
+        method: 'POST',
+        query,
+        body: { name: 'Abend', groups: [{ name: 'Klassiker', items: [{ cocktailId: cocktail.id }] }] },
+      });
+      card = await callAs(user, cardHandler, { method: 'GET', query: { ...query, cardId: dataOf<CardDto>(created).id } });
       expectStatus(await callAs(user, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id, notes: 'ohne Eis' } }), 200);
       queue = await callAs(user, queueHandler, { method: 'GET', query });
       const [entry] = dataOf<QueueItemDto[]>(queue);
@@ -1130,6 +1138,8 @@ describe('bars without devices and profiles', () => {
       'inProgressAt',
     ]);
     expect(Object.keys(dataOf<CocktailStatisticItemDto>(booked))).toEqual(['id', 'date', 'actionSource', 'cocktail', 'cocktailCard', 'user']);
+    // Card groups name stations only when they have some (stage D2).
+    expect(Object.keys(dataOf<CardDto>(card).groups[0]!)).toEqual(['id', 'name', 'groupNumber', 'groupPrice', 'items']);
     expect(Object.keys(dataOf<CocktailStatisticItemDto[]>(logs)[0]!)).toEqual(['id', 'date', 'actionSource', 'cocktail', 'cocktailCard', 'user']);
     expect(dataOf<AuditLogDto[]>(audit).length).toBeGreaterThan(0);
     for (const entry of dataOf<AuditLogDto[]>(audit)) {

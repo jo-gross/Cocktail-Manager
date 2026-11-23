@@ -250,7 +250,8 @@ describe('card groups and stations (integration)', () => {
     const card = dataOf<CardDto>(created);
     const [classics, plain] = [...card.groups].sort((x, y) => x.groupNumber - y.groupNumber);
     expect(classics!.stationIds).toEqual([tresen.id, tiki.id].sort());
-    expect(plain!.stationIds).toEqual([]);
+    // A group without stations has no `stationIds` (cards of bars without stations keep their shape).
+    expect(plain).not.toHaveProperty('stationIds');
 
     const put = (groups: unknown[]) => callAs(manager, cardHandler, { method: 'PUT', query: { ...query, cardId: card.id }, body: { name: 'Summer', groups } });
     const stationsOf = (result: Awaited<ReturnType<typeof put>>, name: string) =>
@@ -264,8 +265,8 @@ describe('card groups and stations (integration)', () => {
     ]);
     expect(withoutStations.status).toBe(200);
     expect(stationsOf(withoutStations, 'Classics')).toEqual([tresen.id, tiki.id].sort());
-    expect(stationsOf(withoutStations, 'No station')).toEqual([]);
-    expect(stationsOf(withoutStations, 'New')).toEqual([]);
+    expect(stationsOf(withoutStations, 'No station')).toBeUndefined();
+    expect(stationsOf(withoutStations, 'New')).toBeUndefined();
     expect(await groupStationIds(classics!.id)).toEqual([tresen.id, tiki.id].sort());
 
     // Sent stationIds replace the assignment; an empty list clears it.
@@ -279,12 +280,12 @@ describe('card groups and stations (integration)', () => {
     expect(stationsOf(replaced, 'Newer')).toEqual([tresen.id]);
 
     const cleared = await put([{ id: classics!.id, name: 'Classics', groupNumber: 0, items, stationIds: [] }]);
-    expect(stationsOf(cleared, 'Classics')).toEqual([]);
+    expect(stationsOf(cleared, 'Classics')).toBeUndefined();
     // Rows of the removed groups went with them.
     expect(await prisma.cocktailCardGroupStation.count({ where: { station: { workspaceId: a.workspace.id } } })).toBe(0);
 
     const get = await callAs(roleUser(a, 'USER'), cardHandler, { method: 'GET', query: { ...query, cardId: card.id } });
-    expect(dataOf<CardDto>(get).groups.map((group) => group.stationIds)).toEqual([[]]);
+    expect(dataOf<CardDto>(get).groups.map((group) => group.stationIds)).toEqual([undefined]);
   });
 
   it('writes the station names into the card audit log', async () => {

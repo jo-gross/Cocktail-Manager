@@ -425,7 +425,14 @@ SSE ist normales HTTP und läuft durch dieselben Proxys wie heute.
 ## 13. Was sich nicht ändern darf
 
 - **Ohne Geräte, Profile und Stationen** verhält sich die App exakt wie vorher: Ansichten, Antworten bestehender Routen,
-  Fehlercodes. Die einzige Ausnahme: Die Queue aktualisiert sich live statt jede Sekunde, mit Rückfall auf Abfragen.
+  Fehlercodes. Die Ausnahmen:
+  - Die Queue aktualisiert sich live statt jede Sekunde, mit Rückfall auf Abfragen.
+  - Die Queue zeigt Herkunft, Bearbeiter und die Filter aus §8.1, auch ohne Geräte.
+  - Queue-Einträge tragen zusätzlich `origin`, `inProgressBy` und `inProgressAt` (`null` bei Einträgen unbekannter
+    Herkunft).
+  - Die Queue-Liste antwortet mit `Cache-Control: private, no-cache` und einem ETag.
+  - Die Instanz-API meldet `usage.devices`, ohne Geräte als `0`.
+  - Der Master-Key listet in `GET /api/v1/me` auch die neuen Rechte.
 - **Queue-Regeln:**
   - atomarer Verbrauch mit `SKIP LOCKED` in derselben Transaktion wie die Buchung
   - Notiz-Normalisierung, 404 bei leerer Übereinstimmung, `STATISTIC_QUEUE_AMBIGUOUS`

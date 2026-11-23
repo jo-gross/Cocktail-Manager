@@ -91,7 +91,7 @@ describe('buildQueueView', () => {
       ['Mojito', 3],
     ]);
     expect(rows[1].queueItemId).toBe(mojitoAnna.id);
-    expect(rows[1].origins.map((origin) => origin?.id)).toEqual(['anna', 'ben']);
+    expect(rows[1].origins.map((origin) => origin.id)).toEqual(['anna', 'ben']);
     expect(view.inProgress[0].rows).toHaveLength(1);
     expect(view.inProgress[0].rows[0].inProgressBy.map((actor) => actor.id)).toEqual(['ben', 'anna']);
     expect(view.shownCount).toBe(6);
@@ -110,7 +110,7 @@ describe('buildQueueView', () => {
   it('"Eigene zuerst" puts own rows in their own section before the others', () => {
     const view = buildQueueView(items, { filter: 'MINE_FIRST', grouping: 'NONE', self });
     expect(view.waiting.map((section) => section.kind)).toEqual(['mine', 'others']);
-    expect(view.waiting[0].rows.every((row) => row.origins.every((origin) => origin?.id === 'anna'))).toBe(true);
+    expect(view.waiting[0].rows.every((row) => row.origins.every((origin) => origin.id === 'anna'))).toBe(true);
     expect(view.waiting[1].rows.map((row) => row.queueItemId)).toEqual([mojitoBen.id, daiquiriBen.id]);
     // Anna queued one Gimlet and makes the other: both are hers.
     expect(view.inProgress.map((section) => section.kind)).toEqual(['mine']);
@@ -118,6 +118,14 @@ describe('buildQueueView', () => {
 
     const benView = buildQueueView(items, { filter: 'MINE_FIRST', grouping: 'NONE', self: { kind: 'user', id: 'ben' } });
     expect(benView.waiting[0].rows.map((row) => row.queueItemId)).toEqual([mojitoBen.id, daiquiriBen.id]);
+  });
+
+  it('lists only known origins per row: entries of unknown origin add no badge', () => {
+    const view = buildQueueView([mojitoAnna, item('Mojito'), item('Daiquiri')], { filter: 'ALL', grouping: 'ALPHABETIC', self });
+    expect(view.waiting[0].rows.map((row) => [row.cocktailName, row.count, row.origins.map((origin) => origin.id)])).toEqual([
+      ['Daiquiri', 1, []],
+      ['Mojito', 2, ['anna']],
+    ]);
   });
 
   it('omits empty sections', () => {
@@ -131,6 +139,8 @@ describe('buildQueueView', () => {
     const sections = groupByOrigin([mojitoBen, mojitoAnna, unknown, mojitoAnna2], self, false);
     expect(sections.map((section) => section.origin?.id ?? null)).toEqual(['anna', 'ben', null]);
     expect(sections[0].rows).toEqual([expect.objectContaining({ cocktailName: 'Mojito', count: 2, queueItemId: mojitoAnna.id })]);
+    // The section names the unknown origin; its rows carry no badge.
+    expect(sections[2].rows.map((row) => row.origins)).toEqual([[]]);
 
     const ownFirst = groupByOrigin([mojitoBen, unknown, mojitoAnna2], self, true);
     expect(ownFirst[0].origin?.id).toBe('anna');

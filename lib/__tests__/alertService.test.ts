@@ -33,6 +33,8 @@ describe('alertService.error', () => {
 
   afterEach(() => {
     unsubscribe();
+    // The fake clock of a test may run ahead of the next one's.
+    alertService.discardPendingErrors(0);
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
@@ -49,6 +51,16 @@ describe('alertService.error', () => {
     target.dispatchEvent(new Event('pagehide'));
     await vi.advanceTimersByTimeAsync(UNLOAD_GRACE_MS);
     expect(received).toHaveLength(0);
+  });
+
+  it('drops the errors that still wait when they are discarded, not the later ones', async () => {
+    alertService.error('Fehler beim Laden der Einstellungen (discarded)', 401, 'UNAUTHENTICATED');
+    await vi.advanceTimersByTimeAsync(UNLOAD_GRACE_MS / 2);
+    alertService.discardPendingErrors();
+    await vi.advanceTimersByTimeAsync(1);
+    alertService.error('Fehler beim Speichern (after)');
+    await vi.advanceTimersByTimeAsync(UNLOAD_GRACE_MS);
+    expect(received.map((a) => a.message)).toEqual(['Fehler beim Speichern (after)']);
   });
 
   it('reports a burst of identical failures once', async () => {
