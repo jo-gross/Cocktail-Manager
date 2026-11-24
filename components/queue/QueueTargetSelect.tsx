@@ -1,6 +1,7 @@
 import React, { useId, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FaTabletAlt } from 'react-icons/fa';
+import { PiCards } from 'react-icons/pi';
 import { cn, Label, LabelText } from '@components/ui';
 import { StationDot } from '@components/stations/StationChip';
 import { encodeQueueTarget, hasQueueTargets, NO_QUEUE_TARGET, type QueueTarget } from '@lib/queue/target';
@@ -18,51 +19,70 @@ export interface QueueTargetSelectProps {
   size?: 'sm' | 'md';
   className?: string;
   labelClassName?: string;
+  /**
+   * "Wie Karte" (order view): a chip before "Alle" that sends every cocktail to the station of its card group. While
+   * it is checked, no other chip is.
+   */
+  cardChoice?: { checked: boolean; onChoose: () => void };
 }
 
 interface Choice {
-  target: QueueTarget;
+  key: string;
+  /** Null for "Wie Karte". */
+  target: QueueTarget | null;
   label: string;
   /** Station colour (filled when chosen) or null. */
   color?: string | null;
-  kind: 'none' | 'station' | 'device';
+  kind: 'card' | 'none' | 'station' | 'device';
 }
 
 /**
- * "Für": where new queue entries go — "Alle" (no target), a station, or one bar device — as chips with radio behaviour
- * (exactly one is chosen; arrow keys move the choice like native radio buttons). Renders nothing in a bar without
- * stations and active devices, so its order view and add dialog stay as they were.
+ * "Für": where new queue entries go — "Alle" (no target), a station, or one bar device; in the order view also "Wie
+ * Karte" — as chips with radio behaviour (exactly one is chosen; arrow keys move the choice like native radio
+ * buttons). Renders nothing in a bar without stations and active devices, so its order view and add dialog stay as
+ * they were.
  */
-export function QueueTargetSelect({ targets, value, onChange, ownDeviceId, disabled, size = 'md', className, labelClassName }: QueueTargetSelectProps) {
+export function QueueTargetSelect({
+  targets,
+  value,
+  onChange,
+  ownDeviceId,
+  disabled,
+  size = 'md',
+  className,
+  labelClassName,
+  cardChoice,
+}: QueueTargetSelectProps) {
   const { t } = useTranslation('order');
   const labelId = useId();
   const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
   if (!hasQueueTargets(targets)) return null;
 
   const choices: Choice[] = [
-    { target: NO_QUEUE_TARGET, label: t('queueTarget.none'), kind: 'none' },
-    ...targets.stations.map((station) => ({
-      target: { kind: 'station', id: station.id } as QueueTarget,
-      label: station.name,
-      color: station.color,
-      kind: 'station' as const,
-    })),
-    ...targets.devices.map((device) => ({
-      target: { kind: 'device', id: device.id } as QueueTarget,
-      label: device.id === ownDeviceId ? t('queueTarget.thisDevice', { name: device.name }) : device.name,
-      kind: 'device' as const,
-    })),
+    ...(cardChoice ? [{ key: 'card', target: null, label: t('queueTarget.card'), kind: 'card' as const }] : []),
+    { key: encodeQueueTarget(NO_QUEUE_TARGET), target: NO_QUEUE_TARGET, label: t('queueTarget.none'), kind: 'none' },
+    ...targets.stations.map((station) => {
+      const target: QueueTarget = { kind: 'station', id: station.id };
+      return { key: encodeQueueTarget(target), target, label: station.name, color: station.color, kind: 'station' as const };
+    }),
+    ...targets.devices.map((device) => {
+      const target: QueueTarget = { kind: 'device', id: device.id };
+      const label = device.id === ownDeviceId ? t('queueTarget.thisDevice', { name: device.name }) : device.name;
+      return { key: encodeQueueTarget(target), target, label, kind: 'device' as const };
+    }),
   ];
-  const selectedKey = encodeQueueTarget(value);
+  const selectedKey = cardChoice?.checked ? 'card' : encodeQueueTarget(value);
   // A remembered target that is gone selects nothing visibly; keyboard focus then starts on the first chip.
   const selectedIndex = Math.max(
     0,
-    choices.findIndex((choice) => encodeQueueTarget(choice.target) === selectedKey),
+    choices.findIndex((choice) => choice.key === selectedKey),
   );
+
+  const select = (choice: Choice) => (choice.target ? onChange(choice.target) : cardChoice?.onChoose());
 
   const choose = (index: number) => {
     const next = (index + choices.length) % choices.length;
-    onChange(choices[next]!.target);
+    select(choices[next]!);
     chipRefs.current[next]?.focus();
   };
 
@@ -87,11 +107,11 @@ export function QueueTargetSelect({ targets, value, onChange, ownDeviceId, disab
       </Label>
       <div role="radiogroup" aria-labelledby={labelId} className="flex flex-wrap gap-2">
         {choices.map((choice, index) => {
-          const checked = encodeQueueTarget(choice.target) === selectedKey;
+          const checked = choice.key === selectedKey;
           const filledWithColour = checked && choice.kind === 'station' && !!choice.color;
           return (
             <button
-              key={encodeQueueTarget(choice.target)}
+              key={choice.key}
               ref={(element) => {
                 chipRefs.current[index] = element;
               }}
@@ -100,7 +120,7 @@ export function QueueTargetSelect({ targets, value, onChange, ownDeviceId, disab
               aria-checked={checked}
               tabIndex={index === selectedIndex ? 0 : -1}
               disabled={disabled}
-              data-queue-target={encodeQueueTarget(choice.target)}
+              data-queue-target={choice.key}
               className={cn(
                 'inline-flex max-w-full items-center gap-2 rounded-full border px-3 font-medium transition-colors motion-reduce:transition-none',
                 size === 'sm' ? 'h-8 text-sm' : 'h-10 text-base',
@@ -113,10 +133,11 @@ export function QueueTargetSelect({ targets, value, onChange, ownDeviceId, disab
                   : 'border-base-300 bg-base-100 text-base-content hover:bg-base-200',
               )}
               style={filledWithColour ? { backgroundColor: choice.color!, color: STATION_COLOR_TEXT } : undefined}
-              onClick={() => onChange(choice.target)}
+              onClick={() => select(choice)}
               onKeyDown={(event) => onKeyDown(event, index)}
             >
               {choice.kind === 'station' && !filledWithColour ? <StationDot color={choice.color ?? null} /> : null}
+              {choice.kind === 'card' ? <PiCards aria-hidden className="shrink-0" /> : null}
               {choice.kind === 'device' ? <FaTabletAlt aria-hidden className="shrink-0" /> : null}
               <span className="truncate">{choice.label}</span>
             </button>

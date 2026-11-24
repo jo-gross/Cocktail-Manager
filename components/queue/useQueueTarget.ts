@@ -19,6 +19,8 @@ export interface QueueTargetState {
   setTarget: (target: QueueTarget) => void;
   /** Target fields of `POST queue/add` (empty in bars without stations and active devices). */
   fields: QueueTargetFields;
+  /** Target fields of the default (the own station, else none), ignoring a remembered choice. */
+  defaultFields: QueueTargetFields;
   /** This bar device (marked in the "Für" select); null for persons. */
   ownDeviceId: string | null;
 }
@@ -57,6 +59,10 @@ export function useQueueTarget(workspaceId: string | undefined, options: { enabl
     () => queueAddTargetFields({ targets, remembered, ownStationId, isDevice: device !== undefined }),
     [targets, remembered, ownStationId, device],
   );
+  const defaultFields = useMemo(
+    () => queueAddTargetFields({ targets, remembered: null, ownStationId, isDevice: device !== undefined }),
+    [targets, ownStationId, device],
+  );
   const setTarget = useCallback(
     (next: QueueTarget) => {
       if (workspaceId) rememberQueueTarget(workspaceId, next);
@@ -64,5 +70,5 @@ export function useQueueTarget(workspaceId: string | undefined, options: { enabl
     [workspaceId],
   );
 
-  return { targets, target, setTarget, fields, ownDeviceId: device?.device.id ?? null };
+  return { targets, target, setTarget, fields, defaultFields, ownDeviceId: device?.device.id ?? null };
 }

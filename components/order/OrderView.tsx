@@ -16,6 +16,7 @@ import DefaultGlassIcon from '../DefaultGlassIcon';
 import { ModalContext } from '@lib/context/ModalContextProvider';
 import { QueueTargetSelect } from '@components/queue/QueueTargetSelect';
 import { useQueueTarget } from '@components/queue/useQueueTarget';
+import { orderItemTargetFields, readFollowsCard, writeFollowsCard } from '@lib/queue/target';
 import '../../lib/NumberUtils';
 import {
   Button,
@@ -47,6 +48,8 @@ interface OrderItem {
   amount: number;
   returnedDeposit: number; // Anzahl zurückgegebener Gläser (Pfand wird abgezogen)
   notes?: string; // Kommentar für Cocktails
+  /** Station of the card group the cocktail was picked from ("Wie Karte"); null/undefined outside a group with stations. */
+  cardStationId?: string | null;
 }
 
 interface OrderViewProps {
@@ -72,6 +75,20 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
   const [globalNotes, setGlobalNotes] = useState<string>('');
   // "Für": where the order goes; the stations and devices of the bar are loaded again when the order view opens.
   const queueTarget = useQueueTarget(workspaceId, { reloadOnMount: true });
+  // "Wie Karte": the default while the chosen card has stations; choosing a target overrides it (remembered per bar).
+  const [followsCard, setFollowsCard] = useState(true);
+  useEffect(() => {
+    setFollowsCard(readFollowsCard(typeof window === 'undefined' ? null : window.localStorage, workspaceId));
+  }, [workspaceId]);
+  // Offered while the chosen card has groups with stations.
+  const cardChoiceAvailable = !!selectedCard && selectedCardId !== 'all' && selectedCard.groups.some((group) => (group.stationIds?.length ?? 0) > 0);
+  const rememberFollowsCard = useCallback(
+    (follows: boolean) => {
+      setFollowsCard(follows);
+      writeFollowsCard(typeof window === 'undefined' ? null : window.localStorage, workspaceId, follows);
+    },
+    [workspaceId],
+  );
 
   // Fetch glasses
   useEffect(() => {
@@ -147,7 +164,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
   );
 
   const addCocktailToOrder = useCallback(
-    (cocktail: CocktailSummaryDto, isReturnedDeposit: boolean = false) => {
+    (cocktail: CocktailSummaryDto, isReturnedDeposit: boolean = false, cardStationId: string | null = null) => {
       if (isReturnedDeposit) {
         // Ein gleiches Glas wurde zurückgegeben - erstelle ein separates Glas-Item
         if (!cocktail.glass) {
@@ -166,7 +183,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
         addReturnedGlass(glass);
       } else {
         // Neuer Cocktail - das Glas-Pfand ist bereits im Cocktail-Item enthalten
-        const existingItem = orderItems.find((item) => item.type === 'cocktail' && item.id === cocktail.id);
+        const existingItem = orderItems.find((item) => item.type === 'cocktail' && item.id === cocktail.id && (item.cardStationId ?? null) === cardStationId);
 
         if (existingItem) {
           setOrderItems(orderItems.map((item) => (item === existingItem ? { ...item, amount: item.amount + 1 } : item)));
@@ -182,6 +199,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
               amount: 1,
               returnedDeposit: 0,
               notes: '',
+              cardStationId,
             },
           ]);
         }
@@ -248,7 +266,12 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
           cocktailId: item.id,
           amount: item.amount,
           notes: globalNotes.trim() || undefined,
-          target: queueTarget.fields,
+          target: orderItemTargetFields({
+            followsCard: cardChoiceAvailable && followsCard,
+            cardStationId: item.cardStationId,
+            chosen: queueTarget.fields,
+            fallback: queueTarget.defaultFields,
+          }),
           setSubmitting: () => {},
           onSuccess: () => {},
         });
@@ -263,7 +286,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
     } finally {
       setSubmitting(false);
     }
-  }, [orderItems, workspaceId, clearOrder, globalNotes, t, queueTarget.fields]);
+  }, [orderItems, workspaceId, clearOrder, globalNotes, t, queueTarget.fields, queueTarget.defaultFields, cardChoiceAvailable, followsCard]);
 
   // Calculate totals
   const totalCocktailPrice = orderItems.filter((item) => item.type === 'cocktail').reduce((sum, item) => sum + item.price * item.amount, 0);
@@ -324,7 +347,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
       .map((item) => cocktails.find((c) => c.id === item.cocktail.id))
       .filter((cocktail: CocktailSummaryDto | undefined): cocktail is CocktailSummaryDto => !!cocktail && matchesSearchTerm(cocktail));
   };
-  const CocktailTile = React.memo(function CocktailTile({ cocktail }: { cocktail: CocktailSummaryDto }) {
+  const CocktailTile = React.memo(function CocktailTile({ cocktail, cardStationId = null }: { cocktail: CocktailSummaryDto; cardStationId?: string | null }) {
     const price = cocktail.price ?? 0;
     const deposit = cocktail.glass?.deposit ?? 0;
 
@@ -333,7 +356,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
         key={cocktail.id}
         type="button"
         className="flex w-40 flex-col items-center gap-2 rounded-lg border border-base-300 bg-base-100/60 p-2 text-center text-sm transition hover:border-primary hover:bg-base-100"
-        onClick={() => addCocktailToOrder(cocktail, false)}
+        onClick={() => addCocktailToOrder(cocktail, false, cardStationId)}
       >
         <div className="h-20 w-20 overflow-hidden rounded-full bg-base-300">
           {cocktail.hasImage ? (
@@ -458,7 +481,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
                           <div className="min-h-0 flex-1 overflow-y-auto">
                             <div className="flex flex-row flex-wrap gap-2">
                               {cocktailsInGroup.map((cocktail) => (
-                                <CocktailTile key={cocktail.id} cocktail={cocktail} />
+                                <CocktailTile key={cocktail.id} cocktail={cocktail} cardStationId={group.stationIds?.[0] ?? null} />
                               ))}
                             </div>
                           </div>
@@ -723,7 +746,11 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
                       <QueueTargetSelect
                         targets={queueTarget.targets}
                         value={queueTarget.target}
-                        onChange={queueTarget.setTarget}
+                        onChange={(target) => {
+                          rememberFollowsCard(false);
+                          queueTarget.setTarget(target);
+                        }}
+                        cardChoice={cardChoiceAvailable ? { checked: followsCard, onChoose: () => rememberFollowsCard(true) } : undefined}
                         ownDeviceId={queueTarget.ownDeviceId}
                         size="sm"
                         className="basis-full"

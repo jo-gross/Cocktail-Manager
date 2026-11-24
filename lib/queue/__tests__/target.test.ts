@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { QueueTargetsDto } from '@lib/schemas/queue';
 import {
+  orderItemTargetFields,
+  readFollowsCard,
+  writeFollowsCard,
   defaultQueueTarget,
   encodeQueueTarget,
   hasQueueTargets,
@@ -122,5 +125,35 @@ describe('request fields', () => {
     expect(queueAddTargetFields({ targets: null, remembered: null, ownStationId: null, isDevice: false })).toEqual({});
     // The server records the first station of a device without a target in the body.
     expect(queueAddTargetFields({ targets: null, remembered: null, ownStationId: 'st-service', isDevice: true })).toEqual({});
+  });
+});
+
+describe('"Wie Karte" in the order view', () => {
+  const chosen = { targetDeviceId: 'dev-2' };
+  const fallback = { stationId: 'st-service' };
+
+  it('sends a cocktail to the station of its card group, others to the default', () => {
+    expect(orderItemTargetFields({ followsCard: true, cardStationId: 'st-tresen', chosen, fallback })).toEqual({ stationId: 'st-tresen' });
+    expect(orderItemTargetFields({ followsCard: true, cardStationId: null, chosen, fallback })).toEqual(fallback);
+    expect(orderItemTargetFields({ followsCard: true, cardStationId: undefined, chosen, fallback })).toEqual(fallback);
+  });
+
+  it('a chosen target overrides the card for every cocktail', () => {
+    expect(orderItemTargetFields({ followsCard: false, cardStationId: 'st-tresen', chosen, fallback })).toEqual(chosen);
+  });
+
+  it('follows the card unless a target was chosen; blocked storage follows the card', () => {
+    const store = new Map<string, string>();
+    const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) };
+    expect(readFollowsCard(storage, 'ws-a')).toBe(true);
+    writeFollowsCard(storage, 'ws-a', false);
+    expect(readFollowsCard(storage, 'ws-a')).toBe(false);
+    expect(readFollowsCard(storage, 'ws-b')).toBe(true);
+    const blocked = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    expect(readFollowsCard(blocked, 'ws-a')).toBe(true);
   });
 });

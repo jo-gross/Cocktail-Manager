@@ -37,7 +37,13 @@ afterEach(() => {
   container = null;
 });
 
-async function render(props: { targets: QueueTargetsDto | null; value?: QueueTarget; ownDeviceId?: string | null; lng?: 'en' | 'de' }) {
+async function render(props: {
+  targets: QueueTargetsDto | null;
+  value?: QueueTarget;
+  ownDeviceId?: string | null;
+  lng?: 'en' | 'de';
+  cardChoice?: { checked: boolean; onChoose: () => void };
+}) {
   const i18n = createInstance();
   await i18n.init({ lng: props.lng ?? 'en', resources: { en: { order: enOrder }, de: { order: deOrder } }, defaultNS: 'order' });
   const onChange = vi.fn();
@@ -47,7 +53,13 @@ async function render(props: { targets: QueueTargetsDto | null; value?: QueueTar
   act(() =>
     root!.render(
       <I18nextProvider i18n={i18n}>
-        <QueueTargetSelect targets={props.targets} value={props.value ?? NO_QUEUE_TARGET} onChange={onChange} ownDeviceId={props.ownDeviceId} />
+        <QueueTargetSelect
+          targets={props.targets}
+          value={props.value ?? NO_QUEUE_TARGET}
+          onChange={onChange}
+          ownDeviceId={props.ownDeviceId}
+          cardChoice={props.cardChoice}
+        />
       </I18nextProvider>,
     ),
   );
@@ -110,5 +122,22 @@ describe('QueueTargetSelect', () => {
       { kind: 'device', id: 'dev-1' },
       { kind: 'device', id: 'dev-2' },
     ]);
+  });
+
+  it('offers "As on the card" first in the order view; choosing it reports to the card choice, not as a target', async () => {
+    const onChoose = vi.fn();
+    const { onChange } = await render({ targets: TARGETS, value: { kind: 'station', id: 'st-tresen' }, cardChoice: { checked: true, onChoose } });
+    expect(chips().map((chip) => [chip.dataset.queueTarget, chip.getAttribute('aria-checked')])).toEqual([
+      ['card', 'true'],
+      ['none', 'false'],
+      ['station:st-service', 'false'],
+      ['station:st-tresen', 'false'],
+      ['device:dev-1', 'false'],
+      ['device:dev-2', 'false'],
+    ]);
+    act(() => chips()[3]!.click());
+    act(() => chips()[0]!.click());
+    expect(onChange.mock.calls.map(([target]) => target)).toEqual([{ kind: 'station', id: 'st-tresen' }]);
+    expect(onChoose).toHaveBeenCalledTimes(1);
   });
 });

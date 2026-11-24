@@ -37,6 +37,7 @@
   "notesPlaceholder": "e.g. For Tim and friends ...",
   "queueTarget": {
     "label": "For",
+    "card": "As on the card",
     "none": "All",
     "stations": "Stations",
     "devices": "Devices",

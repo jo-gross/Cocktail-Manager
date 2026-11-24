@@ -88,6 +88,48 @@ export function queueTargetFields(target: QueueTarget): QueueTargetFields {
 }
 
 /**
+ * "Wie Karte" in the order view: every cocktail goes to the station of the card group it was picked from. The browser
+ * remembers per workspace whether the order view follows the card (the default while the card has stations) or the
+ * chosen target.
+ */
+export function queueTargetFollowsCardKey(workspaceId: string): string {
+  return `cm.queueTargetFollowsCard.${workspaceId}`;
+}
+
+/** Whether the order view follows the card; true unless a target was chosen explicitly. */
+export function readFollowsCard(storage: ReadStorage | null | undefined, workspaceId: string): boolean {
+  try {
+    return storage?.getItem(queueTargetFollowsCardKey(workspaceId)) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function writeFollowsCard(storage: WriteStorage | null | undefined, workspaceId: string, follows: boolean): void {
+  try {
+    storage?.setItem(queueTargetFollowsCardKey(workspaceId), follows ? 'true' : 'false');
+  } catch {
+    // Not persisted; the choice still applies until the page is left.
+  }
+}
+
+/**
+ * Body fields of one cocktail of an order. Following the card, a cocktail picked from a card group with a station goes
+ * to that station; any other cocktail goes to the default target (the own station). Otherwise the chosen target
+ * applies to every cocktail.
+ */
+export function orderItemTargetFields(options: {
+  followsCard: boolean;
+  cardStationId: string | null | undefined;
+  chosen: QueueTargetFields;
+  fallback: QueueTargetFields;
+}): QueueTargetFields {
+  const { followsCard, cardStationId, chosen, fallback } = options;
+  if (!followsCard) return chosen;
+  return cardStationId ? { stationId: cardStationId } : fallback;
+}
+
+/**
  * Body fields of a new entry. With the targets of the bar: the chosen target, or nothing in a bar without stations and
  * active devices. While they are unknown (not loaded yet, or the request failed): a remembered choice as it is (the
  * server checks it), else what was sent before targets existed: a person's own station, nothing for a device (the
