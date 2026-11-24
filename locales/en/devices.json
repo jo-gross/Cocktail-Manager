@@ -191,6 +191,7 @@
   "operator": {
     "pickerTitle": "Who is working?",
     "continueAnonymous": "Continue anonymously",
+    "keepProfile": "Continue as {{name}}",
     "viewOnly": "View only",
     "noProfiles": "There are no profiles for this device yet.",
     "loadError": "The profiles could not be loaded.",

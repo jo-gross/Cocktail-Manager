@@ -191,6 +191,7 @@
   "operator": {
     "pickerTitle": "Wer arbeitet?",
     "continueAnonymous": "Anonym weiter",
+    "keepProfile": "Weiter als {{name}}",
     "viewOnly": "Nur ansehen",
     "noProfiles": "Für dieses Gerät gibt es noch keine Profile.",
     "loadError": "Die Profile konnten nicht geladen werden.",

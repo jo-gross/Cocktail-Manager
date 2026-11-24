@@ -93,6 +93,22 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
     }
   };
 
+  // "Anonym weiter" / "Nur ansehen" ends a signed-in operator (like the lock button), then closes the picker.
+  const [leaving, setLeaving] = useState(false);
+  const leaveAnonymously = async () => {
+    if (!session.operator) return onClose();
+    setLeaving(true);
+    try {
+      await userContext.lockOperator();
+      onClose();
+    } catch (error) {
+      console.error('ProfilePicker -> lockOperator', error);
+      setFailed(true);
+    } finally {
+      setLeaving(false);
+    }
+  };
+
   const deviceLockSeconds = secondsLeft(deviceLock);
   return (
     <div
@@ -107,10 +123,17 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
           <h1 className="text-3xl font-bold">{t('devices:operator.pickerTitle')}</h1>
           <p className="truncate text-base-content/70">{session.device.name}</p>
         </div>
-        <Button type="button" variant="outline" className="min-h-12 shrink-0" onClick={onClose}>
-          <FaTimes aria-hidden />
-          {session.device.requireOperator ? t('devices:operator.viewOnly') : t('devices:operator.continueAnonymous')}
-        </Button>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          {session.operator ? (
+            <Button type="button" variant="outline" className="min-h-12" onClick={onClose} data-testid="operator-keep">
+              {t('devices:operator.keepProfile', { name: session.operator.name })}
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" className="min-h-12" loading={leaving} onClick={() => void leaveAnonymously()}>
+            <FaTimes aria-hidden />
+            {session.device.requireOperator ? t('devices:operator.viewOnly') : t('devices:operator.continueAnonymous')}
+          </Button>
+        </div>
       </div>
 
       <div className="mt-8 flex w-full max-w-3xl flex-col items-center gap-4">
