@@ -40,6 +40,9 @@ personal sign-in.
   queue updates live, with polling as fallback.
 - **Lost or stolen tablet:** revoke it under Verwaltung → Geräte; its next request and its open views are signed out
   at once ([Management](#management-verwaltung--geräte)). "Alle Geräte abmelden" revokes every device of the bar.
+- **Putting a tablet aside:** "Gerätemodus verlassen" in the device menu shows the normal start page without
+  unpairing; "Als Bar-Gerät „…“ fortfahren" there returns without a code
+  ([Leaving device mode](#leaving-device-mode-gerätemodus-verlassen)).
 - **Backups** contain the stations and the device defaults of the bar, never devices, codes or profiles
   ([Backups](#backups)).
 - **Privacy:** recording who did what is off by default; read the note before switching it on
@@ -312,7 +315,8 @@ Hand-wired, outside the OpenAPI document, `Cache-Control: no-store`; they never 
   `403 OPERATOR_REQUIRED`, the device stays paired; a person signed in on the tablet revokes it under Verwaltung →
   Geräte). The device is revoked (audit entry with the member, the device and, while attributed, the profile; reason
   `unpaired`), its operator session and streams end and both cookies are cleared: `{ unpaired: true }`, or `false`
-  without an active device.
+  without an active device. Anyone on the device may instead leave device mode without unpairing
+  ([Leaving device mode](#leaving-device-mode-gerätemodus-verlassen)); that needs no route of its own.
 - The operator routes `/api/device/profiles` and `/api/device/operator` are described under
   [Operators](#operators-profiles-with-pin).
 
@@ -560,7 +564,8 @@ backup either, so their device and profile references never leave the instance.
   a device out. A refused request (401) in device mode re-checks the device (at most every 5 seconds).
 - **Load path** (`lib/devices/deviceHint.ts`): a non-secret hint in `localStorage` (`cm.deviceHint`) marks a browser as
   a device. It is set whenever `GET /api/device` returns a device and cleared whenever device mode ends (unpaired,
-  revoked, expired, or a check answering `null`); the server decides access in any case.
+  revoked, expired, or a check answering `null`); the server decides access in any case. A paused device keeps it
+  ([Leaving device mode](#leaving-device-mode-gerätemodus-verlassen)).
   - **Without the hint** (every browser that was never paired) workspace pages load exactly as before devices
     existed: the workspace request starts at once, in parallel with the session lookup, and nothing waits for
     `GET /api/device`. On bad Wi-Fi the service worker therefore falls back to the offline copy as quickly as before.
@@ -571,8 +576,8 @@ backup either, so their device and profile references never leave the instance.
     leaving the page. The device is found, device mode starts, the hint is set again and the error alerts of the refused
     requests that still wait for their grace period are dropped (`alertService.discardPendingErrors`); only a browser
     that is no device either goes to the start page with the usual message.
-  - **Leaving device mode** (revoked, expired, unpaired): `DeviceBoundary` keeps covering the page until the start page
-    shows, so the page never loads its bar as nobody.
+  - **Device mode ending** (revoked, expired, unpaired) or paused: `DeviceBoundary` keeps covering the page until the
+    start page shows, so the page never loads its bar as nobody.
 - **`proxy.ts`** lets `/workspaces/*` pass with the device cookie.
 - **Routes** (`DeviceBoundary`, `deviceRouteDecision`): the bar view of its own bar (cards, order view, search,
   cocktail details), `/geraet`, `/signage` and the error pages; with a MANAGER operator also the content pages
@@ -587,8 +592,8 @@ backup either, so their device and profile references never leave the instance.
 - **Header** (`DeviceModeBar`): device name, the operator chip (colour and name; "Anonym" without one, tappable while
   profiles exist), "Sperren" with an operator, and a menu with "Profil wechseln", "Heutige Buchungen" (from `bar`; the
   bookings of the device in the bar day, and for MANAGER operators a delete action per booking with a confirmation),
-  "Verwaltung" (MANAGER operators), "Persönlich anmelden" and "Gerät entkoppeln" (MANAGER operators, with a
-  confirmation).
+  "Verwaltung" (MANAGER operators), "Persönlich anmelden", "Gerätemodus verlassen" (everyone, see below) and "Gerät
+  entkoppeln" (MANAGER operators, with a confirmation).
 - **Configuration drives** the station display (`groupMode` and `allowShowAll` of the device; "Nur Station" without
   `allowShowAll` shows a hint and no "Alle anzeigen" when no group matches), the default queue filter (Alle, Eigene
   zuerst, Nur eigene, **Meine Station**), the default target of new orders (its first station, see
@@ -609,6 +614,36 @@ backup either, so their device and profile references never leave the instance.
   signed-in person is signed out after pairing), and "Dieses Gerät einrichten" on the devices page (Verwaltung →
   Geräte).
 
+### Leaving device mode ("Gerätemodus verlassen")
+
+The tablet's equivalent of signing out: anyone on the device (anonymous or any operator) leaves device mode, and the
+device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln") and the device list.
+
+1. **Leave** (device menu): a signed-in operator is signed out first, exactly like "Sperren"
+   (`DELETE /api/device/operator`), so nobody continues as that person. If that fails (offline), the device stays in
+   device mode with the message "Der Gerätemodus konnte nicht verlassen werden.".
+2. **Pause marker:** the browser stores the id of the device in `localStorage` (`cm.devicePaused`, next to the hint).
+   The server knows nothing of it: the cookie stays, nothing is revoked or audited.
+3. **Start page:** the offline bar data is cleared (as when device mode ends), every tab of the browser follows the
+   marker, workspace pages stay covered and leave for the start page, with the toast "Gerätemodus verlassen. Das Gerät
+   bleibt gekoppelt …".
+4. **While paused** (and no person is signed in) `AuthBoundary` does not enter device mode: no bar, no event stream,
+   no profiles, no `/api/v1` request of the device. The only device request is `GET /api/device` when a page loads
+   without a session (as for every device with the hint); it tells whether the device is still active, and counts as
+   use for the [lifetime](#lifetime) like every answer of it.
+5. **Continue:** the start page (and `/geraet`) shows the card "Als Bar-Gerät „<name>“ fortfahren" with the bar's
+   name. It asks `GET /api/device` again, signs out an operator that is still there (a lock that never reached the
+   server), clears the marker and opens the bar view anonymously. No code is needed.
+6. **Revoked or expired meanwhile:** `GET /api/device` answers `null`; the marker and the hint are cleared and the
+   card does not show (tapping a card that is still on screen says "Dieses Gerät ist nicht mehr gekoppelt …"). No
+   "abgemeldet" toast: a paused device showed nothing of its bar.
+7. **Persons:** signing in personally while paused works as before (the person wins, the person's load path is
+   unchanged). After the sign-out the device is asked again and stays paused: the start page offers "fortfahren"
+   instead of returning to device mode by itself.
+8. **The marker belongs to one device:** pairing this browser again (a code, "Dieses Gerät einrichten") creates a new
+   device, so a marker of another id is cleared and the new device works at once. Clearing the site data clears the
+   marker with the hint; the device then loads as an active device again.
+
 ## Security notes
 
 - A device sees no member emails or ids, no audit log, no settings beyond the five it needs, and none of the person
@@ -626,7 +661,10 @@ backup either, so their device and profile references never leave the instance.
 - Unit: `lib/devices/__tests__/` (code normalisation, generation and HMAC, device tokens, tier ordering, effective
   access and operator roles, end conditions of operator sessions, lifetime, cookie attributes and the same-origin check,
   schemas, client mapping and routes with operators (the devices and profiles pages refused, the stations open), the
-  load path of `AuthBoundary` with and without the hint, with operators and when device mode ends, the client's
+  load path of `AuthBoundary` with and without the hint, with operators and when device mode ends, leaving device mode
+  (the operator signed out first, the pause in every tab, nothing of the bar loaded while paused, the start page card
+  only for a paused active device, resuming, a revoked device clearing the pause, a personal sign-in and sign-out
+  keeping it), the client's
   auto-lock, "Heutige Buchungen" with the delete action of MANAGER operators), `lib/__tests__/alertService.test.ts`
   (dropped errors of a device found late), `lib/profiles/__tests__/` (PIN rules, lockout escalation, device defaults),
   `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a device, entries for a device in both, rows per

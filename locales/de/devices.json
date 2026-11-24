@@ -22,6 +22,9 @@
     "anonymous": "Anonym",
     "menu": "Gerätemenü",
     "signIn": "Persönlich anmelden",
+    "leave": "Gerätemodus verlassen",
+    "leaveFailed": "Der Gerätemodus konnte nicht verlassen werden.",
+    "left": "Gerätemodus verlassen. Das Gerät bleibt gekoppelt und lässt sich hier ohne Code fortsetzen.",
     "unpair": "Gerät entkoppeln",
     "unpairTitle": "Gerät entkoppeln?",
     "unpairText": "Dieses Gerät wird von {{workspace}} abgemeldet. Um es wieder zu nutzen, ist ein neuer Gerätecode nötig.",
@@ -46,6 +49,12 @@
       "bar": "Bar",
       "manage": "Verwalten"
     }
+  },
+  "resume": {
+    "button": "Als Bar-Gerät „{{name}}“ fortfahren",
+    "text": "Dieses Gerät ist weiterhin mit {{workspace}} gekoppelt. Zum Fortfahren ist kein Code nötig.",
+    "gone": "Dieses Gerät ist nicht mehr gekoppelt. Für die Bar-Ansicht ist ein neuer Gerätecode nötig.",
+    "failed": "Das Gerät konnte nicht fortgesetzt werden."
   },
   "bookings": {
     "title": "Buchungen dieses Geräts heute",

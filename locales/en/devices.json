@@ -22,6 +22,9 @@
     "anonymous": "Anonymous",
     "menu": "Device menu",
     "signIn": "Sign in personally",
+    "leave": "Leave device mode",
+    "leaveFailed": "Device mode could not be left.",
+    "left": "Device mode left. The device stays paired and can be continued here without a code.",
     "unpair": "Unpair device",
     "unpairTitle": "Unpair this device?",
     "unpairText": "This device is signed out of {{workspace}}. To use it again, a new device code is needed.",
@@ -46,6 +49,12 @@
       "bar": "Bar",
       "manage": "Manage"
     }
+  },
+  "resume": {
+    "button": "Continue as bar device “{{name}}”",
+    "text": "This device is still paired with {{workspace}}. No code is needed to continue.",
+    "gone": "This device is no longer paired. A new device code is needed for the bar view.",
+    "failed": "The device could not be continued."
   },
   "bookings": {
     "title": "Bookings of this device today",

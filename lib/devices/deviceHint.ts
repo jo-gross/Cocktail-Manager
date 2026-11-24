@@ -8,8 +8,14 @@
  *
  * Set whenever `GET /api/device` returns a device; cleared whenever device mode ends (unpaired, revoked, expired, or a
  * check answering `null`). Read with `useSyncExternalStore(subscribeDeviceHint, readDeviceHint, () => false)`.
+ *
+ * Next to it the pause marker (`cm.devicePaused`, the id of the paused device): "Gerätemodus verlassen" puts the device
+ * aside in this browser without unpairing it. While the marker names the device `GET /api/device` answers, the browser
+ * stays out of device mode and the start page offers to continue. The server knows nothing of it; the hint stays, so
+ * the load path is that of a device. Cleared on resume, and whenever the check answers `null` or another device.
  */
 const STORAGE_KEY = 'cm.deviceHint';
+const PAUSE_KEY = 'cm.devicePaused';
 /** Same-tab changes (the `storage` event only reaches other tabs). */
 const CHANGE_EVENT = 'cm-device-hint';
 
@@ -32,6 +38,28 @@ export function writeDeviceHint(paired: boolean): void {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
+/** The id of the device paused in this browser, or `null`. */
+export function readPausedDeviceId(): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(PAUSE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Pauses the device with this id in this browser, or (`null`) ends the pause. */
+export function writePausedDeviceId(deviceId: string | null): void {
+  if (typeof window === 'undefined' || readPausedDeviceId() === deviceId) return;
+  try {
+    if (deviceId) window.localStorage.setItem(PAUSE_KEY, deviceId);
+    else window.localStorage.removeItem(PAUSE_KEY);
+  } catch {
+    // Storage unavailable: leaving device mode is not possible then (the caller checks), resuming always is.
+  }
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+/** Changes of the hint and of the pause marker, in this tab and in others. */
 export function subscribeDeviceHint(onChange: () => void): () => void {
   window.addEventListener('storage', onChange);
   window.addEventListener(CHANGE_EVENT, onChange);

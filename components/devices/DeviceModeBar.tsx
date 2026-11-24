@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'react-i18next';
-import { FaLock, FaReceipt, FaSignInAlt, FaTabletAlt, FaUnlink, FaUserFriends } from 'react-icons/fa';
+import { FaDoorOpen, FaLock, FaReceipt, FaSignInAlt, FaTabletAlt, FaUnlink, FaUserFriends } from 'react-icons/fa';
 import { BsFillGearFill } from 'react-icons/bs';
 import { UserContext } from '@lib/context/UserContextProvider';
 import { ModalContext } from '@lib/context/ModalContextProvider';
@@ -14,8 +14,9 @@ import { OwnBookingsModal } from './OwnBookingsModal';
 
 /**
  * Header of device mode: device name, the operator chip (colour and name, or "Anonym"), a lock button and a menu with
- * "Profil wechseln", the device's own bookings, the manage pages (MANAGER operators), "Persönlich anmelden" and
- * "Gerät entkoppeln" (MANAGER operators only, with confirmation). Large touch targets.
+ * "Profil wechseln", the device's own bookings, the manage pages (MANAGER operators), "Persönlich anmelden",
+ * "Gerätemodus verlassen" (everyone: the operator signs out, the device stays paired and the start page offers to
+ * continue) and "Gerät entkoppeln" (MANAGER operators only, with confirmation). Large touch targets.
  */
 export function DeviceModeBar({ onOpenPicker }: { onOpenPicker: () => void }) {
   const { t } = useTranslation(['devices']);
@@ -24,6 +25,7 @@ export function DeviceModeBar({ onOpenPicker }: { onOpenPicker: () => void }) {
   const modalContext = useContext(ModalContext);
   const [unpairing, setUnpairing] = useState(false);
   const [locking, setLocking] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const session = userContext.device;
   if (!session) return null;
   const { canWorkQueue } = deviceCapabilities(session.device.access);
@@ -63,6 +65,17 @@ export function DeviceModeBar({ onOpenPicker }: { onOpenPicker: () => void }) {
       await userContext.lockOperator();
     } finally {
       setLocking(false);
+    }
+  };
+
+  const leave = async () => {
+    setLeaving(true);
+    try {
+      await userContext.leaveDeviceMode();
+    } catch (error) {
+      alertApiV1Error(error, t('devices:mode.leaveFailed'));
+    } finally {
+      setLeaving(false);
     }
   };
 
@@ -141,6 +154,17 @@ export function DeviceModeBar({ onOpenPicker }: { onOpenPicker: () => void }) {
               <Button type="button" variant="ghost" className="min-h-12 justify-start" onClick={choose(() => void router.push('/?login'))}>
                 <FaSignInAlt aria-hidden />
                 {t('devices:mode.signIn')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-12 justify-start"
+                disabled={leaving}
+                onClick={choose(() => void leave())}
+                data-testid="device-leave"
+              >
+                <FaDoorOpen aria-hidden />
+                {t('devices:mode.leave')}
               </Button>
               {isManager ? (
                 <Button type="button" variant="ghost" className="min-h-12 justify-start text-error" disabled={unpairing} onClick={choose(unpair)}>

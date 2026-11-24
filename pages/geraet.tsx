@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useTranslation } from 'react-i18next';
 import { UserContext } from '@lib/context/UserContextProvider';
 import { DevicePairForm } from '@components/devices/DevicePairForm';
+import { DeviceResumeCard } from '@components/devices/DeviceResumeCard';
 import { Alert, Button, Card, CardBody, Loading } from '@components/ui';
 import type { NextPageWithPullToRefresh } from '../types/next';
 
@@ -27,6 +28,8 @@ const DevicePairingPage: NextPageWithPullToRefresh = () => {
             <h1 className="text-center text-2xl font-bold">{t('devices:pair.title')}</h1>
             <p className="text-center text-base-content/80">{t('devices:pair.intro')}</p>
             {paired ? <Alert variant="info">{t('devices:pair.alreadyPaired', { name: paired.device.name, workspace: paired.workspace.name })}</Alert> : null}
+            {/* Paused with "Gerätemodus verlassen": continuing needs no code; a new code replaces the pairing. */}
+            <DeviceResumeCard />
             {code ? <p className="text-center text-sm text-base-content/70">{t('devices:pair.fromQr')}</p> : null}
             {router.isReady ? (
               // Keyed by the code, so a second QR scan in the same tab fills the field again.

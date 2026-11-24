@@ -11,7 +11,10 @@
  * - a device that ends (revoked, expired, unpaired) covers its page until the start page is there, so the page never
  *   renders (and loads its bar) without the device;
  * - a MANAGER operator opens the stations of the bar operations, but the devices and profiles ask for a personal
- *   sign-in and never mount.
+ *   sign-in and never mount;
+ * - "Gerätemodus verlassen" signs the operator out, pauses the device in this browser and leaves for the start page; a
+ *   paused device loads nothing of its bar, the start page offers to continue it while it is active, and a personal
+ *   sign-in and sign-out keep the pause.
  */
 import React, { act, useContext, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -66,12 +69,26 @@ const DEVICE: DeviceSessionDto = {
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 let requests: string[];
+/** The same requests as `METHOD url`. */
+let calls: string[];
 let answers: Record<string, () => Response | Promise<Response>>;
 let mounts: number;
 let rendersWithoutDevice: number;
 let container: HTMLDivElement;
 let root: Root;
 let userContext: React.ContextType<typeof UserContext>;
+/** The context outside DeviceBoundary: also there while the page is covered. */
+let boundaryContext: React.ContextType<typeof UserContext>;
+/** What DeviceBoundary wraps (the page by default). */
+let content: () => React.ReactNode;
+
+function Probe() {
+  const context = useContext(UserContext);
+  useEffect(() => {
+    boundaryContext = context;
+  });
+  return null;
+}
 
 function Page() {
   const context = useContext(UserContext);
@@ -98,9 +115,8 @@ async function render() {
     root.render(
       <I18nextProvider i18n={i18n}>
         <AuthBoundary>
-          <DeviceBoundary>
-            <Page />
-          </DeviceBoundary>
+          <Probe />
+          <DeviceBoundary>{content()}</DeviceBoundary>
         </AuthBoundary>
       </I18nextProvider>,
     ),
@@ -119,8 +135,12 @@ beforeEach(() => {
   session.data = null;
   session.isPending = true;
   router.pathname = '/workspaces/[workspaceId]';
+  router.query = { workspaceId: 'ws1' };
   router.replace.mockClear();
+  router.push.mockClear();
   requests = [];
+  calls = [];
+  content = () => <Page />;
   mounts = 0;
   rendersWithoutDevice = 0;
   answers = {
@@ -133,9 +153,10 @@ beforeEach(() => {
   };
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
       requests.push(url);
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
       const answer = answers[url];
       if (!answer) throw new Error(`unexpected request ${url}`);
       return answer();
@@ -361,5 +382,293 @@ describe('DeviceBoundary with a MANAGER operator', () => {
     expect(container.textContent).not.toContain('signInRequiredTitle');
     expect(container.textContent).toContain('page');
     expect(mounts).toBe(1);
+  });
+});
+
+describe('Leaving device mode', () => {
+  const PAUSE = 'cm.devicePaused';
+  const operator = { profileId: 'p1', name: 'Mia', color: '#2d9741', role: 'USER', attributed: false, autoLockSeconds: 300, lockInSeconds: 300 } as const;
+
+  function collectAlerts() {
+    const shown: string[] = [];
+    return import('@lib/alertService').then(({ alertService }) => {
+      const subscription = alertService.onAlert().subscribe((alert) => shown.push(alert.message));
+      return { shown, stop: () => subscription.unsubscribe() };
+    });
+  }
+
+  async function click(testId: string) {
+    const element = container.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    expect(element).not.toBeNull();
+    await act(async () => element!.click());
+    await flush();
+  }
+
+  /** The start page: the page placeholder and the "continue" card. */
+  async function onStartPage() {
+    const { DeviceResumeCard } = await import('@components/devices/DeviceResumeCard');
+    router.pathname = '/';
+    router.query = {};
+    content = () => (
+      <>
+        <Page />
+        <DeviceResumeCard />
+      </>
+    );
+  }
+  const resumeButton = () => container.querySelector<HTMLButtonElement>('[data-testid="device-resume"] button');
+
+  it('signs the operator out first, pauses the device, covers the page and leaves for the start page', async () => {
+    const { clearOfflineData } = await import('@lib/offline/invalidation');
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () => json(200, { data: { ...DEVICE, operator, profilesAvailable: true } });
+    answers['/api/device/operator'] = () => json(200, { data: { ...DEVICE, profilesAvailable: true } });
+    await render();
+    await resolveSession(null);
+    expect(container.querySelector('[data-testid="operator-chip"]')?.textContent).toBe('Mia');
+
+    vi.mocked(clearOfflineData).mockClear();
+    calls = [];
+    rendersWithoutDevice = 0;
+    const alerts = await collectAlerts();
+    try {
+      await click('device-leave');
+      // The lock is the only request: nothing of the bar is loaded afterwards, nothing is unpaired or revoked.
+      expect(calls).toEqual(['DELETE /api/device/operator']);
+      expect(window.localStorage.getItem(PAUSE)).toBe('dev1');
+      expect(window.localStorage.getItem('cm.deviceHint')).toBe('1');
+      expect(boundaryContext.device).toBeUndefined();
+      expect(boundaryContext.pausedDevice?.device.id).toBe('dev1');
+      expect(boundaryContext.pausedDevice?.operator).toBeNull();
+      expect(boundaryContext.principal).toBeNull();
+      // Covered until the start page is there: never rendered without the device, no profile picker on the way.
+      expect(container.textContent).not.toContain('page');
+      expect(container.querySelector('[data-testid="profile-picker"]')).toBeNull();
+      expect(rendersWithoutDevice).toBe(0);
+      expect(router.replace).toHaveBeenCalledWith('/');
+      expect(clearOfflineData).toHaveBeenCalled();
+      expect(alerts.shown).toContain('mode.left');
+    } finally {
+      alerts.stop();
+    }
+  });
+
+  it('leaves without an operator request when nobody is signed in on the device', async () => {
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    calls = [];
+    await click('device-leave');
+    expect(calls).toEqual([]);
+    expect(window.localStorage.getItem(PAUSE)).toBe('dev1');
+    expect(router.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('stays in device mode when the operator cannot be signed out', async () => {
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () => json(200, { data: { ...DEVICE, operator, profilesAvailable: true } });
+    answers['/api/device/operator'] = () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await render();
+    await resolveSession(null);
+    const alerts = await collectAlerts();
+    try {
+      await click('device-leave');
+      expect(window.localStorage.getItem(PAUSE)).toBeNull();
+      expect(boundaryContext.device?.operator?.name).toBe('Mia');
+      expect(router.replace).not.toHaveBeenCalled();
+      // Errors wait for the unload grace period.
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+      expect(alerts.shown).toContain('mode.leaveFailed');
+    } finally {
+      alerts.stop();
+    }
+  });
+
+  it('follows another tab of the browser that left device mode', async () => {
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    expect(container.textContent).toContain('page');
+    requests = [];
+    await act(async () => {
+      window.localStorage.setItem(PAUSE, 'dev1');
+      window.dispatchEvent(new StorageEvent('storage', { key: PAUSE }));
+    });
+    await flush();
+    expect(container.textContent).not.toContain('page');
+    expect(router.replace).toHaveBeenCalledWith('/');
+    expect(requests).toEqual([]);
+  });
+
+  it('loads nothing of the bar of a paused device and leaves workspace pages for the start page', async () => {
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    // The device check only: no workspace, no translations, no event stream, no profiles.
+    expect(requests).toEqual(['/api/device']);
+    expect(mounts).toBe(0);
+    expect(router.replace).toHaveBeenCalledWith('/');
+    expect(window.localStorage.getItem(PAUSE)).toBe('dev1');
+  });
+
+  it('loads a workspace page of a person on a paused device exactly as on any device', async () => {
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    await render();
+    expect(requests).toEqual([]);
+    await resolveSession('u1');
+    expect(requests).toContain('/api/v1/workspaces/ws1');
+    expect(requests).not.toContain('/api/device');
+    expect(container.textContent).toContain('page');
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(PAUSE)).toBe('dev1');
+  });
+
+  it('shows the start page card for a paused, active device and nothing of device mode', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    expect(resumeButton()?.textContent).toContain('resume.button');
+    expect(container.querySelector('[data-testid="device-mode-bar"]')).toBeNull();
+    expect(container.textContent).toContain('page');
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(requests).toEqual(['/api/device']);
+  });
+
+  it('shows no card for a device that is not paused: device mode leads to the bar', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    expect(resumeButton()).toBeNull();
+    expect(router.replace).toHaveBeenCalledWith('/workspaces/ws1');
+  });
+
+  it('shows no card and clears the pause when the device was revoked or expired meanwhile', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    await render();
+    await resolveSession(null);
+    expect(resumeButton()).toBeNull();
+    expect(window.localStorage.getItem(PAUSE)).toBeNull();
+    expect(window.localStorage.getItem('cm.deviceHint')).toBeNull();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('clears the pause of another device (paired anew) and works as the new device', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev0');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    expect(resumeButton()).toBeNull();
+    expect(window.localStorage.getItem(PAUSE)).toBeNull();
+    expect(boundaryContext.device?.device.id).toBe('dev1');
+  });
+
+  it('shows no card while a person is signed in', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    await render();
+    await resolveSession('u1');
+    expect(resumeButton()).toBeNull();
+    expect(requests).not.toContain('/api/device');
+  });
+
+  it('resumes without a code: asks the device again and returns to device mode and its bar', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    calls = [];
+    await act(async () => resumeButton()!.click());
+    await flush();
+    expect(calls).toEqual(['GET /api/device']);
+    expect(window.localStorage.getItem(PAUSE)).toBeNull();
+    expect(boundaryContext.device?.device.id).toBe('dev1');
+    expect(boundaryContext.device?.operator).toBeNull();
+    // The start page leads a device to its bar.
+    expect(router.replace).toHaveBeenCalledWith('/workspaces/ws1');
+  });
+
+  it('signs out an operator left from before leaving when resuming', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    answers['/api/device'] = () => json(200, { data: { ...DEVICE, operator, profilesAvailable: true } });
+    answers['/api/device/operator'] = () => json(200, { data: { ...DEVICE, profilesAvailable: true } });
+    await render();
+    await resolveSession(null);
+    calls = [];
+    await act(async () => resumeButton()!.click());
+    await flush();
+    expect(calls).toEqual(['GET /api/device', 'DELETE /api/device/operator']);
+    expect(boundaryContext.device?.operator).toBeNull();
+    expect(window.localStorage.getItem(PAUSE)).toBeNull();
+  });
+
+  it('drops the card quietly when the device was revoked before resuming', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    expect(resumeButton()).not.toBeNull();
+
+    answers['/api/device'] = () => json(200, { data: null });
+    const alerts = await collectAlerts();
+    try {
+      await act(async () => resumeButton()!.click());
+      await flush();
+      expect(resumeButton()).toBeNull();
+      expect(window.localStorage.getItem(PAUSE)).toBeNull();
+      expect(window.localStorage.getItem('cm.deviceHint')).toBeNull();
+      expect(boundaryContext.device).toBeUndefined();
+      expect(alerts.shown).toEqual(['resume.gone']);
+      expect(router.replace).not.toHaveBeenCalled();
+    } finally {
+      alerts.stop();
+    }
+  });
+
+  it('keeps the pause through a personal sign-in and sign-out', async () => {
+    await onStartPage();
+    window.localStorage.setItem('cm.deviceHint', '1');
+    window.localStorage.setItem(PAUSE, 'dev1');
+    answers['/api/device'] = () => json(200, { data: DEVICE });
+    await render();
+    await resolveSession(null);
+    expect(resumeButton()).not.toBeNull();
+
+    // The person wins: no card, no device mode.
+    await resolveSession('u1');
+    expect(boundaryContext.user?.id).toBe('u1');
+    expect(resumeButton()).toBeNull();
+    expect(boundaryContext.device).toBeUndefined();
+
+    // After the sign-out the device is asked again and stays paused: the card, not the bar.
+    requests = [];
+    await resolveSession(null);
+    expect(requests).toEqual(['/api/device']);
+    expect(resumeButton()).not.toBeNull();
+    expect(boundaryContext.device).toBeUndefined();
+    expect(window.localStorage.getItem(PAUSE)).toBe('dev1');
+    expect(router.replace).not.toHaveBeenCalled();
   });
 });

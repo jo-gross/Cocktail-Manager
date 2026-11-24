@@ -18,9 +18,14 @@ interface UserContextProps {
   /** Device, bar basics, stations and plan of the paired device (device mode only). */
   device: DeviceSessionDto | undefined;
   /**
+   * The paired device this browser left with "Gerätemodus verlassen", while no person is signed in: still paired, but
+   * out of device mode until the start page continues it (`resumeDevice`). Never set together with `device`.
+   */
+  pausedDevice: DeviceSessionDto | undefined;
+  /**
    * This browser is believed to be a bar device (lib/devices/deviceHint.ts) and the session, or without one the device,
-   * is not known yet, or device mode just ended and the start page is loading: workspace pages wait. Always false in
-   * browsers that were never paired.
+   * is not known yet, or device mode just ended and the start page is loading, or the device is paused: workspace pages
+   * wait. Always false in browsers that were never paired.
    */
   devicePending: boolean;
   /**
@@ -30,6 +35,13 @@ interface UserContextProps {
   refreshDevice: () => Promise<boolean>;
   /** The device unpairs itself and device mode ends with a confirmation (not as a revocation). */
   unpairDevice: () => Promise<void>;
+  /**
+   * "Gerätemodus verlassen": signs the operator out, pauses the device in this browser and shows the start page; the
+   * device stays paired. Throws when the operator could not be signed out (device mode goes on then).
+   */
+  leaveDeviceMode: () => Promise<void>;
+  /** Continues the paused device (its bar view follows); resolves `false` when the device is gone meanwhile. */
+  resumeDevice: () => Promise<boolean>;
   /** Signs a profile in on this device with its PIN (throws the refusal: wrong PIN, locks). */
   signInOperator: (profileId: string, pin: string) => Promise<void>;
   /** The operator of this device signs out; every tab of the device follows. */
@@ -68,9 +80,12 @@ export const UserContext = createContext<UserContextProps>({
   user: undefined,
   principal: undefined,
   device: undefined,
+  pausedDevice: undefined,
   devicePending: false,
   refreshDevice: async () => false,
   unpairDevice: async () => {},
+  leaveDeviceMode: async () => {},
+  resumeDevice: async () => false,
   signInOperator: async () => {},
   lockOperator: async () => {},
   viewSettings: [],

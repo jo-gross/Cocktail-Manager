@@ -7,6 +7,7 @@ import { WorkspaceLogo } from '@components/workspaces/WorkspaceLogo';
 import Image from 'next/image';
 import { FaArrowRight, FaGoogle, FaKey, FaTabletAlt } from 'react-icons/fa';
 import { DevicePairForm } from '@components/devices/DevicePairForm';
+import { DeviceResumeCard } from '@components/devices/DeviceResumeCard';
 import Link from 'next/link';
 import { UserContext } from '@lib/context/UserContextProvider';
 import { alertService } from '@lib/alertService';
@@ -417,6 +418,8 @@ const WorkspacesPage: NextPageWithPullToRefresh = () => {
                 />
                 <h1 className="text-center text-3xl font-bold">{t('common:appName')}</h1>
                 {versionLine}
+                {/* A paired device left with "Gerätemodus verlassen": continue it without a code. */}
+                <DeviceResumeCard />
                 <Divider className="w-full">{t('auth:login')}</Divider>
                 {demoConfig == null ? (
                   <UiLoading size="sm" />
