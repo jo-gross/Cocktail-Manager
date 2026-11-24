@@ -2,20 +2,22 @@
  * Version-agnostic business logic for the queue (v1). Returns clean public DTOs
  * (lib/api/dto/queue.ts). Every path/body id is scoped to the caller's workspace.
  * Every write announces the change on `cm_events` in its transaction (live queue).
- * Origin and "in progress by" come from the caller (`Actor`), never from the body.
+ * Origin and "in progress by" come from the caller (`Actor`), never from the body; the target ("Für": a station or a
+ * bar device) from the body, else from the device.
  */
 import prisma from '../../../prisma/prisma';
 import { ApiError } from '@lib/http/ApiError';
 import type { Actor, DevicePrincipal } from '@lib/http/requestAuth';
 import { assertIdsInWorkspace } from '@lib/api/scope';
 import { queueActorNames, queueDeviceIds, queueItemInclude, queueProfileIds, toQueueItemDto } from '@lib/api/dto/queue';
+import { isDeviceActive } from '@lib/devices/deviceAuth';
 import { loadDeviceNames } from '@lib/devices/names';
 import { loadProfileRefs } from '@lib/profiles/names';
 import { runTx, type Db, type Tx } from '@lib/db/tx';
 import { notifyWorkspaceEvent } from '@lib/events/notify';
 import { computeQueueEtag } from '@lib/queue/etag';
 import type { Workspace } from '@generated/prisma/client';
-import type { QueueAddInput, QueueItemDto, QueueRemoveInput, QueueUpdateInput } from '@lib/schemas/queue';
+import type { QueueAddInput, QueueItemDto, QueueRemoveInput, QueueTargetDeviceDto, QueueTargetsDto, QueueUpdateInput } from '@lib/schemas/queue';
 
 /** Legacy notes normalization: empty/'-' → treated as no notes. */
 function normalizeNotes(notes: string | null | undefined): string | undefined {
@@ -91,20 +93,34 @@ export async function listQueue(workspace: Workspace): Promise<QueueItemDto[]> {
   return (await loadQueueSnapshot(workspace.id)).items;
 }
 
+/** Where new entries go ("Für"): a station, a bar device or neither, never both. */
+interface QueueTarget {
+  stationId: string | null;
+  targetDevice: QueueTargetDeviceDto | null;
+}
+
 /**
- * Station of new entries: a device records its first station (a body `stationId` is ignored), a person or API key the
- * optional `stationId` of the body (scoped to the workspace).
+ * Target of new entries: the station `stationId` or the bar device `targetDeviceId` of the body (both already proven to
+ * belong to the workspace; a target device must also be neither revoked nor expired). Without either field a device
+ * records its first station, as before targets existed, and a person or API key none; `null` means no target.
  */
-async function queueStationId(workspace: Workspace, device: DevicePrincipal | null, input: QueueAddInput): Promise<string | null> {
-  if (device) return device.stationIds[0] ?? null;
-  if (!input.stationId) return null;
-  await assertIdsInWorkspace(prisma, workspace.id, { station: [input.stationId] });
-  return input.stationId;
+async function queueTarget(workspace: Workspace, device: DevicePrincipal | null, input: QueueAddInput): Promise<QueueTarget> {
+  if (input.targetDeviceId) {
+    const target = await prisma.workspaceDevice.findFirstOrThrow({
+      where: { id: input.targetDeviceId, workspaceId: workspace.id },
+      select: { id: true, name: true, revokedAt: true, expiresAt: true },
+    });
+    if (!isDeviceActive(target)) throw new ApiError(400, 'TARGET_DEVICE_INACTIVE', 'The target device is revoked or expired');
+    return { stationId: null, targetDevice: { id: target.id, name: target.name } };
+  }
+  if (input.stationId) return { stationId: input.stationId, targetDevice: null };
+  if (device && input.stationId === undefined && input.targetDeviceId === undefined) return { stationId: device.stationIds[0] ?? null, targetDevice: null };
+  return { stationId: null, targetDevice: null };
 }
 
 export async function addToQueue(workspace: Workspace, actor: Actor, device: DevicePrincipal | null, input: QueueAddInput): Promise<QueueItemDto[]> {
-  await assertIdsInWorkspace(prisma, workspace.id, { cocktail: [input.cocktailId] });
-  const stationId = await queueStationId(workspace, device, input);
+  await assertIdsInWorkspace(prisma, workspace.id, { cocktail: [input.cocktailId], station: [input.stationId], device: [input.targetDeviceId] });
+  const { stationId, targetDevice } = await queueTarget(workspace, device, input);
 
   const notes = normalizeNotes(input.notes) ?? null;
   // API keys act as their creator, so their items are attributed to that person; devices as the device (and their
@@ -112,15 +128,44 @@ export async function addToQueue(workspace: Workspace, actor: Actor, device: Dev
   const origin = { createdByUserId: actor.userId, createdByDeviceId: actor.deviceId, createdByProfileId: actor.profileId ?? null };
   const created = await runTx(async (tx) => {
     const rows = await tx.cocktailQueue.createManyAndReturn({
-      data: Array.from({ length: input.amount ?? 1 }, () => ({ workspaceId: workspace.id, cocktailId: input.cocktailId, notes, ...origin, stationId })),
+      data: Array.from({ length: input.amount ?? 1 }, () => ({
+        workspaceId: workspace.id,
+        cocktailId: input.cocktailId,
+        notes,
+        ...origin,
+        stationId,
+        targetDeviceId: targetDevice?.id ?? null,
+      })),
       include: queueItemInclude,
     });
     await notifyWorkspaceEvent(tx, workspace.id, 'queue');
     return rows;
   });
-  const deviceNames = device ? new Map([[device.deviceId, device.name]]) : undefined;
+  const deviceNames = new Map<string, string>();
+  if (device) deviceNames.set(device.deviceId, device.name);
+  if (targetDevice) deviceNames.set(targetDevice.id, targetDevice.name);
   const profiles = actor.profileId && device?.operator ? new Map([[actor.profileId, { name: device.operator.name, color: device.operator.color }]]) : undefined;
   return created.map((row) => toQueueItemDto(row, deviceNames, profiles));
+}
+
+/**
+ * Where new entries can go ("Für"): the stations of the workspace in their order and its active bar devices by name.
+ * Of a device only its id and name, nothing else (no user agent, expiry or stations).
+ */
+export async function listQueueTargets(workspace: Workspace): Promise<QueueTargetsDto> {
+  const [stations, devices] = await Promise.all([
+    prisma.barStation.findMany({
+      where: { workspaceId: workspace.id },
+      select: { id: true, name: true, color: true },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    }),
+    prisma.workspaceDevice.findMany({
+      where: { workspaceId: workspace.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true, name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    }),
+  ]);
+  return { stations, devices };
 }
 
 export async function removeFromQueue(workspace: Workspace, input: QueueRemoveInput): Promise<QueueItemDto> {

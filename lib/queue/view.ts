@@ -1,12 +1,13 @@
 /**
  * Filtering and grouping of the bar queue panel (pure, browser-safe).
  *
- * "Own" entries are those the signed-in person, or this bar device, queued or is making. "My station" are the entries
- * queued for one of the stations of the person's choice or of the device. Rows merge identical entries (same cocktail
- * and notes); a row acts on its oldest entry (`queueItemId`).
+ * "Own" entries are those the signed-in person, or this bar device, queued or is making; on a bar device also those
+ * queued for it ("Für"). "My station" are the entries queued for one of the stations of the person's choice or of the
+ * device, and on a device those queued for the device. Rows merge identical entries (same cocktail, notes and target);
+ * a row acts on its oldest entry (`queueItemId`).
  */
 import _ from 'lodash';
-import type { QueueActorDto, QueueItemDto } from '@lib/schemas/queue';
+import type { QueueActorDto, QueueItemDto, QueueTargetDeviceDto } from '@lib/schemas/queue';
 import { queueActorKey } from '@lib/queue/actors';
 
 export const QUEUE_FILTERS = ['ALL', 'MINE_FIRST', 'MINE_ONLY', 'STATION'] as const;
@@ -16,8 +17,11 @@ export type QueueFilter = (typeof QUEUE_FILTERS)[number];
 export const QUEUE_GROUPINGS = ['ALPHABETIC', 'NONE', 'ORIGIN'] as const;
 export type QueueGrouping = (typeof QUEUE_GROUPINGS)[number];
 
-/** Who "own" refers to: the signed-in person or the bar device (later also its operator). */
-export type QueueSelf = Pick<QueueActorDto, 'kind' | 'id'>;
+/**
+ * Who "own" refers to: the signed-in person, or on a bar device its operator (while the bar attributes profiles) or the
+ * device itself. `deviceId` is set on a bar device: entries queued for it count as its own and as its station's.
+ */
+export type QueueSelf = Pick<QueueActorDto, 'kind' | 'id'> & { deviceId?: string };
 
 export interface QueueRow {
   /** Stable key of the row (its oldest entry). */
@@ -40,6 +44,9 @@ export interface QueueRow {
   origins: QueueActorDto[];
   /** Distinct people making the row's entries. */
   inProgressBy: QueueActorDto[];
+  /** Where the row's entries go ("Für"; they share it): a station, a bar device, or neither. */
+  stationId: string | undefined;
+  targetDevice: QueueTargetDeviceDto | undefined;
 }
 
 export interface QueueSection {
@@ -61,14 +68,19 @@ function sameActor(actor: QueueActorDto | null | undefined, self: QueueSelf | nu
   return !!actor && !!self && actor.kind === self.kind && actor.id === self.id;
 }
 
-/** Whether the entry was queued or is being made by `self`. */
-export function isOwnQueueItem(item: QueueItemDto, self: QueueSelf | null | undefined): boolean {
-  return sameActor(item.origin, self) || sameActor(item.inProgressBy, self);
+/** Whether the entry was queued for the bar device of `self` ("Für"); never for persons. */
+export function isTargetedQueueItem(item: QueueItemDto, self: QueueSelf | null | undefined): boolean {
+  return !!self?.deviceId && item.targetDevice?.id === self.deviceId;
 }
 
-/** Whether the entry was queued for one of `stationIds`. */
-export function isStationQueueItem(item: QueueItemDto, stationIds: readonly string[]): boolean {
-  return !!item.stationId && stationIds.includes(item.stationId);
+/** Whether the entry was queued or is being made by `self`, or (on a bar device) was queued for the device. */
+export function isOwnQueueItem(item: QueueItemDto, self: QueueSelf | null | undefined): boolean {
+  return sameActor(item.origin, self) || sameActor(item.inProgressBy, self) || isTargetedQueueItem(item, self);
+}
+
+/** Whether the entry was queued for one of `stationIds`, or (on a bar device) for the device of `self`. */
+export function isStationQueueItem(item: QueueItemDto, stationIds: readonly string[], self?: QueueSelf | null): boolean {
+  return (!!item.stationId && stationIds.includes(item.stationId)) || isTargetedQueueItem(item, self);
 }
 
 /** `STATION` without stations shows everything (the panel offers it only with stations). */
@@ -79,7 +91,7 @@ export function filterQueue(
   stationIds: readonly string[] = [],
 ): QueueItemDto[] {
   if (filter === 'MINE_ONLY') return items.filter((item) => isOwnQueueItem(item, self));
-  if (filter === 'STATION' && stationIds.length > 0) return items.filter((item) => isStationQueueItem(item, stationIds));
+  if (filter === 'STATION' && stationIds.length > 0) return items.filter((item) => isStationQueueItem(item, stationIds, self));
   return [...items];
 }
 
@@ -107,16 +119,23 @@ function toRow(entries: QueueItemDto[], inProgress: boolean, total?: number): Qu
     total,
     origins: uniqueActors(sorted.flatMap((entry) => (entry.origin ? [entry.origin] : []))),
     inProgressBy: uniqueActors(sorted.flatMap((entry) => (entry.inProgressBy ? [entry.inProgressBy] : []))),
+    stationId: first.stationId,
+    targetDevice: first.targetDevice,
   };
 }
 
-const sameCocktail = (entry: QueueItemDto) => `${entry.cocktail.id}||${notesKey(entry.notes)}`;
+/** Where an entry goes, as part of the row identity: entries for another station or device get their own row. */
+function targetKey(entry: QueueItemDto): string {
+  return entry.targetDevice ? `device:${entry.targetDevice.id}` : entry.stationId ? `station:${entry.stationId}` : '';
+}
 
-/** Identical entries merged into one row each, sorted by cocktail name (then notes). */
+const sameCocktail = (entry: QueueItemDto) => `${entry.cocktail.id}||${notesKey(entry.notes)}||${targetKey(entry)}`;
+
+/** Identical entries merged into one row each, sorted by cocktail name (then notes, then the oldest entry). */
 export function groupAlphabetically(entries: readonly QueueItemDto[], inProgress: boolean): QueueRow[] {
   return _.sortBy(
     Object.values(_.groupBy(entries, sameCocktail)).map((group) => toRow(group, inProgress)),
-    [(row) => row.cocktailName.toLowerCase(), (row) => row.notes ?? ''],
+    [(row) => row.cocktailName.toLowerCase(), (row) => row.notes ?? '', 'oldestTimestamp'],
   );
 }
 

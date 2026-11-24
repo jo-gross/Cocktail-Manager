@@ -36,7 +36,10 @@ interface UserContextProps {
   lockOperator: () => Promise<void>;
   /** View settings of the bar view: the person's `UserSetting`s, or those of the device in this browser. */
   viewSettings: ViewSetting[];
-  /** Station new queue entries of a person are recorded for (the first station of their choice); devices use their own. */
+  /**
+   * The own station of a person in the bar view (the first station of their choice): the default target of new queue
+   * entries ("Für", components/queue/useQueueTarget.ts); devices use their own first station.
+   */
   queueStationId: string | null;
   setQueueStationId: (stationId: string | null) => void;
   workspace: WorkspaceDto | undefined;

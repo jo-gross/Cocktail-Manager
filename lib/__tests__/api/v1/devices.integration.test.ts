@@ -487,8 +487,8 @@ describe('requests of a device', () => {
     const device = await seedDevice(workspaceId, { name: 'Tresen', stationIds: [terrace.id, bar.id] });
     const asDevice = { deviceToken: device.token };
 
-    // The device records its own (first) station, whatever the body says.
-    const added = await callAs(asDevice, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id, stationId: bar.id } });
+    // Without a target in the body ("Für") the device records its own (first) station.
+    const added = await callAs(asDevice, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id } });
     expectStatus(added, 200);
     const [entry] = dataOf<QueueItemDto[]>(added);
     expect(entry).toMatchObject({ origin: { kind: 'device', id: device.id, name: 'Tresen' }, stationId: terrace.id });
@@ -554,7 +554,7 @@ describe('requests of a device', () => {
     expect((await prisma.workspaceDevice.findUniqueOrThrow({ where: { id: deviceOfB.id } })).lastSeenAt).toEqual(lastSeenAt);
   });
 
-  it('records the station of queue entries: a person may choose one of the bar, a device uses its first station', async () => {
+  it('records the station of queue entries: one of the bar from the body, else the first station of a device', async () => {
     const { a, b } = await seedTenantPair();
     const workspaceId = a.workspace.id;
     const query = { workspaceId };
@@ -571,13 +571,16 @@ describe('requests of a device', () => {
     // Without a station the field is left out.
     const without = await callAs(user, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id } });
     expect(dataOf<QueueItemDto[]>(without)[0]).not.toHaveProperty('stationId');
+    // A device without stations records none, unless the body names one ("Für", see queueTargets.integration.test.ts).
     const stationless = await seedDevice(workspaceId);
-    const byDevice = await callAs({ deviceToken: stationless.token }, addHandler, {
+    const byDevice = await callAs({ deviceToken: stationless.token }, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id } });
+    expect(dataOf<QueueItemDto[]>(byDevice)[0]).not.toHaveProperty('stationId');
+    const chosenByDevice = await callAs({ deviceToken: stationless.token }, addHandler, {
       method: 'POST',
       query,
       body: { cocktailId: cocktail.id, stationId: terrace.id },
     });
-    expect(dataOf<QueueItemDto[]>(byDevice)[0]).not.toHaveProperty('stationId');
+    expect(dataOf<QueueItemDto[]>(chosenByDevice)[0]).toMatchObject({ stationId: terrace.id, origin: { kind: 'device', id: stationless.id } });
   });
 
   it('names the device in queue entries, bookings and audit entries, also after it was revoked', async () => {
@@ -1094,6 +1097,7 @@ describe('bars without devices and profiles', () => {
       return (originalQuery as (...values: unknown[]) => unknown).apply(this, args);
     } as never);
     let queue: HandlerResult, logs: HandlerResult, audit: HandlerResult, booked: HandlerResult, settings: HandlerResult, card: HandlerResult;
+    let noTarget: HandlerResult;
     try {
       const created = await callAs(manager, cardsHandler, {
         method: 'POST',
@@ -1102,6 +1106,9 @@ describe('bars without devices and profiles', () => {
       });
       card = await callAs(user, cardHandler, { method: 'GET', query: { ...query, cardId: dataOf<CardDto>(created).id } });
       expectStatus(await callAs(user, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id, notes: 'ohne Eis' } }), 200);
+      // A client that names no target ("Für") explicitly gets the same answer.
+      noTarget = await callAs(user, addHandler, { method: 'POST', query, body: { cocktailId: cocktail.id, stationId: null, targetDeviceId: null } });
+      expectStatus(noTarget, 200);
       queue = await callAs(user, queueHandler, { method: 'GET', query });
       const [entry] = dataOf<QueueItemDto[]>(queue);
       expectStatus(await callAs(user, queueItemHandler, { method: 'PUT', query: { ...query, queueItemId: entry!.id }, body: { inProgress: true } }), 200);
@@ -1126,17 +1133,10 @@ describe('bars without devices and profiles', () => {
     ).toEqual([]);
     // The device defaults of the bar appear only once they are set.
     expect(dataOf(settings)).toEqual({ timezone: 'Europe/Berlin' });
-    // The keys of the DTOs before stage D3.
-    expect(Object.keys(dataOf<QueueItemDto[]>(queue)[0]!)).toEqual([
-      'id',
-      'cocktail',
-      'notes',
-      'inProgress',
-      'createdAt',
-      'origin',
-      'inProgressBy',
-      'inProgressAt',
-    ]);
+    // The keys of the DTOs before stage D3 (no `stationId`, no `targetDevice`), for every entry and every answer.
+    const queueItemKeys = ['id', 'cocktail', 'notes', 'inProgress', 'createdAt', 'origin', 'inProgressBy', 'inProgressAt'];
+    expect(dataOf<QueueItemDto[]>(queue)).toHaveLength(2);
+    for (const entry of [...dataOf<QueueItemDto[]>(queue), ...dataOf<QueueItemDto[]>(noTarget)]) expect(Object.keys(entry)).toEqual(queueItemKeys);
     expect(Object.keys(dataOf<CocktailStatisticItemDto>(booked))).toEqual(['id', 'date', 'actionSource', 'cocktail', 'cocktailCard', 'user']);
     // Card groups name stations only when they have some (stage D2).
     expect(Object.keys(dataOf<CardDto>(card).groups[0]!)).toEqual(['id', 'name', 'groupNumber', 'groupPrice', 'items']);

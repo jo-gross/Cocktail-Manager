@@ -14,7 +14,8 @@ import { FaMinus, FaPlus, FaReply, FaTrash } from 'react-icons/fa';
 import AvatarImage from '../AvatarImage';
 import DefaultGlassIcon from '../DefaultGlassIcon';
 import { ModalContext } from '@lib/context/ModalContextProvider';
-import { UserContext } from '@lib/context/UserContextProvider';
+import { QueueTargetSelect } from '@components/queue/QueueTargetSelect';
+import { useQueueTarget } from '@components/queue/useQueueTarget';
 import '../../lib/NumberUtils';
 import {
   Button,
@@ -57,7 +58,6 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
   const { t } = useTranslation(['order', 'common', 'entity', 'errors', 'cocktail']);
   const _router = useRouter();
   const _modalContext = useContext(ModalContext);
-  const userContext = useContext(UserContext);
   const [selectedCardId, setSelectedCardId] = useState<string>('');
   const [selectedCard, setSelectedCard] = useState<CardDto | undefined>(undefined);
   const [selectedCardLoading, setSelectedCardLoading] = useState(false);
@@ -70,6 +70,8 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [globalNotes, setGlobalNotes] = useState<string>('');
+  // "Für": where the order goes; the stations and devices of the bar are loaded again when the order view opens.
+  const queueTarget = useQueueTarget(workspaceId, { reloadOnMount: true });
 
   // Fetch glasses
   useEffect(() => {
@@ -246,7 +248,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
           cocktailId: item.id,
           amount: item.amount,
           notes: globalNotes.trim() || undefined,
-          stationId: userContext.queueStationId,
+          target: queueTarget.fields,
           setSubmitting: () => {},
           onSuccess: () => {},
         });
@@ -261,7 +263,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
     } finally {
       setSubmitting(false);
     }
-  }, [orderItems, workspaceId, clearOrder, globalNotes, t, userContext.queueStationId]);
+  }, [orderItems, workspaceId, clearOrder, globalNotes, t, queueTarget.fields]);
 
   // Calculate totals
   const totalCocktailPrice = orderItems.filter((item) => item.type === 'cocktail').reduce((sum, item) => sum + item.price * item.amount, 0);
@@ -717,6 +719,16 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
                   </div>
                   <div className="gap-2">
                     <CardActions className="flex gap-2">
+                      {/* A row of its own: the note and the add button keep their room on a tablet. */}
+                      <QueueTargetSelect
+                        targets={queueTarget.targets}
+                        value={queueTarget.target}
+                        onChange={queueTarget.setTarget}
+                        ownDeviceId={queueTarget.ownDeviceId}
+                        selectSize="sm"
+                        className="basis-full"
+                        labelClassName="text-xs xl:text-base"
+                      />
                       <FormControl className="flex-1">
                         <Label className="text-xs xl:text-base">
                           <LabelText>{t('order:noteForAll')}</LabelText>

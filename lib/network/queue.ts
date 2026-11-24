@@ -1,6 +1,6 @@
 import { ApiV1RequestError, apiV1Fetch, apiV1FetchSafe, apiV1Mutate } from './apiV1';
 import { i18n } from '@lib/i18n/client';
-import type { QueueItemDto, QueueAddInput, QueueRemoveInput, QueueUpdateInput } from '@lib/schemas/queue';
+import type { QueueItemDto, QueueAddInput, QueueRemoveInput, QueueTargetsDto, QueueUpdateInput } from '@lib/schemas/queue';
 
 export function listQueue(workspaceId: string | string[], timestamp?: string): Promise<QueueItemDto[]> {
   const params = timestamp ? `?timestamp=${encodeURIComponent(timestamp)}` : '';
@@ -46,6 +46,11 @@ export async function fetchQueueIfChanged(workspaceId: string, etag: string | nu
 
 export function addToQueue(workspaceId: string | string[], body: QueueAddInput): Promise<QueueItemDto | QueueItemDto[]> {
   return apiV1Mutate(`/api/v1/workspaces/${workspaceId}/queue/add`, 'POST', body);
+}
+
+/** Stations and active bar devices new entries can go to ("Für"). Throws {@link ApiV1RequestError} without alerting. */
+export function getQueueTargets(workspaceId: string): Promise<QueueTargetsDto> {
+  return apiV1Fetch<QueueTargetsDto>(`/api/v1/workspaces/${workspaceId}/queue/targets`, { cache: 'no-store' });
 }
 
 export function removeFromQueue(workspaceId: string | string[], body: QueueRemoveInput): Promise<{ count: number } | { ok: boolean }> {

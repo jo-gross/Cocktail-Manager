@@ -181,6 +181,45 @@ describe('tenant isolation over all v1 operations (integration)', () => {
     expect(failures, failures.join('\n')).toEqual([]);
   }, 600_000);
 
+  it('queues only for targets of the own bar and lists only those ("Für")', async () => {
+    const { a, b } = await seedTenantPair();
+    const graphB = await seedTenantGraph(b, MARKER);
+    const graphA = await seedTenantGraph(a, 'TENANT-A-OWN');
+    const ordering = await seedDevice(a.workspace.id, { name: 'TENANT-A-OWN order device', baseAccess: 'ORDER' });
+    const operatorDevice = await seedDevice(a.workspace.id, { name: 'TENANT-A-OWN operator device', autoLockSeconds: 3600 });
+    const managerProfile = await seedProfile(a.workspace.id, { name: 'TENANT-A-OWN manager', linkedUserId: roleUser(a, 'MANAGER').user.id });
+    const callers: Array<[string, Caller]> = [
+      ['order device', { deviceToken: ordering.token }],
+      [
+        'bar device with a MANAGER operator',
+        { deviceToken: operatorDevice.token, operatorToken: await seedOperatorSession(operatorDevice.id, managerProfile.id) },
+      ],
+      ['owner session', roleUser(a, 'OWNER')],
+      ['master key', 'master'],
+    ];
+    const handlerOf = (path: string) => handlerBindings.find((entry) => entry.apiDoc.basePath === `${WS}/${path}`)!.handler;
+    const query = { workspaceId: a.workspace.id };
+    const failures: string[] = [];
+
+    for (const [callerName, caller] of callers) {
+      for (const target of [{ stationId: graphB.ids.stationId }, { targetDeviceId: graphB.ids.deviceId }]) {
+        const label = `[${callerName}] POST queue/add ${Object.keys(target)[0]}`;
+        const before = await databaseFingerprint();
+        const result = await callAs(caller, handlerOf('queue/add'), { method: 'POST', query, body: { cocktailId: graphA.ids.cocktailId, ...target } });
+        if (result.status !== 400 || errorCodeOf(result) !== 'INVALID_REFERENCE')
+          failures.push(`${label}: expected 400 INVALID_REFERENCE, got ${result.status}`);
+        if (responseText(result).includes(MARKER)) failures.push(`${label}: response contains tenant-B data`);
+        if (before !== (await databaseFingerprint())) failures.push(`${label}: database changed`);
+      }
+      const listed = await callAs(caller, handlerOf('queue/targets'), { method: 'GET', query });
+      if (listed.status !== 200) failures.push(`[${callerName}] GET queue/targets: ${listed.status}`);
+      if (responseText(listed).includes(MARKER)) failures.push(`[${callerName}] GET queue/targets: response contains tenant-B data`);
+      if (!responseText(listed).includes('TENANT-A-OWN station')) failures.push(`[${callerName}] GET queue/targets: the own station is missing`);
+    }
+
+    expect(failures, failures.join('\n')).toEqual([]);
+  });
+
   it('has a handler binding for every documented operation', async () => {
     const missing = (await flattenOperations()).filter((op) => !handlerBindings.some((entry) => entry.apiDoc.basePath === op.basePath)).map((op) => key(op));
     expect(missing).toEqual([]);

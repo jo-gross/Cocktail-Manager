@@ -6,7 +6,8 @@
  *
  * Bar devices appear as actors of kind `device` (names via lib/devices/names.ts), operator profiles as actors of kind
  * `profile` (only stored while the bar attributes profiles; names and colours via lib/profiles/names.ts); `stationId`
- * is only present when set, so entries of bars without devices and stations keep their exact shape.
+ * and the target device (`targetDevice`, id and name) are only present when set, so entries of bars without devices
+ * and stations keep their exact shape.
  */
 import type { CocktailQueue, CocktailRecipe, Prisma, User } from '@generated/prisma/client';
 import type { QueueItemDto } from '@lib/schemas/queue';
@@ -23,7 +24,7 @@ export const queueItemInclude = {
 
 type ActorUser = Pick<User, 'id' | 'name'> | null;
 
-type QueueActorIds = Pick<CocktailQueue, 'createdByDeviceId' | 'inProgressByDeviceId' | 'createdByProfileId' | 'inProgressByProfileId'>;
+type QueueActorIds = Pick<CocktailQueue, 'createdByDeviceId' | 'inProgressByDeviceId' | 'createdByProfileId' | 'inProgressByProfileId' | 'targetDeviceId'>;
 
 type QueueItemWithRelations = Pick<CocktailQueue, 'id' | 'notes' | 'inProgress' | 'createdAt' | 'inProgressAt' | 'stationId'> &
   QueueActorIds & {
@@ -32,9 +33,9 @@ type QueueItemWithRelations = Pick<CocktailQueue, 'id' | 'notes' | 'inProgress' 
     inProgressByUser: ActorUser;
   };
 
-/** Device ids a set of queue rows refers to (origin and "in progress by"). */
-export function queueDeviceIds(items: ReadonlyArray<Pick<CocktailQueue, 'createdByDeviceId' | 'inProgressByDeviceId'>>): string[] {
-  return items.flatMap((item) => [item.createdByDeviceId, item.inProgressByDeviceId]).filter((id): id is string => !!id);
+/** Device ids a set of queue rows refers to (origin, "in progress by" and target). */
+export function queueDeviceIds(items: ReadonlyArray<Pick<CocktailQueue, 'createdByDeviceId' | 'inProgressByDeviceId' | 'targetDeviceId'>>): string[] {
+  return items.flatMap((item) => [item.createdByDeviceId, item.inProgressByDeviceId, item.targetDeviceId]).filter((id): id is string => !!id);
 }
 
 /** Profile ids a set of queue rows refers to (origin and "in progress by"). */
@@ -44,7 +45,7 @@ export function queueProfileIds(items: ReadonlyArray<Pick<CocktailQueue, 'create
 
 /**
  * Device and profile names (and profile colours) shown for an entry, for the queue ETag (empty without devices and
- * profiles, so the ETag stays the same).
+ * profiles, so the ETag stays the same). The name of a target device comes last, only when the entry has one.
  */
 export function queueActorNames(item: QueueActorIds, deviceNames: DeviceNames, profiles: ProfileRefs = NO_PROFILES): string[] {
   const devices = [item.createdByDeviceId, item.inProgressByDeviceId].flatMap((id) => (id ? [deviceNames.get(id) ?? ''] : []));
@@ -52,7 +53,8 @@ export function queueActorNames(item: QueueActorIds, deviceNames: DeviceNames, p
     const profile = id ? profiles.get(id) : undefined;
     return id ? [`${profile?.name ?? ''}|${profile?.color ?? ''}`] : [];
   });
-  return [...devices, ...ofProfiles];
+  const target = item.targetDeviceId ? [`target|${deviceNames.get(item.targetDeviceId) ?? ''}`] : [];
+  return [...devices, ...ofProfiles, ...target];
 }
 
 export function toQueueItemDto(item: QueueItemWithRelations, deviceNames: DeviceNames = NO_DEVICE_NAMES, profiles: ProfileRefs = NO_PROFILES): QueueItemDto {
@@ -70,5 +72,6 @@ export function toQueueItemDto(item: QueueItemWithRelations, deviceNames: Device
       : null,
     inProgressAt: item.inProgress && item.inProgressAt ? item.inProgressAt.toISOString() : null,
     ...(item.stationId ? { stationId: item.stationId } : {}),
+    ...(item.targetDeviceId ? { targetDevice: { id: item.targetDeviceId, name: deviceNames.get(item.targetDeviceId) ?? '' } } : {}),
   };
 }

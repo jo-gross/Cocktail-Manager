@@ -72,11 +72,11 @@ export function deviceStationDisplay(session: DeviceSessionDto): StationDisplayI
 
 /**
  * "Own" queue entries of a device: those of its operator while the bar attributes profiles (entries then name the
- * profile), else those queued or made by the device.
+ * profile), else those queued or made by the device; in both cases also those queued for the device ("Für").
  */
 export function deviceQueueSelf(session: DeviceSessionDto): QueueSelf {
-  if (session.operator?.attributed) return { kind: 'profile', id: session.operator.profileId };
-  return { kind: 'device', id: session.device.id };
+  if (session.operator?.attributed) return { kind: 'profile', id: session.operator.profileId, deviceId: session.device.id };
+  return { kind: 'device', id: session.device.id, deviceId: session.device.id };
 }
 
 /** The default queue filter of the device; `STATION` without stations shows everything. */

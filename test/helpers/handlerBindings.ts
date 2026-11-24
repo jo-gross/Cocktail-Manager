@@ -137,7 +137,7 @@ import { joinRequestsAcceptApiDoc, joinRequestsCollectionApiDoc, joinRequestsRej
 import { leaveApiDoc } from '@lib/schemas/leave';
 import { portalHandoffApiDoc } from '@lib/schemas/portalHandoff';
 import { meApiDoc } from '@lib/schemas/me';
-import { queueAddApiDoc, queueCollectionApiDoc, queueItemApiDoc, queueRemoveApiDoc } from '@lib/schemas/queue';
+import { queueAddApiDoc, queueCollectionApiDoc, queueItemApiDoc, queueRemoveApiDoc, queueTargetsApiDoc } from '@lib/schemas/queue';
 import { ratingsCollectionApiDoc, ratingsItemApiDoc } from '@lib/schemas/ratings';
 import { stationsCollectionApiDoc, stationsItemApiDoc } from '@lib/schemas/stations';
 import {
@@ -289,6 +289,7 @@ export const handlerBindings: HandlerBinding[] = [
   { apiDoc: templatesApplyApiDoc, handler: templates.applyHandler },
   { apiDoc: queueCollectionApiDoc, handler: queue.collectionHandler },
   { apiDoc: queueAddApiDoc, handler: queue.addHandler },
+  { apiDoc: queueTargetsApiDoc, handler: queue.targetsHandler },
   { apiDoc: queueRemoveApiDoc, handler: queue.removeHandler },
   { apiDoc: queueItemApiDoc, handler: queue.itemHandler },
   { apiDoc: workspaceEventsApiDoc, handler: events.workspaceEventsHandler },

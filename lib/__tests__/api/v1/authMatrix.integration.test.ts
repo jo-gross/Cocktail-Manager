@@ -280,7 +280,8 @@ describe('v1 auth matrix: bar devices (integration)', () => {
       'GET units',
       'GET units/conversions',
     ];
-    const order = ['POST queue/add'];
+    // Queueing, with the targets new entries can go to ("Für").
+    const order = ['POST queue/add', 'GET queue/targets'];
     const bar = [
       'PUT queue/{queueItemId}',
       'POST queue/remove',

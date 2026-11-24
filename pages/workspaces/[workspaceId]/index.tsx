@@ -182,7 +182,8 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
   const stationView = useStationView(typeof workspaceId === 'string' ? workspaceId : undefined, device);
   const cardGroupDisplay = useCardGroupDisplay(selectedCard, stationView.stations, stationView.display);
 
-  // New queue entries of a person are recorded for their first chosen station (a device records its own).
+  // New queue entries of a person go to their first chosen station unless they choose another target ("Für"); a device
+  // starts with its own first station.
   const firstStationId = isDevice ? null : (stationView.activeStationIds[0] ?? null);
   const { setQueueStationId } = userContext;
   useEffect(() => {
@@ -473,6 +474,7 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
               onSelectCocktail={selectedCardId == 'search' || selectedCardId == undefined ? setSelectedCocktail : undefined}
               onRatingsChanged={handleCocktailCardRefresh}
               canWorkQueue={capabilities.canWorkQueue}
+              stations={stationView.stations}
             />
           ) : (
             <></>

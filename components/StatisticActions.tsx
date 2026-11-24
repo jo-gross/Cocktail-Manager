@@ -11,6 +11,7 @@ import SelectSpecifyCocktailForStatisticModal from './modals/SelectSpecifyCockta
 import { useOffline } from '@lib/context/OfflineContextProvider';
 import { Button, Loading, Tooltip } from '@components/ui';
 import { tourTarget } from '@lib/tours/targets';
+import { useQueueTarget } from '@components/queue/useQueueTarget';
 
 interface StatisticActionsProps {
   workspaceId: string;
@@ -50,6 +51,8 @@ export default function StatisticActions({
   const offlineTip = isOffline ? t('common:offlineUnavailable') : undefined;
   // A bar device offers what its access allows: queueing from `ORDER`, booking from `BAR`.
   const { canQueue, canWorkQueue } = userContext.device ? deviceCapabilities(userContext.device.device.access) : { canQueue: true, canWorkQueue: true };
+  // The quick add goes where the "Für" choice of this browser says (the add dialog and the order view set it).
+  const queueTarget = useQueueTarget(workspaceId, { enabled: canQueue && !isOffline });
   if (!canQueue) return null;
 
   return (
@@ -65,7 +68,7 @@ export default function StatisticActions({
               addCocktailToQueue({
                 workspaceId: workspaceId,
                 cocktailId: cocktailId,
-                stationId: userContext.queueStationId,
+                target: queueTarget.fields,
                 setSubmitting: setSubmittingQueue,
               })
             }

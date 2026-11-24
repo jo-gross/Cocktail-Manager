@@ -40,6 +40,7 @@
   "updateQueueItem": "Failed to update queue entry",
   "queueItemGone": "This entry is no longer in the queue.",
   "queueItemMismatch": "The entry belongs to another cocktail.",
+  "queueTargetInactive": "The chosen device is no longer paired. Please choose another target.",
   "loadGlasses": "Failed to load glasses",
   "loadActions": "Failed to load preparation methods",
   "loadIngredients": "Failed to load ingredients",

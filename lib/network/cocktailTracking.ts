@@ -3,6 +3,8 @@ import { i18n } from '@lib/i18n/client';
 import { ApiV1RequestError, apiV1Mutate, alertApiV1Error } from './apiV1';
 import { addToQueue, removeFromQueue, updateQueueItem } from './queue';
 import { tourEvents } from '@lib/tours/events';
+import { loadQueueTargets } from '@lib/queue/targetStore';
+import type { QueueTargetFields } from '@lib/queue/target';
 
 /** Someone else finished or rejected the exact entry first. */
 function isQueueItemGone(error: unknown): boolean {
@@ -64,7 +66,7 @@ export async function addCocktailToQueue({
   cocktailId,
   notes,
   amount,
-  stationId,
+  target = {},
   setSubmitting,
   onSuccess,
 }: {
@@ -72,14 +74,14 @@ export async function addCocktailToQueue({
   cocktailId: string;
   notes?: string;
   amount?: number;
-  /** Station of a person's entries (their first chosen station); bar devices record their own. */
-  stationId?: string | null;
+  /** Where the entries go ("Für", components/queue/useQueueTarget.ts); empty in bars without stations and devices. */
+  target?: QueueTargetFields;
   setSubmitting: (submitting: boolean) => void;
   onSuccess?: () => void;
 }) {
   try {
     setSubmitting(true);
-    await addToQueue(workspaceId, { cocktailId, notes, amount, ...(stationId ? { stationId } : {}) });
+    await addToQueue(workspaceId, { cocktailId, notes, amount, ...target });
     tourEvents.emit('queue.added');
     if (onSuccess) {
       onSuccess();
@@ -87,6 +89,10 @@ export async function addCocktailToQueue({
       alertService.info(i18n.t('cocktail:tracking.addedToQueue'));
     }
   } catch (error) {
+    // The chosen station or device is gone (deleted, revoked, expired): the choice falls back to the default.
+    if (error instanceof ApiV1RequestError && (error.code === 'TARGET_DEVICE_INACTIVE' || error.code === 'INVALID_REFERENCE')) {
+      void loadQueueTargets(workspaceId, 0);
+    }
     alertApiV1Error(error, i18n.t('errors:addToQueue'));
   } finally {
     setSubmitting(false);

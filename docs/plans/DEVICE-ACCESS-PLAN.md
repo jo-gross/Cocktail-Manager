@@ -24,7 +24,7 @@ Umsetzung: ein Branch und ein PR, vollständig und in einem Zug (kein vorgezogen
 | Grundstufe neuer Geräte | `BAR` (anonym alles an der Bar) |
 | Gerätecode | Einmalig, 15 Minuten; Option „mehrere Geräte“ bis 24 Stunden mit Höchstzahl |
 | Gruppen pro Gerät | Über **Stationen**, die Kartengruppen im Karten-Editor zugeordnet werden; „Nur Station“ mit abschaltbarem „Alle anzeigen“ |
-| Queue | Herkunft und Bearbeiter je Eintrag; „Erledigt“/„Ablehnen“ für genau einen Eintrag; Filter „Alle / Eigene zuerst / Nur eigene / Meine Station“ |
+| Queue | Herkunft und Bearbeiter je Eintrag; „Erledigt“/„Ablehnen“ für genau einen Eintrag; Filter „Alle / Eigene zuerst / Nur eigene / Meine Station“; Bestellziel „Für“: Station, ein Gerät oder alle (§8.3) |
 | Aktualisierung | **Live per Server-Sent Events** mit Postgres `LISTEN/NOTIFY`, Rückfall auf Abfrage alle 5 Sekunden mit ETag (Abschnitt 8.2) |
 | Personen zuordnen | Bar-Einstellung, Standard **aus** (Datenschutz) |
 | PIN | 4–8 Ziffern, Mindestlänge pro Bar einstellbar |
@@ -234,8 +234,8 @@ Pro Gerät (zentral verwaltet, auf dem Gerät mit MANAGER-Bediener änderbar):
   - Herkunft: `createdByUserId`, `createdByProfileId`, `createdByDeviceId`, `stationId`
   - Bearbeiter: `inProgressByUserId`, `inProgressByProfileId`, `inProgressByDeviceId`, `inProgressAt`
 
-  Der Server setzt sie aus dem Zugang, nie aus dem Request-Body. Die Station kommt aus dem Gerät bzw. der Wahl der
-  Person.
+  Herkunft und Bearbeiter setzt der Server aus dem Zugang, nie aus dem Request-Body. Das Ziel (Station oder Gerät)
+  kommt aus der Wahl „Für“ im Request-Body (§8.3), ohne Wahl beim Gerät aus seiner ersten Station.
 - **Ausgabe:** Der Eintrag liefert zusätzlich `origin` und `inProgressBy` als `{ kind: 'user'|'profile'|'device', id,
   name, color }`, ohne E-Mail.
 - **Einzelverbrauch:**
@@ -296,6 +296,39 @@ SSE ist normales HTTP und läuft durch dieselben Proxys wie heute.
 - Pro Änderung eine Abfrage für alle Geräte der Bar.
 - Eine offene Verbindung kostet im Node-Prozess wenige Kilobyte, 1.000 Tablets also einige Megabyte.
 - Die Rechte-Nachprüfung kostet pro Gerät eine Abfrage pro Minute.
+
+### 8.3 Bestellziel („Für“)
+
+Vor „Zur Warteschlange hinzufügen“ wählt das Personal, wohin eine Bestellung geht. Beispiel: Ein Tablet nimmt am
+Service-Tresen Bestellungen auf, sie erscheinen auf den Tablets der Bar.
+
+- **Auswahl:** Feld „Für“ vor dem Hinzufügen-Knopf in der Bestellansicht und im Dialog „mit Notiz“ (eine gemeinsame
+  Komponente); die Schnellknöpfe „Liste“ auf den Cocktailkarten senden dieselbe Wahl.
+  - Gruppen „Stationen“ (alle Stationen der Bar) und „Geräte“ (alle aktiven Geräte: nicht widerrufen, nicht abgelaufen;
+    das eigene mit „(dieses Gerät)“), dazu „Alle“ (kein Ziel).
+  - Nur sichtbar, wenn die Bar Stationen oder aktive Geräte hat. Sonst ändert sich nichts, und die Anfrage trägt kein
+    Ziel.
+- **Vorgabe:** die eigene Station (beim Gerät seine erste, bei der Person ihre erste gewählte), sonst „Alle“. Der
+  Browser bzw. das Gerät merkt sich die letzte Wahl je Bar in `localStorage`; gibt es das gemerkte Ziel nicht mehr,
+  gilt wieder die Vorgabe.
+- **Daten:** Ziel-Station in `CocktailQueue.stationId`, Ziel-Gerät in der neuen Spalte `targetDeviceId` (FK auf
+  `WorkspaceDevice`, `ON DELETE SET NULL`, mit Index). Ein Eintrag hat höchstens ein Ziel. Eigene, kleine Migration
+  `20261124105112_queue_target_device`; `device_access` bleibt unverändert.
+- **API** (additiv, alte Clients unverändert):
+  - `POST queue/add`: `stationId` darf `null` sein (kein Ziel), neu `targetDeviceId` (optional, `null` erlaubt). Beide
+    gesetzt: 400; fremde Ids: 400 `INVALID_REFERENCE`; widerrufenes oder abgelaufenes Zielgerät: 400
+    `TARGET_DEVICE_INACTIVE`. Geräte dürfen jetzt ein Ziel senden; ohne Ziel bekommt ein Gerät wie bisher seine erste
+    Station, eine Person keines.
+  - `GET queue/targets`: Stationen (id, Name, Farbe) und aktive Geräte (nur id und Name). Mitglieder (API-Keys mit
+    `QUEUE_READ`) und Geräte ab `order`.
+  - Der Eintrag trägt `targetDevice` als `{ id, name }` nur, wenn gesetzt (wie `stationIds` bei Kartengruppen).
+- **Filter und „eigen“:** „Meine Station“ zeigt Einträge für eine meiner Stationen **oder** für dieses Gerät. Auf einem
+  Gerät zählen zu „eigen“ (Eigene zuerst, Nur eigene) auch die Einträge für das Gerät; für Personen ändert sich nichts.
+  Gruppieren nach Herkunft bleibt unverändert.
+- **Zeile:** zeigt nach der Herkunft das Ziel als ruhigen Chip mit Rand: Station mit Farbpunkt, Gerät mit Tablet-Icon.
+  Gleiche Einträge mit anderem Ziel stehen in eigener Zeile.
+- **Live:** Hinzufügen meldet `queue`; alle Streams der Bar, die der Zielgeräte eingeschlossen, laden neu.
+- **Gerät widerrufen:** Einträge behalten ihr Ziel und zeigen den Gerätenamen; „Alle“ zeigt sie weiter.
 
 ## 9. Statistik, Zuordnung und Datenschutz
 
@@ -434,6 +467,9 @@ SSE ist normales HTTP und läuft durch dieselben Proxys wie heute.
   - Die Queue-Liste antwortet mit `Cache-Control: private, no-cache` und einem ETag.
   - Die Instanz-API meldet `usage.devices`, ohne Geräte als `0`.
   - Der Master-Key listet in `GET /api/v1/me` auch die neuen Rechte.
+
+  Das Bestellziel (§8.3) ist keine Ausnahme: Ohne Stationen und Geräte zeigt die App kein „Für“ und sendet kein Ziel, und
+  Queue-Einträge tragen `targetDevice` (wie `stationId`) nur, wenn es gesetzt ist.
 - **Queue-Regeln:**
   - atomarer Verbrauch mit `SKIP LOCKED` in derselben Transaktion wie die Buchung
   - Notiz-Normalisierung, 404 bei leerer Übereinstimmung, `STATISTIC_QUEUE_AMBIGUOUS`
@@ -526,7 +562,8 @@ model DeviceOperatorSession {
 
 // Bestehende Modelle, nur optionale Spalten:
 // CocktailQueue: createdByUserId, createdByProfileId, createdByDeviceId, stationId,
-//                inProgressByUserId, inProgressByProfileId, inProgressByDeviceId, inProgressAt
+//                inProgressByUserId, inProgressByProfileId, inProgressByDeviceId, inProgressAt,
+//                targetDeviceId (Bestellziel „Für“, §8.3; eigene Migration)
 // CocktailStatisticItem: profileId, deviceId
 // AuditLog: profileId, deviceId
 // WorkspaceSetting-Schlüssel: attributeProfiles, minPinLength, deviceAutoLockSeconds

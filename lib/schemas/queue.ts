@@ -38,6 +38,16 @@ export const QueueActorSchema = z
 
 export type QueueActorDto = z.infer<typeof QueueActorSchema>;
 
+/** A bar device as a target of queue items ("Für"): id and name only, nothing else of the device. */
+export const QueueTargetDeviceSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+  })
+  .openapi('QueueTargetDevice');
+
+export type QueueTargetDeviceDto = z.infer<typeof QueueTargetDeviceSchema>;
+
 /** Public queue item DTO — no Prisma-isms and no `workspaceId` (implied by the path). */
 export const QueueItemDtoSchema = z
   .object({
@@ -54,6 +64,11 @@ export const QueueItemDtoSchema = z
       .string()
       .optional()
       .openapi({ description: 'Station the item was queued for (see `GET /stations`). Only present when set: entries without a station omit it.' }),
+    // Inline, not the `QueueTargetDevice` component: the generator would move this description onto the component.
+    targetDevice: z.object({ id: z.string(), name: z.string() }).optional().openapi({
+      description:
+        'Bar device the item was queued for, instead of a station (revoked devices keep their name). Only present when set: entries without a target device omit it.',
+    }),
   })
   .openapi('QueueItem');
 
@@ -73,10 +88,32 @@ export const QueueAddSchema = z
       .max(MAX_QUEUE_ADD_AMOUNT)
       .optional()
       .openapi({ description: `How many identical items to enqueue (default 1, at most ${MAX_QUEUE_ADD_AMOUNT}).` }),
-    stationId: z.string().min(1).max(100).optional().openapi({
-      description:
-        'Station to queue for (a station of this workspace, else 400 `INVALID_REFERENCE`). Ignored for bar devices: their entries get the first station of the device.',
-    }),
+    stationId: z
+      .string()
+      .min(1)
+      .max(100)
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          'Station to queue for (a station of this workspace, else 400 `INVALID_REFERENCE`); `null` = no target. ' +
+          'Without `stationId` and `targetDeviceId` a bar device queues for its first station, everyone else for none.',
+      }),
+    targetDeviceId: z
+      .string()
+      .min(1)
+      .max(100)
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          'Bar device to queue for, instead of a station (see `GET /queue/targets`): a device of this workspace (else 400 `INVALID_REFERENCE`) ' +
+          'that is neither revoked nor expired (else 400 `TARGET_DEVICE_INACTIVE`); `null` = no target. At most one of `stationId` and `targetDeviceId` may be set.',
+      }),
+  })
+  .refine((input) => !(input.stationId && input.targetDeviceId), {
+    message: 'Send at most one target: stationId or targetDeviceId',
+    path: ['targetDeviceId'],
   })
   .openapi('QueueAddInput');
 
@@ -107,6 +144,25 @@ export const QueueUpdateSchema = z
   .openapi('QueueUpdateInput');
 
 export const QueueItemParams = WorkspaceIdParam.extend({ queueItemId: z.string() });
+
+/** A station as a target of queue items: id, name and colour (the bar's order). */
+export const QueueTargetStationSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    color: z.string().nullable().openapi({ description: 'Colour from the fixed station palette (#rrggbb), or null for none.' }),
+  })
+  .openapi('QueueTargetStation');
+
+/** Where new queue items can go ("Für"): the stations and the active bar devices of the workspace. */
+export const QueueTargetsDtoSchema = z
+  .object({
+    stations: z.array(QueueTargetStationSchema).openapi({ description: 'Stations of the workspace in display order.' }),
+    devices: z.array(QueueTargetDeviceSchema).openapi({ description: 'Bar devices that are neither revoked nor expired, by name.' }),
+  })
+  .openapi('QueueTargets');
+
+export type QueueTargetsDto = z.infer<typeof QueueTargetsDtoSchema>;
 
 export type QueueAddInput = z.infer<typeof QueueAddSchema>;
 export type QueueRemoveInput = z.infer<typeof QueueRemoveSchema>;
@@ -142,11 +198,32 @@ export const queueAddApiDoc = {
       tags: [ApiTags.queueCore],
       summary: 'Add to queue',
       description:
-        'Enqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator, bar devices as the device).',
+        'Enqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator, bar devices as the device). ' +
+        'The items go to the station `stationId` or the bar device `targetDeviceId` (see `GET /queue/targets`), or to no target.',
       params: WorkspaceIdParam,
       body: QueueAddSchema,
       response: z.array(QueueItemDtoSchema),
-      errorResponses: { 400: 'The cocktail or the station does not exist in this workspace.' },
+      errorResponses: {
+        400: 'The cocktail, the station or the target device does not exist in this workspace, both targets were sent, or the target device is revoked or expired (`TARGET_DEVICE_INACTIVE`).',
+      },
+    },
+  },
+} satisfies ResourceApiDoc;
+
+export const queueTargetsApiDoc = {
+  basePath: '/workspaces/{workspaceId}/queue/targets',
+  operations: {
+    GET: {
+      roles: ['USER'],
+      permission: 'QUEUE_READ',
+      device: 'order',
+      tags: [ApiTags.queueCore],
+      summary: 'List queue targets',
+      description:
+        'Where new queue items can go ("Für"): the stations of the workspace and its active bar devices (id and name only). ' +
+        'Send one of them as `stationId` or `targetDeviceId` to `POST /queue/add`.',
+      params: WorkspaceIdParam,
+      response: QueueTargetsDtoSchema,
     },
   },
 } satisfies ResourceApiDoc;

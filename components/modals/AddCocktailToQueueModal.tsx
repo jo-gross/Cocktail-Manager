@@ -3,9 +3,10 @@ import { MdPlaylistAdd } from 'react-icons/md';
 import React, { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalContext } from '@lib/context/ModalContextProvider';
-import { UserContext } from '@lib/context/UserContextProvider';
 import { FaMinus, FaPlus } from 'react-icons/fa';
 import { Button, ButtonGroup, Loading, Textarea } from '@components/ui';
+import { QueueTargetSelect } from '@components/queue/QueueTargetSelect';
+import { useQueueTarget } from '@components/queue/useQueueTarget';
 
 interface AddCocktailToQueueModalProps {
   workspaceId: string;
@@ -29,7 +30,8 @@ export default function AddCocktailToQueueModal({
   const [amount, setAmount] = useState(1);
 
   const modalContext = useContext(ModalContext);
-  const userContext = useContext(UserContext);
+  // "Für": the stations and devices of the bar are loaded again when the dialog opens.
+  const queueTarget = useQueueTarget(workspaceId, { reloadOnMount: true });
   return (
     <div className={'space-y-2 pt-4'}>
       <div className={'text-2xl font-bold'}>{t('cocktail:addToQueueTitle', { name: cocktailName })}</div>
@@ -71,6 +73,13 @@ export default function AddCocktailToQueueModal({
         </ButtonGroup>
       </div>
       <Textarea className="w-full" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('cocktail:queueNotePlaceholder')} />
+      <QueueTargetSelect
+        targets={queueTarget.targets}
+        value={queueTarget.target}
+        onChange={queueTarget.setTarget}
+        ownDeviceId={queueTarget.ownDeviceId}
+        className="w-full"
+      />
       <Button
         variant="outline"
         className="w-full flex-1"
@@ -80,7 +89,7 @@ export default function AddCocktailToQueueModal({
             cocktailId: cocktailId,
             notes: notes,
             amount: amount,
-            stationId: userContext.queueStationId,
+            target: queueTarget.fields,
             setSubmitting: setSubmittingQueue,
             onSuccess: () => {
               modalContext.closeModal();

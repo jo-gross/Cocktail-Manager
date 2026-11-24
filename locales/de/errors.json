@@ -40,6 +40,7 @@
   "updateQueueItem": "Fehler beim Aktualisieren des Eintrags",
   "queueItemGone": "Dieser Eintrag ist nicht mehr in der Warteschlange.",
   "queueItemMismatch": "Der Eintrag gehört zu einem anderen Cocktail.",
+  "queueTargetInactive": "Das gewählte Gerät ist nicht mehr gekoppelt. Bitte ein anderes Ziel wählen.",
   "loadGlasses": "Fehler beim Laden der Gläser",
   "loadActions": "Fehler beim Laden der Zubereitungsmöglichkeiten",
   "loadIngredients": "Fehler beim Laden der Zutaten",

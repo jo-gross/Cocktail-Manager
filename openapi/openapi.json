@@ -11541,6 +11541,22 @@
           "stationId": {
             "type": "string",
             "description": "Station the item was queued for (see `GET /stations`). Only present when set: entries without a station omit it."
+          },
+          "targetDevice": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "description": "Bar device the item was queued for, instead of a station (revoked devices keep their name). Only present when set: entries without a target device omit it."
           }
         },
         "required": [
@@ -11634,10 +11650,22 @@
             "description": "How many identical items to enqueue (default 1, at most 50)."
           },
           "stationId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "minLength": 1,
             "maxLength": 100,
-            "description": "Station to queue for (a station of this workspace, else 400 `INVALID_REFERENCE`). Ignored for bar devices: their entries get the first station of the device."
+            "description": "Station to queue for (a station of this workspace, else 400 `INVALID_REFERENCE`); `null` = no target. Without `stationId` and `targetDeviceId` a bar device queues for its first station, everyone else for none."
+          },
+          "targetDeviceId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Bar device to queue for, instead of a station (see `GET /queue/targets`): a device of this workspace (else 400 `INVALID_REFERENCE`) that is neither revoked nor expired (else 400 `TARGET_DEVICE_INACTIVE`); `null` = no target. At most one of `stationId` and `targetDeviceId` may be set."
           }
         },
         "required": [
@@ -11669,6 +11697,67 @@
         },
         "required": [
           "cocktailId"
+        ]
+      },
+      "QueueTargets": {
+        "type": "object",
+        "properties": {
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueTargetStation"
+            },
+            "description": "Stations of the workspace in display order."
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueTargetDevice"
+            },
+            "description": "Bar devices that are neither revoked nor expired, by name."
+          }
+        },
+        "required": [
+          "stations",
+          "devices"
+        ]
+      },
+      "QueueTargetStation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Colour from the fixed station palette (#rrggbb), or null for none."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color"
+        ]
+      },
+      "QueueTargetDevice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ]
       },
       "WorkspaceSettingUpdateInput": {
@@ -33302,7 +33391,7 @@
     "/api/v1/workspaces/{workspaceId}/queue/add": {
       "post": {
         "summary": "Add to queue",
-        "description": "**Required API-key permission:** `QUEUE_CREATE` — Add cocktails to the queue\n\n**Bar devices:** tier `order` — devices with base access `ORDER` or `BAR`, with the `cm-device` cookie when no personal session is present.\n\nEnqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator, bar devices as the device).",
+        "description": "**Required API-key permission:** `QUEUE_CREATE` — Add cocktails to the queue\n\n**Bar devices:** tier `order` — devices with base access `ORDER` or `BAR`, with the `cm-device` cookie when no personal session is present.\n\nEnqueue one or more identical cocktail queue items. The caller is recorded as their origin (API keys as their creator, bar devices as the device). The items go to the station `stationId` or the bar device `targetDeviceId` (see `GET /queue/targets`), or to no target.",
         "tags": [
           "Queue / Core"
         ],
@@ -33364,7 +33453,7 @@
             }
           },
           "400": {
-            "description": "The cocktail or the station does not exist in this workspace.",
+            "description": "The cocktail, the station or the target device does not exist in this workspace, both targets were sent, or the target device is revoked or expired (`TARGET_DEVICE_INACTIVE`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -33532,6 +33621,103 @@
         },
         "x-required-permission": "QUEUE_DELETE",
         "x-device-tier": "bar"
+      }
+    },
+    "/api/v1/workspaces/{workspaceId}/queue/targets": {
+      "get": {
+        "summary": "List queue targets",
+        "description": "**Required API-key permission:** `QUEUE_READ` — Read the cocktail queue\n\n**Bar devices:** tier `order` — devices with base access `ORDER` or `BAR`, with the `cm-device` cookie when no personal session is present.\n\nWhere new queue items can go (\"Für\"): the stations of the workspace and its active bar devices (id and name only). Send one of them as `stationId` or `targetDeviceId` to `POST /queue/add`.",
+        "tags": [
+          "Queue / Core"
+        ],
+        "security": [
+          {
+            "WorkspaceApiKeyAuth": [
+              "QUEUE_READ"
+            ]
+          },
+          {
+            "InstanceApiKeyAuth": []
+          },
+          {
+            "DeviceCookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Workspace ID",
+              "example": "ckw0a1b2c3d4e5f6g7h8"
+            },
+            "required": true,
+            "description": "Workspace ID",
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List queue targets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/QueueTargets"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Hosted instances only (`ENTITLEMENTS_MODE=managed`): `PLAN_FEATURE_MISSING` (`api`) for workspace API keys, `PLAN_FEATURE_MISSING` (`devices`) for bar devices, `WORKSPACE_SUSPENDED`. `error.issues` holds `{ key, limit, current }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-required-permission": "QUEUE_READ",
+        "x-device-tier": "order"
       }
     },
     "/api/v1/workspaces/{workspaceId}/settings": {

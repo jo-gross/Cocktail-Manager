@@ -25,6 +25,7 @@ describe('classifySwRequest', () => {
 
   it('keeps live data and guest menus out of every cache', () => {
     expect(classify('/api/v1/workspaces/ws1/queue')).toBe('network-only');
+    expect(classify('/api/v1/workspaces/ws1/queue/targets')).toBe('network-only');
     expect(classify('/api/v1/workspaces/ws1/cocktails/c1/ratings')).toBe('network-only');
     expect(classify('/m/my-bar/menu')).toBe('network-only');
     expect(classify('/api/public/menus/my-bar/menu')).toBe('network-only');

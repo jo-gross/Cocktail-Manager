@@ -24,6 +24,7 @@ and `lib/api/v1/`, the client in `components/devices/`, `components/profiles/`, 
 | Bar devices | Tablets paired once with a device code; no account, no member, no seat ([Pairing codes](#pairing-codes)) | managers: Verwaltung → Geräte |
 | [Profiles](#operators-profiles-with-pin) | Staff who switch in on a device with name, colour and PIN: staff without an account (bar rights) or the profile of a member (the member's role, at most MANAGER) | managers: Verwaltung → Profile (staff); every member for themselves ("Mein Bar-Profil") |
 | Live queue | Queue changes reach every open bar view within a second, with origin and "in progress by" per entry ([Live events](#live-events-and-open-streams)) | nothing to set up |
+| [Order routing](#order-routing-für) | "Für" before adding to the queue: an order goes to a station, one bar device or all ("Alle") | nothing to set up; offered once the bar has stations or devices |
 
 Stations, devices and profiles form the group "Bar-Betrieb" of the manage overview
 (`/workspaces/{workspaceId}/manage/stations`, `…/devices`, `…/profiles`); managers and above see it, members with the
@@ -57,12 +58,56 @@ personal sign-in.
   "Stationen hervorheben" (its groups first and open, the others collapsed) or "Nur Station" (only its groups, with
   "Alle anzeigen" unless switched off). Persons choose stations and display per bar in their browser (`localStorage`
   `cm.stationView.<workspaceId>`); without a choice nothing changes. The order view always shows every group.
-- **Queue:** entries of a device carry its first station, persons may name one of theirs. The filter "Meine Station"
-  shows the entries of the chosen stations.
+- **Queue:** an entry goes to the station chosen under "Für" (see [Order routing](#order-routing-für)); without a choice
+  a device records its first station and a person their first chosen station. The filter "Meine Station" shows the
+  entries of the chosen stations (on a device also those for the device).
 - **Profiles:** staff profiles may have stations; a device with stations offers only profiles without stations or with
   one of its stations.
 
 Code: `lib/stations/`, `lib/api/controllers/stations.ts`, `components/stations/`, `components/bar/`.
+
+## Order routing ("Für")
+
+Before "Zur Warteschlange hinzufügen" staff choose where an order goes: a station, one bar device, or "Alle". Example:
+one tablet takes orders at the service counter, and they appear on the tablets of the bar.
+
+- **Where:** the select "Für" before the add button of the order view and of the add dialog ("mit Notiz"); both use
+  `QueueTargetSelect`. The quick add buttons ("Liste" on the cocktail cards) send the same choice. Groups: "Stationen" (every
+  station of the bar) and "Geräte" (every active device: neither revoked nor expired; the own one marked "(dieses
+  Gerät)"), plus "Alle" (no target).
+- **Only with targets:** the select shows only when the bar has stations or active devices. Otherwise nothing changes:
+  no select, and the requests carry no target.
+- **Default:** the own station (the first station of a device, the first station a person chose in the bar view), else
+  "Alle". The browser remembers the last choice per bar (`localStorage` `cm.queueTarget.<workspaceId>`: `none`,
+  `station:<id>` or `device:<id>`); a remembered station or device that no longer exists falls back to the default.
+  The select loads the targets again whenever it opens.
+- **Stored:** a station in `CocktailQueue.stationId`, a device in `CocktailQueue.targetDeviceId` (FK to
+  `WorkspaceDevice`, `ON DELETE SET NULL`, indexed). An entry has at most one target.
+- **API** (additive; older clients send what they sent before):
+  - `POST queue/add`: `stationId` (nullable, `null` = no target) and `targetDeviceId` (nullable). Both set:
+    `400 VALIDATION_ERROR`; ids of another bar or unknown ones: `400 INVALID_REFERENCE`; a revoked or expired target
+    device: `400 TARGET_DEVICE_INACTIVE` "The target device is revoked or expired". Devices may send a target; without
+    either field a device records its first station, as before, and a person or API key no target.
+  - `GET queue/targets`: `{ stations: [{ id, name, color }], devices: [{ id, name }] }`, the stations in their order and
+    the active devices by name; nothing else of a device (no user agent, expiry or stations). Members (API keys with
+    `QUEUE_READ`), the master key and devices from `order`.
+  - Queue items carry `targetDevice: { id, name }` only when set (like `stationId`), so bars without devices answer
+    exactly as before. Its name is part of the queue ETag only then.
+- **Filters** (`lib/queue/view.ts`; the server has no notion of "own"): "Meine Station" shows the entries for one of my
+  stations or for this device. On a device, "own" ("Eigene zuerst", "Nur eigene") also includes the entries for the
+  device, with or without an operator. Nothing changes for persons; the grouping by origin is unchanged.
+- **Queue row:** after the origin, a calm outlined chip names the target: the station with its colour as a dot, or the
+  device with the tablet icon ("Für: Tresen" as tooltip and for screen readers). Rows merge identical entries per
+  target: the same cocktail and note for another target gets a row of its own, so "done" acts on an entry of that
+  target.
+- **Live:** adding notifies `queue`; every open stream of the bar, those of the target devices included, receives the
+  new queue at once.
+- **Revoked target device:** its entries keep the target and show its name; "Alle" still lists them. It is no longer
+  offered as a target.
+
+Code: `lib/queue/target.ts` (pure rules), `lib/queue/targetStore.ts` (targets and choice shared by the add buttons of a
+tab), `components/queue/useQueueTarget.ts`, `components/queue/QueueTargetSelect.tsx`,
+`components/queue/QueueTargetBadge.tsx`, `listQueueTargets` and `addToQueue` in `lib/api/controllers/queue.ts`.
 
 ## Access
 
@@ -104,7 +149,7 @@ sessions must fit the device: USER without an operator, else the operator's role
 | Who uses the device | Tier | May |
 | --- | --- | --- |
 | Base access `VIEW`, no operator | `read` | Cards, recipes with ingredients, glasses, garnishes and images, search, units, translations, the active guest menu's extras, announcements, the plan status, stations, the queue and its live events |
-| Base access `ORDER`, no operator | `order` | additionally queue cocktails |
+| Base access `ORDER`, no operator | `order` | additionally queue cocktails, for a station or device of the bar ([Order routing](#order-routing-für)) |
 | Base access `BAR` (default), no operator | `bar` | additionally "in progress", done and reject, booking, "heute aus", and the device's own bookings of the bar day |
 | `requireOperator` set, no operator | `read` | whatever the base access |
 | Operator: staff without an account, or a member with the role USER | `bar` | whatever the base access |
@@ -133,7 +178,7 @@ devices. The integration test `authMatrix.integration.test.ts` pins this list, s
 | `GET stations` | `read` |
 | `GET translations` | `read` |
 | `GET units`, `GET units/conversions` | `read` |
-| `POST queue/add` | `order` |
+| `POST queue/add`, `GET queue/targets` | `order` |
 | `PUT queue/{queueItemId}` ("in progress"), `POST queue/remove` (reject) | `bar` |
 | `POST statistics/cocktails/add` (done, booking), `GET statistics/own-bookings` | `bar` |
 | `PUT cocktails/{cocktailId}/availability` ("heute aus") | `bar` |
@@ -294,8 +339,8 @@ or `DEVICES_UPDATE` (changes); `pair-browser` only for sessions. Paths relative 
   their origin. It takes effect on the next request and at once on open streams; its operator session ends with it.
 - **Configuration** includes the highest role of operators (`maxRole`: USER or MANAGER, default MANAGER) and the
   inactivity lock of operators (`autoLockSeconds`, 60–3600, or the bar's default).
-- Station ids of a body must belong to the workspace (`400 INVALID_REFERENCE`); the first station is the one queue
-  entries of the device get.
+- Station ids of a body must belong to the workspace (`400 INVALID_REFERENCE`); the first station is the default target
+  of the queue entries of the device ([Order routing](#order-routing-für)).
 - **Audit and notification:** every change writes an entry to the audit log of the bar (`WorkspaceDevice` or
   `DevicePairingCode`; revocations as `UPDATE` with `reason`: `revoked`, `revoked all`, `unpaired`, `paired again`;
   lifted PIN locks with `reason: pin unlocked`) and notifies the device in its transaction (`device` topic; a lifted PIN
@@ -458,10 +503,11 @@ next to the switch.
 
 - **Queue:** origins of the kind `device` (`createdByDeviceId`, `inProgressByDeviceId`, name of the device, colour from
   its id) or, while attributed, `profile` (`createdByProfileId`, `inProgressByProfileId`, name and colour of the
-  profile). A device's entries get its first station (a `stationId` in the body is ignored); persons may name one of the
-  bar's stations. `stationId` appears in the DTO only when set. "Own" entries of a device are those of its operator
-  while attributed, else those the device queued or makes. Entries of unknown origin (from before the upgrade, or added
-  with the master key) show no badge; only the grouping by origin lists them, under "Unbekannt".
+  profile). An entry goes to the station or device of the body ("Für", see [Order routing](#order-routing-für)); without
+  one a device's entries get its first station. `stationId` and `targetDevice` appear in the DTO only when set. "Own"
+  entries of a device are those of its operator while attributed, else those the device queued or makes, and in both
+  cases those queued for the device. Entries of unknown origin (from before the upgrade, or added with the master key)
+  show no badge; only the grouping by origin lists them, under "Unbekannt".
 - **Deleting bookings:** booking deletions of persons are not audited (as before devices). A deletion on a device is:
   `deleteCocktailStatistic` writes a `CocktailStatisticItem` `DELETE` entry with the deleted row while it runs in a device
   request, so it names the member, the device and, while attributed, the profile.
@@ -545,11 +591,12 @@ backup either, so their device and profile references never leave the instance.
   confirmation).
 - **Configuration drives** the station display (`groupMode` and `allowShowAll` of the device; "Nur Station" without
   `allowShowAll` shows a hint and no "Alle anzeigen" when no group matches), the default queue filter (Alle, Eigene
-  zuerst, Nur eigene, **Meine Station**), language and theme. "Meine Station" is offered to persons as well, for their
+  zuerst, Nur eigene, **Meine Station**), the default target of new orders (its first station, see
+  [Order routing](#order-routing-für)), language and theme. "Meine Station" is offered to persons as well, for their
   station choice. View settings of a device (grouping, fast "done", statistic actions) stay in this browser
   (`localStorage` `cm.deviceSettings.<deviceId>`).
-- **Tier in the UI:** `read` shows no queue or booking buttons, `order` queues but does not work the queue, `bar` does
-  everything of the bar view. The manage gear, the theme changer, the station choice, history, PDF export and new
+- **Tier in the UI:** `read` shows no queue or booking buttons, `order` queues (with the "Für" choice) but does not work
+  the queue, `bar` does everything of the bar view. The manage gear, the theme changer, the station choice, history, PDF export and new
   ratings in the cocktail details, tours and "Abo verwalten" are not shown on devices.
 - **Live queue:** always on in device mode; `event: device` and `event: operator` reload the device, `event: revoked`
   re-checks the device and ends device mode when it is gone (toast "Dieses Gerät wurde abgemeldet", offline data
@@ -582,16 +629,19 @@ backup either, so their device and profile references never leave the instance.
   load path of `AuthBoundary` with and without the hint, with operators and when device mode ends, the client's
   auto-lock, "Heutige Buchungen" with the delete action of MANAGER operators), `lib/__tests__/alertService.test.ts`
   (dropped errors of a device found late), `lib/profiles/__tests__/` (PIN rules, lockout escalation, device defaults),
-  `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a device, rows without unknown origins),
-  `lib/queue/__tests__/queuePanelOrigins.test.tsx` (no badge for unknown origins, "Unbekannt" only as a section),
-  `lib/entitlements/__tests__/snapshot.test.ts` (optional `devices` limit),
+  `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a device, entries for a device in both, rows per
+  target, rows without unknown origins), `lib/queue/__tests__/queuePanelOrigins.test.tsx` (no badge for unknown
+  origins, "Unbekannt" only as a section, the target of a row), `lib/queue/__tests__/target.test.ts` (default,
+  remembered choice and its fallback, request fields), `lib/queue/__tests__/useQueueTarget.test.tsx` (default per
+  caller, one choice and one request for every add button), `lib/queue/__tests__/queueTargetSelect.test.tsx` (the
+  "Für" select), `lib/entitlements/__tests__/snapshot.test.ts` (optional `devices` limit),
   `lib/workspace/__tests__/manageOverview.test.tsx` (the group "Bar-Betrieb" per role and on a device).
 - Integration: `lib/__tests__/api/v1/devices.integration.test.ts` (pairing: single use, multi-use, expired, wrong
   code, uniform failures, cross-site, failures per IP, successful pairings using no allowance, the global budget at
   its boundary, plan; the device's own routes; lifetime and cap;
   revocation of requests and streams; attribution and stations; management, with the lifted PIN lock (lock state,
   reset, audit, notification, role and permission); master key; plan rules; bars without devices and profiles answer
-  as before and read no device or profile table),
+  as before and read no device or profile table, also when a client names no target explicitly),
   `lib/__tests__/api/v1/profiles.integration.test.ts` (PIN: correct, wrong, uniform failures, profile and device
   lockouts, parallel attempts; reset ends sessions; auto-lock with the bar default and the device's value; 12-hour
   maximum; member removed or leaving; archived profiles; revoked devices; effective roles and `manage`; writes of member
@@ -600,8 +650,10 @@ backup either, so their device and profile references never leave the instance.
   "heute aus" and audit; management and own profiles; the ADMIN rule of the device defaults; ended sessions deleted at
   once without attribution, also when it is switched off by a setting or a backup import, and kept with their reason
   for 90 days with it; device defaults notifying every device of the bar; the `operator`
-  topic), the device and operator callers in `authMatrix.integration.test.ts` (pinned tier list; tiers ask for no more
-  than their role; every operation without a tier refuses devices and operators without reading their cookies; lower
-  tiers; other workspaces; revoked, expired and unknown devices; routes for persons) and
-  `tenantIsolation.integration.test.ts`, and the device part of `entitlements.integration.test.ts`
-  (`ENTITLEMENTS_MODE=off`).
+  topic), `lib/__tests__/api/v1/queueTargets.integration.test.ts` (order routing: station, device and no target, a
+  device's default, both targets, foreign ids, revoked and expired target devices, revoked targets keeping their name,
+  the ETag, `GET queue/targets` per caller, the streams of the target devices), the device and operator callers in
+  `authMatrix.integration.test.ts` (pinned tier list; tiers ask for no more than their role; every operation without a
+  tier refuses devices and operators without reading their cookies; lower tiers; other workspaces; revoked, expired and
+  unknown devices; routes for persons) and `tenantIsolation.integration.test.ts` (also the targets of queueing and their
+  list), and the device part of `entitlements.integration.test.ts` (`ENTITLEMENTS_MODE=off`).

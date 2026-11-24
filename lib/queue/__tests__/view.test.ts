@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { QueueActorDto, QueueItemDto } from '@lib/schemas/queue';
-import { buildQueueView, filterQueue, groupByOrigin, groupChronologically, isOwnQueueItem, isStationQueueItem } from '../view';
+import { buildQueueView, filterQueue, groupByOrigin, groupChronologically, isOwnQueueItem, isStationQueueItem, isTargetedQueueItem } from '../view';
 
 const anna: QueueActorDto = { kind: 'user', id: 'anna', name: 'Anna', color: '#1d4ed8' };
 const ben: QueueActorDto = { kind: 'user', id: 'ben', name: 'Ben', color: '#047857' };
@@ -70,6 +70,71 @@ describe('"Meine Station"', () => {
   it('applies in the panel view, rows and sections as with "Alle"', () => {
     const view = buildQueueView(items, { filter: 'STATION', grouping: 'ALPHABETIC', self, stationIds: ['bar'] });
     expect(view.waiting.flatMap((section) => section.rows.map((row) => [row.cocktailName, row.count]))).toEqual([['Mojito', 1]]);
+  });
+});
+
+describe('targets ("Für")', () => {
+  const service: QueueActorDto = { kind: 'device', id: 'dev-service', name: 'Service', color: '#047857' };
+  const tresen1 = { kind: 'device' as const, id: 'dev-t1', deviceId: 'dev-t1' };
+  const tresen2 = { kind: 'device' as const, id: 'dev-t2', deviceId: 'dev-t2' };
+  const forTresen = item('Mojito', { origin: service, stationId: 'st-tresen' });
+  const forTresen2 = item('Daiquiri', { origin: service, targetDevice: { id: 'dev-t2', name: 'Tresen 2' } });
+  const forAll = item('Gimlet', { origin: service });
+  const items = [forTresen, forTresen2, forAll];
+
+  it('an entry queued for a device belongs to that device only, never to a person', () => {
+    expect(isTargetedQueueItem(forTresen2, tresen2)).toBe(true);
+    expect(isTargetedQueueItem(forTresen2, tresen1)).toBe(false);
+    expect(isTargetedQueueItem(forTresen, tresen2)).toBe(false);
+    // A person with the id of the device (ids never collide, but the kind decides anyway).
+    expect(isTargetedQueueItem(forTresen2, { kind: 'user', id: 'dev-t2' })).toBe(false);
+    expect(isTargetedQueueItem(forTresen2, null)).toBe(false);
+  });
+
+  it('"Meine Station" shows the entries for my stations or for this device', () => {
+    const shown = (self: typeof tresen1) => filterQueue(items, 'STATION', self, ['st-tresen']).map((entry) => entry.cocktail.name);
+    expect(shown(tresen1)).toEqual(['Mojito']);
+    expect(shown(tresen2)).toEqual(['Mojito', 'Daiquiri']);
+    expect(isStationQueueItem(forTresen2, ['st-tresen'], tresen2)).toBe(true);
+    expect(isStationQueueItem(forTresen2, ['st-tresen'])).toBe(false);
+    // Persons see the entries for their stations, as before.
+    expect(filterQueue(items, 'STATION', self, ['st-tresen']).map((entry) => entry.cocktail.name)).toEqual(['Mojito']);
+  });
+
+  it('"own" on a device includes the entries queued for it, with or without an attributed operator', () => {
+    expect(filterQueue(items, 'MINE_ONLY', tresen2).map((entry) => entry.cocktail.name)).toEqual(['Daiquiri']);
+    expect(filterQueue(items, 'MINE_ONLY', tresen1)).toEqual([]);
+    expect(filterQueue(items, 'MINE_ONLY', { kind: 'profile', id: 'p-mia', deviceId: 'dev-t2' }).map((entry) => entry.cocktail.name)).toEqual(['Daiquiri']);
+    // The device that queued them still has all of them as its own.
+    expect(filterQueue(items, 'MINE_ONLY', { kind: 'device', id: 'dev-service', deviceId: 'dev-service' })).toHaveLength(3);
+    // Persons: unchanged, an entry for a device is not theirs.
+    expect(isOwnQueueItem(forTresen2, self)).toBe(false);
+
+    const view = buildQueueView(items, { filter: 'MINE_FIRST', grouping: 'ALPHABETIC', self: tresen2 });
+    expect(view.waiting.map((section) => [section.kind, section.rows.map((row) => row.cocktailName)])).toEqual([
+      ['mine', ['Daiquiri']],
+      ['others', ['Gimlet', 'Mojito']],
+    ]);
+  });
+
+  it('"Alle" shows every entry, also those without a target', () => {
+    expect(filterQueue(items, 'ALL', tresen1)).toHaveLength(3);
+  });
+
+  it('rows carry their target and keep entries for other targets apart', () => {
+    const mojitoForTresen2 = item('Mojito', { origin: service, targetDevice: { id: 'dev-t2', name: 'Tresen 2' } });
+    const mojitoForAll = item('Mojito', { origin: service });
+    const mojitoForTresenAgain = item('Mojito', { origin: anna, stationId: 'st-tresen' });
+    const view = buildQueueView([forTresen, mojitoForTresen2, mojitoForAll, mojitoForTresenAgain], { filter: 'ALL', grouping: 'ALPHABETIC', self });
+    expect(view.waiting[0].rows.map((row) => [row.count, row.stationId ?? null, row.targetDevice?.name ?? null, row.queueItemId])).toEqual([
+      [2, 'st-tresen', null, forTresen.id],
+      [1, null, 'Tresen 2', mojitoForTresen2.id],
+      [1, null, null, mojitoForAll.id],
+    ]);
+    // Chronological rows count identical entries for the same target only.
+    expect(
+      groupChronologically([forTresen, mojitoForTresenAgain], [forTresen, mojitoForTresen2, mojitoForTresenAgain]).map((row) => [row.count, row.total]),
+    ).toEqual([[2, 2]]);
   });
 });
 

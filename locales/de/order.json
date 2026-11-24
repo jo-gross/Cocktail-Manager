@@ -34,5 +34,12 @@
   "glassNotFound": "Glas nicht gefunden",
   "noCocktailsInOrder": "Keine Cocktails in der Bestellung",
   "searchPlaceholder": "Name, Beschreibung oder Tags...",
-  "notesPlaceholder": "z.B. Für Tim und Freunde ..."
+  "notesPlaceholder": "z.B. Für Tim und Freunde ...",
+  "queueTarget": {
+    "label": "Für",
+    "none": "Alle",
+    "stations": "Stationen",
+    "devices": "Geräte",
+    "thisDevice": "{{name}} (dieses Gerät)"
+  }
 }

@@ -207,6 +207,7 @@
     "queueMine": "Mine",
     "queueOthers": "Others",
     "queueOrigin": "Ordered by",
+    "queueTarget": "For: {{name}}",
     "queueUnknownOrigin": "Unknown",
     "queueUnnamed": "No name",
     "queueInProgressBy": "Being made by {{names}}",

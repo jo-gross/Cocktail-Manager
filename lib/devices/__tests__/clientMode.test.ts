@@ -75,10 +75,10 @@ describe('device configuration in the bar view', () => {
     expect(deviceQueueFilter(session({ queueFilter: 'MINE_ONLY', stationIds: [] }))).toBe('MINE_ONLY');
   });
 
-  it('"own" queue entries are those of the device, or of its operator while the bar attributes profiles', () => {
-    expect(deviceQueueSelf(session())).toEqual({ kind: 'device', id: 'dev1' });
-    expect(deviceQueueSelf({ ...session(), operator: OPERATOR })).toEqual({ kind: 'device', id: 'dev1' });
-    expect(deviceQueueSelf({ ...session(), operator: { ...OPERATOR, attributed: true } })).toEqual({ kind: 'profile', id: 'p1' });
+  it('"own" queue entries are those of the device, or of its operator while the bar attributes profiles; both with those queued for the device', () => {
+    expect(deviceQueueSelf(session())).toEqual({ kind: 'device', id: 'dev1', deviceId: 'dev1' });
+    expect(deviceQueueSelf({ ...session(), operator: OPERATOR })).toEqual({ kind: 'device', id: 'dev1', deviceId: 'dev1' });
+    expect(deviceQueueSelf({ ...session(), operator: { ...OPERATOR, attributed: true } })).toEqual({ kind: 'profile', id: 'p1', deviceId: 'dev1' });
   });
 
   it('offers queueing from order and working the queue from bar', () => {

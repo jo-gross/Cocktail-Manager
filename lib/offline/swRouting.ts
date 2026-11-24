@@ -50,8 +50,8 @@ export function classifySwRequest({ url, sameOrigin, mode }: SwRequestInfo): SwC
 
   if (sameOrigin && EVENT_STREAM_PATH.test(pathname)) return 'bypass';
 
-  // Queue and ratings change constantly → always from the network
-  if (/\/queue$/.test(pathname) || /\/ratings$/.test(pathname)) return 'network-only';
+  // Queue (with its targets) and ratings change constantly → always from the network
+  if (/\/queue(?:\/targets)?$/.test(pathname) || /\/ratings$/.test(pathname)) return 'network-only';
 
   if (sameOrigin) {
     // Guest menus: protected menus must not stay readable longer than the access cookie

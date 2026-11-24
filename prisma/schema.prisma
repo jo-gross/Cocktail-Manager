@@ -749,9 +749,13 @@ model CocktailQueue {
   /// Bar device that is making the entry; set with `inProgress`, cleared with it.
   inProgressByDeviceId String?
   inProgressByDevice   WorkspaceDevice? @relation("CocktailQueueInProgressByDevice", fields: [inProgressByDeviceId], references: [id], onDelete: SetNull)
-  /// Station the entry was queued for: the first station of a device, or the one a person chose.
+  /// Station the entry was queued for ("Für"): the one chosen when queueing, else the first station of a device.
   stationId            String?
   station              BarStation?      @relation(fields: [stationId], references: [id], onDelete: SetNull)
+  /// Bar device the entry was queued for ("Für"), instead of a station: an entry has at most one target. A revoked
+  /// device stays the target of its entries.
+  targetDeviceId       String?
+  targetDevice         WorkspaceDevice? @relation("CocktailQueueTargetDevice", fields: [targetDeviceId], references: [id], onDelete: SetNull)
   /// Operator profile that queued the entry on a device; only stored while the bar attributes profiles.
   createdByProfileId    String?
   createdByProfile      WorkspaceProfile? @relation("CocktailQueueCreatedByProfile", fields: [createdByProfileId], references: [id], onDelete: SetNull)
@@ -763,6 +767,7 @@ model CocktailQueue {
   updatedAt DateTime @default(now()) @updatedAt
 
   @@index([workspaceId, cocktailId, createdAt])
+  @@index([targetDeviceId])
 }
 
 model Ice {
@@ -1181,6 +1186,7 @@ model WorkspaceDevice {
   stations        WorkspaceDeviceStation[]
   queuedItems     CocktailQueue[]          @relation("CocktailQueueCreatedByDevice")
   queueInProgress CocktailQueue[]          @relation("CocktailQueueInProgressByDevice")
+  queueTargeted   CocktailQueue[]          @relation("CocktailQueueTargetDevice")
   statistics      CocktailStatisticItem[]
   auditLogs       AuditLog[]
   operatorSessions DeviceOperatorSession[]

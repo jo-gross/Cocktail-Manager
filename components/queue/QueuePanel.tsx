@@ -12,6 +12,7 @@ import { buildQueueView, QUEUE_FILTERS, type QueueFilter, type QueueRow, type Qu
 import type { QueueItemDto } from '@lib/schemas/queue';
 import { Button, ButtonGroup, Loading as UiLoading } from '@components/ui';
 import { QueueActorBadge } from './QueueActorBadge';
+import { QueueTargetBadge } from './QueueTargetBadge';
 import type { QueueViewState } from './useQueueView';
 
 type SubmitMode = 'ACCEPT' | 'REJECT' | 'IN_PROGRESS' | 'NOT_ANYMORE_IN_PROGRESS';
@@ -24,6 +25,8 @@ const FILTER_LABEL_KEYS = {
 } as const satisfies Record<QueueFilter, string>;
 
 const isStaging = process.env.NODE_ENV == 'development' || process.env.DEPLOYMENT == 'staging';
+
+const NO_STATIONS: NonNullable<QueuePanelProps['stations']> = [];
 
 export interface QueuePanelProps {
   workspaceId: string;
@@ -38,10 +41,22 @@ export interface QueuePanelProps {
   onRatingsChanged?: (cocktailId: string) => void;
   /** Whether the caller may work the queue ("in progress", done, reject); bar devices below `bar` only watch it. */
   canWorkQueue?: boolean;
+  /** Stations of the bar, to name the station an entry goes to. */
+  stations?: ReadonlyArray<{ id: string; name: string; color: string | null }>;
 }
 
-/** The bar queue: filter chips, "in progress" and waiting entries with origin, and the per-entry actions. */
-export function QueuePanel({ workspaceId, items, view, refresh, header, onSelectCocktail, onRatingsChanged, canWorkQueue = true }: QueuePanelProps) {
+/** The bar queue: filter chips, "in progress" and waiting entries with origin and target, and the per-entry actions. */
+export function QueuePanel({
+  workspaceId,
+  items,
+  view,
+  refresh,
+  header,
+  onSelectCocktail,
+  onRatingsChanged,
+  canWorkQueue = true,
+  stations = NO_STATIONS,
+}: QueuePanelProps) {
   const { t } = useTranslation(['manage', 'nav', 'common', 'entity']);
   const modalContext = useContext(ModalContext);
   // Keyed by row (its oldest entry), so two rows of the same cocktail stay independent.
@@ -95,6 +110,7 @@ export function QueuePanel({ workspaceId, items, view, refresh, header, onSelect
             {row.origins.map((origin) => (
               <QueueActorBadge key={queueActorKey(origin)} actor={origin} title={t('manage:overview.queueOrigin')} />
             ))}
+            <QueueTargetBadge stationId={row.stationId} targetDevice={row.targetDevice} stations={stations} />
           </div>
           {row.inProgress && row.inProgressBy.length > 0 && (
             <div className={'text-sm'} title={t('manage:overview.queueInProgressBy', { names: inProgressNames })}>

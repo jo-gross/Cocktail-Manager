@@ -1,9 +1,10 @@
 /**
  * v1 handler wiring for the queue: validated, typed ctx → shared controllers
  * (which return clean DTOs). Queue uses action-style paths (add/remove) mirrored
- * 1:1 from the legacy handlers, plus an item route for the in-progress update.
+ * 1:1 from the legacy handlers, plus an item route for the in-progress update and
+ * the targets ("Für") new items can go to.
  */
-import { queueAddApiDoc, queueCollectionApiDoc, queueItemApiDoc, queueRemoveApiDoc } from '@lib/schemas/queue';
+import { queueAddApiDoc, queueCollectionApiDoc, queueItemApiDoc, queueRemoveApiDoc, queueTargetsApiDoc } from '@lib/schemas/queue';
 import { defineApiHandlers } from '@lib/openapi/apiDoc';
 import { ok } from '@lib/http/responses';
 import { etagMatches } from '@lib/queue/etag';
@@ -29,6 +30,10 @@ export const collectionHandler = defineApiHandlers(queueCollectionApiDoc.operati
 
 export const addHandler = defineApiHandlers(queueAddApiDoc.operations, {
   POST: ({ workspace, actor, device, body }) => queue.addToQueue(workspace, actor, device, body),
+});
+
+export const targetsHandler = defineApiHandlers(queueTargetsApiDoc.operations, {
+  GET: ({ workspace }) => queue.listQueueTargets(workspace),
 });
 
 export const removeHandler = defineApiHandlers(queueRemoveApiDoc.operations, {
