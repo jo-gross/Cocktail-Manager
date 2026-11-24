@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { QueueTargetsDto } from '@lib/schemas/queue';
 import {
   orderItemTargetFields,
+  resolveTargetFields,
   readFollowsCard,
   writeFollowsCard,
   defaultQueueTarget,
@@ -155,5 +156,16 @@ describe('"Wie Karte" in the order view', () => {
       },
     };
     expect(readFollowsCard(blocked, 'ws-a')).toBe(true);
+  });
+});
+
+describe('marker of an order item', () => {
+  it('resolves the station or device the fields point at, nothing for "Alle"', () => {
+    expect(resolveTargetFields({ stationId: 'st-tresen' }, TARGETS)).toEqual({ kind: 'station', station: TARGETS.stations.find((s) => s.id === 'st-tresen') });
+    expect(resolveTargetFields({ targetDeviceId: 'dev-1' }, TARGETS)?.kind).toBe('device');
+    expect(resolveTargetFields({ stationId: null }, TARGETS)).toBeNull();
+    expect(resolveTargetFields({}, TARGETS)).toBeNull();
+    expect(resolveTargetFields({ stationId: 'gone' }, TARGETS)).toBeNull();
+    expect(resolveTargetFields({ stationId: 'st-tresen' }, null)).toBeNull();
   });
 });

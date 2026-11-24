@@ -10,13 +10,14 @@ import { apiV1FetchSafe } from '../../lib/network/apiV1';
 import { alertService } from '../../lib/alertService';
 import { Loading } from '../Loading';
 import { BsSearch } from 'react-icons/bs';
-import { FaMinus, FaPlus, FaReply, FaTrash } from 'react-icons/fa';
+import { FaMinus, FaPlus, FaReply, FaTabletAlt, FaTrash } from 'react-icons/fa';
 import AvatarImage from '../AvatarImage';
 import DefaultGlassIcon from '../DefaultGlassIcon';
 import { ModalContext } from '@lib/context/ModalContextProvider';
 import { QueueTargetSelect } from '@components/queue/QueueTargetSelect';
 import { useQueueTarget } from '@components/queue/useQueueTarget';
-import { orderItemTargetFields, readFollowsCard, writeFollowsCard } from '@lib/queue/target';
+import { hasQueueTargets, orderItemTargetFields, readFollowsCard, resolveTargetFields, writeFollowsCard } from '@lib/queue/target';
+import { StationDot } from '@components/stations/StationChip';
 import '../../lib/NumberUtils';
 import {
   Button,
@@ -76,12 +77,21 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
   // "Für": where the order goes; the stations and devices of the bar are loaded again when the order view opens.
   const queueTarget = useQueueTarget(workspaceId, { reloadOnMount: true });
   // "Wie Karte": the default while the chosen card has stations; choosing a target overrides it (remembered per bar).
-  const [followsCard, setFollowsCard] = useState(true);
-  useEffect(() => {
-    setFollowsCard(readFollowsCard(typeof window === 'undefined' ? null : window.localStorage, workspaceId));
-  }, [workspaceId]);
+  // Read once on mount: the chip only renders after the card was loaded in the browser, so there is no hydration gap.
+  const [followsCard, setFollowsCard] = useState(() => readFollowsCard(typeof window === 'undefined' ? null : window.localStorage, workspaceId));
   // Offered while the chosen card has groups with stations.
   const cardChoiceAvailable = !!selectedCard && selectedCardId !== 'all' && selectedCard.groups.some((group) => (group.stationIds?.length ?? 0) > 0);
+  // Where one cocktail of the order goes: used to send it and for its marker in the summary.
+  const itemTargetFields = useCallback(
+    (item: OrderItem) =>
+      orderItemTargetFields({
+        followsCard: cardChoiceAvailable && followsCard,
+        cardStationId: item.cardStationId,
+        chosen: queueTarget.fields,
+        fallback: queueTarget.defaultFields,
+      }),
+    [cardChoiceAvailable, followsCard, queueTarget.fields, queueTarget.defaultFields],
+  );
   const rememberFollowsCard = useCallback(
     (follows: boolean) => {
       setFollowsCard(follows);
@@ -266,12 +276,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
           cocktailId: item.id,
           amount: item.amount,
           notes: globalNotes.trim() || undefined,
-          target: orderItemTargetFields({
-            followsCard: cardChoiceAvailable && followsCard,
-            cardStationId: item.cardStationId,
-            chosen: queueTarget.fields,
-            fallback: queueTarget.defaultFields,
-          }),
+          target: itemTargetFields(item),
           setSubmitting: () => {},
           onSuccess: () => {},
         });
@@ -286,7 +291,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
     } finally {
       setSubmitting(false);
     }
-  }, [orderItems, workspaceId, clearOrder, globalNotes, t, queueTarget.fields, queueTarget.defaultFields, cardChoiceAvailable, followsCard]);
+  }, [orderItems, workspaceId, clearOrder, globalNotes, t, itemTargetFields]);
 
   // Calculate totals
   const totalCocktailPrice = orderItems.filter((item) => item.type === 'cocktail').reduce((sum, item) => sum + item.price * item.amount, 0);
@@ -604,7 +609,16 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
 
                             return (
                               <TableRow key={`${item.type}-${item.id}-${index}`}>
-                                <TableCell>{item.name}</TableCell>
+                                <TableCell>
+                                  {item.type === 'cocktail' && hasQueueTargets(queueTarget.targets) ? (
+                                    <span className="inline-flex items-center gap-2">
+                                      <OrderItemTargetMarker target={resolveTargetFields(itemTargetFields(item), queueTarget.targets)} />
+                                      {item.name}
+                                    </span>
+                                  ) : (
+                                    item.name
+                                  )}
+                                </TableCell>
                                 <TableCell>
                                   {(item.amount > 0 || item.returnedDeposit > 0) && (
                                     <div className="flex">
@@ -790,3 +804,19 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
     </div>
   );
 });
+
+/** Where a cocktail of the order goes: the station's colour dot, a tablet for a device, nothing for "Alle". */
+function OrderItemTargetMarker({ target }: { target: ReturnType<typeof resolveTargetFields> }) {
+  if (!target) return null;
+  const name = target.kind === 'station' ? target.station.name : target.device.name;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center"
+      title={name}
+      data-order-item-target={target.kind === 'station' ? `station:${target.station.id}` : `device:${target.device.id}`}
+    >
+      {target.kind === 'station' ? <StationDot color={target.station.color} /> : <FaTabletAlt aria-hidden className="text-base-content/70" />}
+      <span className="sr-only">{name}</span>
+    </span>
+  );
+}

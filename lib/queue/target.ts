@@ -129,6 +129,23 @@ export function orderItemTargetFields(options: {
   return cardStationId ? { stationId: cardStationId } : fallback;
 }
 
+export type ResolvedQueueTarget =
+  { kind: 'station'; station: QueueTargetsDto['stations'][number] } | { kind: 'device'; device: QueueTargetsDto['devices'][number] } | null;
+
+/** The station or device that body fields point at (for a marker in the order summary); null for "Alle" or unknown. */
+export function resolveTargetFields(fields: QueueTargetFields, targets: QueueTargetsDto | null): ResolvedQueueTarget {
+  if (!targets) return null;
+  if (fields.stationId) {
+    const station = targets.stations.find((entry) => entry.id === fields.stationId);
+    return station ? { kind: 'station', station } : null;
+  }
+  if (fields.targetDeviceId) {
+    const device = targets.devices.find((entry) => entry.id === fields.targetDeviceId);
+    return device ? { kind: 'device', device } : null;
+  }
+  return null;
+}
+
 /**
  * Body fields of a new entry. With the targets of the bar: the chosen target, or nothing in a bar without stations and
  * active devices. While they are unknown (not loaded yet, or the request failed): a remembered choice as it is (the
