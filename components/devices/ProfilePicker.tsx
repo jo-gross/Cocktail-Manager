@@ -148,7 +148,7 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
                   <li key={profile.id}>
                     <button
                       type="button"
-                      className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-base-300 bg-base-200 p-3 text-center transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                      className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-none border-2 border-base-300 bg-base-200 p-3 text-center transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                       style={{ borderTopColor: profile.color, borderTopWidth: 8 }}
                       onClick={() => {
                         setSelected(profile);

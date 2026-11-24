@@ -57,7 +57,8 @@ export function CardGroupList({ card, guestMenuExtras, stations, state, lessItem
         key={`card-${card.id}-group-${group.id}`}
         arrow
         open={!collapsedGroupIds.has(group.id)}
-        className={highlighted ? 'rounded-xl border-l-4 border-l-primary print:p-1' : 'rounded-xl print:p-1'}
+        // A marked group gets a straight bar on the left: no rounded corners with a one-sided border.
+        className={highlighted ? 'rounded-none! border-l-4 border-l-primary print:p-1' : 'rounded-xl print:p-1'}
         style={highlighted && groupStations[0]?.color ? { borderLeftColor: groupStations[0].color } : undefined}
         data-station-group={highlighted ? 'true' : undefined}
       >
