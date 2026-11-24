@@ -51,51 +51,64 @@ async function render(props: { targets: QueueTargetsDto | null; value?: QueueTar
       </I18nextProvider>,
     ),
   );
-  return { onChange, select: container.querySelector('select') };
+  return { onChange, group: container.querySelector('[role="radiogroup"]') as HTMLElement | null };
 }
 
-function choose(select: HTMLSelectElement, value: string) {
-  act(() => {
-    select.value = value;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+function chips(): HTMLButtonElement[] {
+  return [...container!.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
 }
 
 describe('QueueTargetSelect', () => {
   it('renders nothing in a bar without stations and active devices, or while the targets are unknown', async () => {
-    expect((await render({ targets: { stations: [], devices: [] } })).select).toBeNull();
+    expect((await render({ targets: { stations: [], devices: [] } })).group).toBeNull();
     expect(container!.innerHTML).toBe('');
-    expect((await render({ targets: null })).select).toBeNull();
+    expect((await render({ targets: null })).group).toBeNull();
   });
 
-  it('offers "All", the stations and the devices in their groups, labelled "For"', async () => {
-    const { select } = await render({ targets: TARGETS, value: { kind: 'station', id: 'st-tresen' } });
+  it('offers "All", the stations and the devices as radio chips, labelled "For"', async () => {
+    const { group } = await render({ targets: TARGETS, value: { kind: 'station', id: 'st-tresen' } });
     const label = container!.querySelector('label')!;
     expect(label.textContent).toBe('For');
-    expect(label.htmlFor).toBe(select!.id);
-    expect([...select!.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(['Stations', 'Devices']);
-    expect([...select!.options].map((option) => [option.value, option.textContent])).toEqual([
-      ['none', 'All'],
-      ['station:st-service', 'Service'],
-      ['station:st-tresen', 'Tresen'],
-      ['device:dev-1', 'Tresen 1'],
-      ['device:dev-2', 'Tresen 2'],
+    expect(group!.getAttribute('aria-labelledby')).toBe(label.id);
+    expect(chips().map((chip) => [chip.dataset.queueTarget, chip.textContent, chip.getAttribute('aria-checked')])).toEqual([
+      ['none', 'All', 'false'],
+      ['station:st-service', 'Service', 'false'],
+      ['station:st-tresen', 'Tresen', 'true'],
+      ['device:dev-1', 'Tresen 1', 'false'],
+      ['device:dev-2', 'Tresen 2', 'false'],
     ]);
-    expect(select!.value).toBe('station:st-tresen');
+    // Roving tab stop on the chosen chip, like native radio buttons.
+    expect(chips().map((chip) => chip.tabIndex)).toEqual([-1, -1, 0, -1, -1]);
   });
 
-  it('marks this device and leaves out an empty group', async () => {
-    const { select } = await render({ targets: { stations: [], devices: TARGETS.devices }, ownDeviceId: 'dev-1', lng: 'de' });
+  it('fills a chosen station with its colour', async () => {
+    await render({ targets: TARGETS, value: { kind: 'station', id: 'st-service' } });
+    expect(chips()[1]!.getAttribute('style')).toContain('background-color: rgb(229, 72, 77)');
+  });
+
+  it('marks this device', async () => {
+    await render({ targets: { stations: [], devices: TARGETS.devices }, ownDeviceId: 'dev-1', lng: 'de' });
     expect(container!.querySelector('label')!.textContent).toBe('Für');
-    expect([...select!.querySelectorAll('optgroup')].map((group) => group.label)).toEqual(['Geräte']);
-    expect([...select!.options].map((option) => option.textContent)).toEqual(['Alle', 'Tresen 1 (dieses Gerät)', 'Tresen 2']);
+    expect(chips().map((chip) => chip.textContent)).toEqual(['Alle', 'Tresen 1 (dieses Gerät)', 'Tresen 2']);
   });
 
-  it('reports the chosen station, device or "All"', async () => {
-    const { select, onChange } = await render({ targets: TARGETS, value: { kind: 'station', id: 'st-tresen' } });
-    choose(select!, 'device:dev-2');
-    choose(select!, 'station:st-service');
-    choose(select!, 'none');
-    expect(onChange.mock.calls.map(([target]) => target)).toEqual([{ kind: 'device', id: 'dev-2' }, { kind: 'station', id: 'st-service' }, NO_QUEUE_TARGET]);
+  it('reports the chosen station, device or "All" by click and by arrow keys', async () => {
+    const { onChange } = await render({ targets: TARGETS, value: { kind: 'station', id: 'st-tresen' } });
+    act(() => chips()[4]!.click());
+    act(() => chips()[1]!.click());
+    act(() => chips()[0]!.click());
+    act(() => {
+      chips()[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    act(() => {
+      chips()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    });
+    expect(onChange.mock.calls.map(([target]) => target)).toEqual([
+      { kind: 'device', id: 'dev-2' },
+      { kind: 'station', id: 'st-service' },
+      NO_QUEUE_TARGET,
+      { kind: 'device', id: 'dev-1' },
+      { kind: 'device', id: 'dev-2' },
+    ]);
   });
 });

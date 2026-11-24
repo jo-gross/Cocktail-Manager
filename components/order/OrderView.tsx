@@ -725,7 +725,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
                         value={queueTarget.target}
                         onChange={queueTarget.setTarget}
                         ownDeviceId={queueTarget.ownDeviceId}
-                        selectSize="sm"
+                        size="sm"
                         className="basis-full"
                         labelClassName="text-xs xl:text-base"
                       />
