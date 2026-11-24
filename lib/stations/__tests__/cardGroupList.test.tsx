@@ -124,10 +124,10 @@ describe('CardGroupList', () => {
 
   it('marks a group with the colour of its station', async () => {
     const html = await render(input('HIGHLIGHT', ['tresen']));
-    expect(html).toContain('border-left-color:#3b82f6');
+    // The card keeps its shape and gets a light tint of the station colour (no one-sided border).
+    expect(html).toContain('background-color:color-mix(in srgb, #3b82f6 12%, var(--color-base-200))');
+    expect(html).not.toContain('border-l-4');
     expect(html).toContain('background-color:#3b82f6;color:#000000');
-    // A one-sided border goes without rounded corners.
-    expect(html).toMatch(/class="[^"]*rounded-none! border-l-4/);
   });
 
   it('ONLY shows the station groups and offers "Show all"; the extras group is hidden', async () => {

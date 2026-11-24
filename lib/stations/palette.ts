@@ -58,3 +58,11 @@ export function contrastRatio(a: string, b: string): number {
   const [lighter, darker] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
   return (lighter! + 0.05) / (darker! + 0.05);
 }
+
+/**
+ * Background of a card marked with a station or profile colour: the card surface, lightly tinted with the colour (the
+ * primary colour without one). It follows the light and dark theme, so text keeps its contrast.
+ */
+export function tintedSurface(color: string | null | undefined): string {
+  return `color-mix(in srgb, ${color ?? 'var(--color-primary)'} 12%, var(--color-base-200))`;
+}

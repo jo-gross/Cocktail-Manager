@@ -8,6 +8,7 @@ import { GUEST_MENU_EXTRAS_GROUP_ID, type DisplayedGroup } from '@lib/stations/g
 import type { CardDto, CardGroupDto } from '@lib/schemas/cards';
 import type { GuestMenuExtrasDto } from '@lib/schemas/guestMenus';
 import type { StationDto } from '@lib/schemas/stations';
+import { tintedSurface } from '@lib/stations/palette';
 import type { CardGroupDisplayState } from './useCardGroupDisplay';
 
 /** Display options of the cocktail tiles (user settings of the bartender view). */
@@ -57,9 +58,9 @@ export function CardGroupList({ card, guestMenuExtras, stations, state, lessItem
         key={`card-${card.id}-group-${group.id}`}
         arrow
         open={!collapsedGroupIds.has(group.id)}
-        // A marked group gets a straight bar on the left: no rounded corners with a one-sided border.
-        className={highlighted ? 'rounded-none! border-l-4 border-l-primary print:p-1' : 'rounded-xl print:p-1'}
-        style={highlighted && groupStations[0]?.color ? { borderLeftColor: groupStations[0].color } : undefined}
+        className="rounded-xl print:p-1"
+        // A marked group keeps the card shape and gets a light tint of its station's colour.
+        style={highlighted ? { backgroundColor: tintedSurface(groupStations[0]?.color) } : undefined}
         data-station-group={highlighted ? 'true' : undefined}
       >
         <CollapseTitle className="text-center text-2xl font-bold" onClick={() => toggleGroup(group.id)}>

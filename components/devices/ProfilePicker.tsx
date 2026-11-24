@@ -6,6 +6,7 @@ import { ApiV1RequestError } from '@lib/network/apiV1';
 import { fetchDeviceProfiles } from '@lib/network/devices';
 import type { DeviceProfileDto, DeviceProfilesDto, DeviceSessionDto } from '@lib/schemas/devices';
 import { Alert, Button, Loading } from '@components/ui';
+import { tintedSurface } from '@lib/stations/palette';
 import { formatCountdown, useTicker } from './countdown';
 import { PinPad } from './PinPad';
 
@@ -148,8 +149,8 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
                   <li key={profile.id}>
                     <button
                       type="button"
-                      className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-none border-2 border-base-300 bg-base-200 p-3 text-center transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
-                      style={{ borderTopColor: profile.color, borderTopWidth: 8 }}
+                      className="flex min-h-28 w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-base-300 bg-base-200 p-3 text-center transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+                      style={{ backgroundColor: tintedSurface(profile.color) }}
                       onClick={() => {
                         setSelected(profile);
                         setWrong(false);
