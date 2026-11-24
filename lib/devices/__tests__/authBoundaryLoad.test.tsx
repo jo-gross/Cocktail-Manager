@@ -9,7 +9,9 @@
  *   profiles or operator state;
  * - an answer of `GET /api/device` asked before this tab signed an operator in does not undo the sign-in;
  * - a device that ends (revoked, expired, unpaired) covers its page until the start page is there, so the page never
- *   renders (and loads its bar) without the device.
+ *   renders (and loads its bar) without the device;
+ * - a MANAGER operator opens the stations of the bar operations, but the devices and profiles ask for a personal
+ *   sign-in and never mount.
  */
 import React, { act, useContext, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -116,6 +118,7 @@ async function resolveSession(userId: string | null) {
 beforeEach(() => {
   session.data = null;
   session.isPending = true;
+  router.pathname = '/workspaces/[workspaceId]';
   router.replace.mockClear();
   requests = [];
   mounts = 0;
@@ -332,5 +335,31 @@ describe('AuthBoundary load path', () => {
     await render();
     expect(requests.slice(0, 2)).toEqual(['/api/v1/workspaces/ws1', '/api/device']);
     expect(router.replace).toHaveBeenCalledWith('/');
+  });
+});
+
+describe('DeviceBoundary with a MANAGER operator', () => {
+  const operator = { profileId: 'p1', name: 'Mia', color: '#2d9741', role: 'MANAGER', attributed: false, autoLockSeconds: 300, lockInSeconds: 300 } as const;
+
+  async function openAsManagerOperator(page: string) {
+    router.pathname = `/workspaces/[workspaceId]/manage/${page}`;
+    window.localStorage.setItem('cm.deviceHint', '1');
+    answers['/api/device'] = () => json(200, { data: { ...DEVICE, device: { ...DEVICE.device, access: 'manage' }, operator, profilesAvailable: true } });
+    await render();
+    await resolveSession(null);
+    expect(container.querySelector('[data-testid="operator-chip"]')?.textContent).toBe('Mia');
+  }
+
+  it.each(['devices', 'profiles'])('asks for a personal sign-in on /manage/%s and never mounts the page', async (page) => {
+    await openAsManagerOperator(page);
+    expect(container.textContent).toContain('signInRequiredTitle');
+    expect(mounts).toBe(0);
+  });
+
+  it('opens the stations', async () => {
+    await openAsManagerOperator('stations');
+    expect(container.textContent).not.toContain('signInRequiredTitle');
+    expect(container.textContent).toContain('page');
+    expect(mounts).toBe(1);
   });
 });

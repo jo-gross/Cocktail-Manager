@@ -25,6 +25,7 @@
     "pinMismatch": "Die beiden Eingaben stimmen nicht überein."
   },
   "manage": {
+    "intro": "Personal und Mitglieder, die sich an den Bar-Geräten mit PIN anmelden.",
     "title": "Profile",
     "description": "Personen, die sich an den Bar-Geräten mit einer PIN anmelden. Personal ohne Konto hat nur Bar-Rechte und zählt nicht als Mitglied. Mitglieder legen ihr Profil selbst unter „Mein Bar-Profil“ an.",
     "add": "Profil anlegen",

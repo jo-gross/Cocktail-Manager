@@ -13,7 +13,7 @@ import { ManageProfileButton } from '@components/manage/ManageProfileButton';
 import { NotificationBadge } from '@components/manage/NotificationBadge';
 import { WorkspaceLogo } from '@components/workspaces/WorkspaceLogo';
 import { FaCalculator, FaCocktail, FaGlassMartiniAlt, FaIdBadge, FaUsers } from 'react-icons/fa';
-import { LuCitrus, LuHistory, LuLifeBuoy, LuMapPin, LuMonitorPlay, LuShieldAlert } from 'react-icons/lu';
+import { LuCitrus, LuHistory, LuIdCard, LuLifeBuoy, LuMapPin, LuMonitorPlay, LuShieldAlert, LuTablet } from 'react-icons/lu';
 import { PiBeerBottleBold, PiCards } from 'react-icons/pi';
 import { FaGear } from 'react-icons/fa6';
 import { IoMdStats } from 'react-icons/io';
@@ -211,12 +211,6 @@ export default function ManagePage() {
                   badge={newBadge('manage.cards')}
                 />
                 <ManageLink
-                  icon={<LuMapPin />}
-                  title={t('nav:stations')}
-                  description={t('nav:overview.description.stations')}
-                  link={`/workspaces/${workspaceId}/manage/stations`}
-                />
-                <ManageLink
                   icon={<MdOutlineMenuBook />}
                   title={t('nav:guestMenus')}
                   description={t('nav:overview.description.guestMenus')}
@@ -255,8 +249,36 @@ export default function ManagePage() {
               )}
             </ManageGroup>
           </div>
+          {/* Bar operations and the workspace share the last row; either one alone spans it. Stations stay open to a
+              MANAGER operator on a bar device, devices and profiles need a personal sign-in (docs/DEVICES.md). */}
+          {canManage && (
+            <ManageGroup title={t('nav:section.barOperations')} className={isDevice ? 'lg:col-span-2' : undefined}>
+              <ManageLink
+                icon={<LuMapPin />}
+                title={t('nav:stations')}
+                description={t('nav:overview.description.stations')}
+                link={`/workspaces/${workspaceId}/manage/stations`}
+              />
+              {isDevice ? null : (
+                <>
+                  <ManageLink
+                    icon={<LuTablet />}
+                    title={t('nav:devices')}
+                    description={t('nav:overview.description.devices')}
+                    link={`/workspaces/${workspaceId}/manage/devices`}
+                  />
+                  <ManageLink
+                    icon={<LuIdCard />}
+                    title={t('nav:profiles')}
+                    description={t('nav:overview.description.profiles')}
+                    link={`/workspaces/${workspaceId}/manage/profiles`}
+                  />
+                </>
+              )}
+            </ManageGroup>
+          )}
           {isDevice ? null : (
-            <ManageGroup title={t('nav:section.workspace')} className="lg:col-span-2">
+            <ManageGroup title={t('nav:section.workspace')} className={canManage ? undefined : 'lg:col-span-2'}>
               {userContext.isUserPermitted('ADMIN') ? (
                 <ManageLink
                   icon={<FaGear />}

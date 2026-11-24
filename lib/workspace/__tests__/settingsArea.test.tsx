@@ -52,21 +52,27 @@ describe('settings navigation', () => {
     expect(ids).toEqual(SETTINGS_NAV_ITEMS.map((item) => item.id));
   });
 
-  it('only shows member pages to users, and the devices and profiles to managers', () => {
-    const userGroups = visibleSettingsNavGroups(permittedAs(Role.USER));
-    expect(userGroups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['translations', 'users']);
-    expect(userGroups.map((group) => group.group)).toEqual(['content', 'access']);
-
-    const managerGroups = visibleSettingsNavGroups(permittedAs(Role.MANAGER));
-    expect(managerGroups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['translations', 'users', 'devices', 'profiles']);
-    expect(managerGroups.map((group) => group.group)).toEqual(['content', 'access']);
+  it('only shows member pages to users and managers', () => {
+    for (const role of [Role.USER, Role.MANAGER]) {
+      const groups = visibleSettingsNavGroups(permittedAs(role));
+      expect(groups.flatMap((group) => group.items.map((item) => item.id))).toEqual(['translations', 'users']);
+      expect(groups.map((group) => group.group)).toEqual(['content', 'access']);
+    }
   });
 
-  it('puts the devices and their profiles next to the users, for managers and above', () => {
-    expect(settingsHref('ws1', 'devices')).toBe('/workspaces/ws1/manage/settings/devices');
-    expect(SETTINGS_NAV_ITEMS.find((item) => item.id === 'devices')).toMatchObject({ group: 'access', minRole: Role.MANAGER });
-    expect(settingsHref('ws1', 'profiles')).toBe('/workspaces/ws1/manage/settings/profiles');
-    expect(SETTINGS_NAV_ITEMS.find((item) => item.id === 'profiles')).toMatchObject({ group: 'access', minRole: Role.MANAGER });
+  it('lists every settings page in order; devices and profiles are pages of the manage overview', () => {
+    expect(SETTINGS_NAV_ITEMS.map((item) => item.id)).toEqual([
+      'general',
+      'public',
+      'languages',
+      'translations',
+      'recipes',
+      'users',
+      'apiKeys',
+      'data',
+      'danger',
+    ]);
+    expect(SETTINGS_NAV_ITEMS.filter((item) => item.group === 'access').map((item) => item.id)).toEqual(['users', 'apiKeys']);
   });
 });
 
@@ -95,11 +101,17 @@ describe('SettingsLayout (SSR)', () => {
     expect(html).toContain('href="/workspaces/ws1/manage/settings/users"');
     expect(html).toContain('href="/workspaces/ws1/manage/settings/translations"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings/api-keys"');
-    expect(html).not.toContain('href="/workspaces/ws1/manage/settings/devices"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings/data"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings/danger"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings"');
     expect(html).toContain(enSettings.pages.users.title);
+  });
+
+  it('leaves devices and profiles out of the navigation, also for admins', async () => {
+    const html = await render(<SettingsLayout page="users">x</SettingsLayout>, Role.ADMIN, 'en');
+    // Sidebar and mobile tab bar: the nine settings pages each, nothing of the devices or profiles.
+    expect(html.match(/href="\/workspaces\/ws1\/manage\/settings[^"]*"/g)).toHaveLength(2 * SETTINGS_NAV_ITEMS.length);
+    for (const path of ['settings/devices', 'settings/profiles', 'manage/devices', 'manage/profiles']) expect(html).not.toContain(path);
   });
 
   it('lets wide pages use the full width', async () => {

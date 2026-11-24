@@ -1,6 +1,6 @@
 /**
  * Bar devices (docs/DEVICES.md, stage D3): pairing (`/api/device/pair`), the device's own routes, the management in
- * Einstellungen → Geräte (v1), revocation of requests and open streams, the lifetime, attribution and the plan rules.
+ * Verwaltung → Geräte (v1), revocation of requests and open streams, the lifetime, attribution and the plan rules.
  * The generic suites (auth matrix, tenant isolation) cover the device caller over every operation.
  */
 import { randomUUID } from 'node:crypto';
@@ -706,7 +706,7 @@ describe('revocation', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Management (Einstellungen → Geräte)
+// Management (Verwaltung → Geräte)
 // ---------------------------------------------------------------------------
 
 describe('management of devices and codes', () => {

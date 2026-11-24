@@ -97,8 +97,9 @@ const OPEN_DEVICE_ROUTES = new Set(['/geraet', '/signage', '/404', '/500', '/_er
 const MANAGE = '/workspaces/[workspaceId]/manage';
 
 /**
- * Manage pages of the content a MANAGER operator keeps on the device (the `manage` tier, docs/DEVICES.md). Settings
- * (also the translation center, which `/manage/translations` leads to), members, statistics, logs and help stay closed.
+ * Manage pages of the content a MANAGER operator keeps on the device (the `manage` tier, docs/DEVICES.md), matched
+ * exactly. Settings (also the translation center, which `/manage/translations` leads to), the devices and profiles next
+ * to the stations, members, statistics, logs and help stay closed.
  */
 export const OPERATOR_MANAGE_ROUTES: ReadonlySet<string> = new Set([
   MANAGE,

@@ -237,14 +237,6 @@
       "title": "Users",
       "description": "Members, roles, join requests and invitation codes."
     },
-    "devices": {
-      "title": "Devices",
-      "description": "Pair, configure and revoke bar devices."
-    },
-    "profiles": {
-      "title": "Profiles",
-      "description": "Staff and members who sign in on the bar devices with a PIN."
-    },
     "apiKeys": {
       "title": "API keys",
       "description": "Access keys for external services and integrations."

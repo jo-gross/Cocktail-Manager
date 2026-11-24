@@ -9,6 +9,7 @@ import {
   deviceSettingsKey,
   deviceStationDisplay,
   deviceWorkspaceDto,
+  OPERATOR_MANAGE_ROUTES,
   readDeviceSettings,
   roleAllows,
   writeDeviceSetting,
@@ -134,7 +135,8 @@ describe('deviceRouteDecision', () => {
     }
     for (const pathname of [
       '/workspaces/[workspaceId]/manage/settings',
-      '/workspaces/[workspaceId]/manage/settings/devices',
+      '/workspaces/[workspaceId]/manage/devices',
+      '/workspaces/[workspaceId]/manage/profiles',
       '/workspaces/[workspaceId]/manage/settings/users',
       // The translation center is a settings page (the old address only leads there).
       '/workspaces/[workspaceId]/manage/translations',
@@ -145,6 +147,19 @@ describe('deviceRouteDecision', () => {
     ]) {
       expect(deviceRouteDecision(pathname, { workspaceId: 'ws1' }, 'ws1', 'MANAGER'), pathname).toBe('signIn');
     }
+  });
+
+  it('keeps the stations of the bar operations open to a MANAGER operator, never the devices or profiles', () => {
+    const manage = '/workspaces/[workspaceId]/manage';
+    expect(deviceRouteDecision(`${manage}/stations`, { workspaceId: 'ws1' }, 'ws1', 'MANAGER')).toBe('allow');
+    // Managed next to the stations, but only with a personal sign-in: the list is matched exactly, not by prefix.
+    for (const page of ['devices', 'profiles']) {
+      for (const role of ['MANAGER', 'USER', null] as const) {
+        expect(deviceRouteDecision(`${manage}/${page}`, { workspaceId: 'ws1' }, 'ws1', role), `${page} ${role}`).toBe('signIn');
+      }
+      expect(OPERATOR_MANAGE_ROUTES.has(`${manage}/${page}`)).toBe(false);
+    }
+    expect([...OPERATOR_MANAGE_ROUTES].filter((route) => /devices|profiles|settings/.test(route))).toEqual([]);
   });
 
   it('checks roles along the hierarchy', () => {
@@ -159,7 +174,7 @@ describe('deviceRouteDecision', () => {
     expect(deviceRouteDecision('/workspaces/[workspaceId]', { workspaceId: 'ws2' }, 'ws1')).toBe('otherWorkspace');
     for (const pathname of [
       '/workspaces/[workspaceId]/manage',
-      '/workspaces/[workspaceId]/manage/settings/devices',
+      '/workspaces/[workspaceId]/manage/devices',
       '/workspaces/[workspaceId]/manage/statistics',
       '/workspaces/[workspaceId]/manage/cocktails/[id]',
       '/profile',

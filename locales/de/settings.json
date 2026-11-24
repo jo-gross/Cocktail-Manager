@@ -237,14 +237,6 @@
       "title": "Nutzer",
       "description": "Mitglieder, Rollen, Beitrittsanfragen und Einladungscodes."
     },
-    "devices": {
-      "title": "Geräte",
-      "description": "Bar-Geräte koppeln, konfigurieren und widerrufen."
-    },
-    "profiles": {
-      "title": "Profile",
-      "description": "Personal und Mitglieder, die sich an den Bar-Geräten mit PIN anmelden."
-    },
     "apiKeys": {
       "title": "API Keys",
       "description": "Zugriffsschlüssel für externe Dienste und Integrationen."

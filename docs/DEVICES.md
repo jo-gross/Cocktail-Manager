@@ -21,9 +21,14 @@ and `lib/api/v1/`, the client in `components/devices/`, `components/profiles/`, 
 | Part | What it is | Who sets it up |
 | --- | --- | --- |
 | [Stations](#stations) | Work areas of the bar ("Tresen", "Terrasse"); card groups belong to stations, tablets show the groups of theirs | managers: Verwaltung → Stationen, the card editor |
-| Bar devices | Tablets paired once with a device code; no account, no member, no seat ([Pairing codes](#pairing-codes)) | managers: Einstellungen → Geräte |
-| [Profiles](#operators-profiles-with-pin) | Staff who switch in on a device with name, colour and PIN: staff without an account (bar rights) or the profile of a member (the member's role, at most MANAGER) | managers (staff); every member for themselves ("Mein Bar-Profil") |
+| Bar devices | Tablets paired once with a device code; no account, no member, no seat ([Pairing codes](#pairing-codes)) | managers: Verwaltung → Geräte |
+| [Profiles](#operators-profiles-with-pin) | Staff who switch in on a device with name, colour and PIN: staff without an account (bar rights) or the profile of a member (the member's role, at most MANAGER) | managers: Verwaltung → Profile (staff); every member for themselves ("Mein Bar-Profil") |
 | Live queue | Queue changes reach every open bar view within a second, with origin and "in progress by" per entry ([Live events](#live-events-and-open-streams)) | nothing to set up |
+
+Stations, devices and profiles form the group "Bar-Betrieb" of the manage overview
+(`/workspaces/{workspaceId}/manage/stations`, `…/devices`, `…/profiles`); managers and above see it, members with the
+role USER do not. A bar device with a MANAGER operator gets only Stationen there: the devices and profiles need a
+personal sign-in.
 
 - **Self-hosted** (`ENTITLEMENTS_MODE=off`, the default): everything is available, without limits and without new
   variables. Behind a reverse proxy, check the [proxy notes](ENV.md#live-queue-behind-a-reverse-proxy) and set
@@ -32,8 +37,8 @@ and `lib/api/v1/`, the client in `components/devices/`, `components/profiles/`, 
   ([Plans](#plans)). Roll out the control plane's plan catalog with devices before an app version with devices.
 - **Unchanged without the feature:** a bar without stations, devices and profiles looks and answers as before; only the
   queue updates live, with polling as fallback.
-- **Lost or stolen tablet:** revoke it under Einstellungen → Geräte; its next request and its open views are signed out
-  at once ([Management](#management-einstellungen--geräte)). "Alle Geräte abmelden" revokes every device of the bar.
+- **Lost or stolen tablet:** revoke it under Verwaltung → Geräte; its next request and its open views are signed out
+  at once ([Management](#management-verwaltung--geräte)). "Alle Geräte abmelden" revokes every device of the bar.
 - **Backups** contain the stations and the device defaults of the bar, never devices, codes or profiles
   ([Backups](#backups)).
 - **Privacy:** recording who did what is off by default; read the note before switching it on
@@ -237,7 +242,7 @@ clears the offline data and signs the person out, so the browser works as the de
   paired, last use, browser) and revoke it at once.
 - **A few clients cannot block pairing for every bar.** Each client IP adds at most 20 failures in 10 minutes, so
   using up the instance budget takes at least 50 addresses, and successful pairings never use an allowance.
-- **Fallback while the budget is used up:** "Dieses Gerät einrichten" (Einstellungen → Geräte, see above: a MANAGER
+- **Fallback while the budget is used up:** "Dieses Gerät einrichten" (Verwaltung → Geräte, see above: a MANAGER
   signs in personally on the tablet) uses no budget and keeps working. The pairing page says so in its 429 message: "Zu viele
   Versuche. Bitte gleich noch einmal versuchen oder persönlich anmelden und das Gerät direkt einrichten."
 
@@ -259,17 +264,19 @@ Hand-wired, outside the OpenAPI document, `Cache-Control: no-store`; they never 
   Never members, emails or user ids. Reading it is no activity of the operator, and an operator session that is over
   ends here (its cookie is cleared).
 - **`POST /api/device/unpair`** (same origin only): only an operator with the role MANAGER unpairs the device (else
-  `403 OPERATOR_REQUIRED`, the device stays paired; a person signed in on the tablet revokes it under Einstellungen →
+  `403 OPERATOR_REQUIRED`, the device stays paired; a person signed in on the tablet revokes it under Verwaltung →
   Geräte). The device is revoked (audit entry with the member, the device and, while attributed, the profile; reason
   `unpaired`), its operator session and streams end and both cookies are cleared: `{ unpaired: true }`, or `false`
   without an active device.
 - The operator routes `/api/device/profiles` and `/api/device/operator` are described under
   [Operators](#operators-profiles-with-pin).
 
-## Management (Einstellungen → Geräte)
+## Management (Verwaltung → Geräte)
 
-Sessions with role MANAGER and above; workspace API keys with `DEVICES_READ` (lists) or `DEVICES_UPDATE` (changes);
-`pair-browser` only for sessions. Paths relative to `/api/v1/workspaces/{workspaceId}`:
+The page `/workspaces/{workspaceId}/manage/devices` (group "Bar-Betrieb" of the manage overview) holds the device list,
+the [device defaults of the bar](#device-defaults-of-the-bar) and the open codes; a bar device never opens it, also not
+with a MANAGER operator. The API: sessions with role MANAGER and above; workspace API keys with `DEVICES_READ` (lists)
+or `DEVICES_UPDATE` (changes); `pair-browser` only for sessions. Paths relative to `/api/v1/workspaces/{workspaceId}`:
 
 | Operation | Purpose |
 | --- | --- |
@@ -325,7 +332,7 @@ session ends.
 
 ### Profiles
 
-- **Staff** (Einstellungen → Profile, sessions with MANAGER, API keys with `PROFILES_READ`/`PROFILES_UPDATE`): name
+- **Staff** (Verwaltung → Profile, sessions with MANAGER, API keys with `PROFILES_READ`/`PROFILES_UPDATE`): name
   (1–40 characters), colour of the station palette, PIN and optional stations. Managers edit, archive, restore, reset the
   PIN (they type a new one and never see PINs) and unlock. At most 200 profiles per bar are not archived
   (`409 PROFILE_LIMIT_REACHED`).
@@ -351,7 +358,7 @@ session ends.
     manager's unlock resets the count;
   - per device: 20 wrong PINs within 10 minutes (from the first failure of the window) lock PIN entry on the whole device
     for 10 minutes; successes do not reset it, so a known PIN buys no further guesses. A guest typing wrong PINs must not
-    lock the staff out during service: a manager lifts the lock under Einstellungen → Geräte ("PIN-Sperre aufheben",
+    lock the staff out during service: a manager lifts the lock under Verwaltung → Geräte ("PIN-Sperre aufheben",
     `POST devices/{deviceId}/unlock`, under the same per-device lock as the attempts).
   - While locked, attempts are refused before the PIN is checked and count no further. Every lock is audited.
 - **One answer for every failure:** a wrong PIN, an unknown, archived or foreign profile, one of another station, a
@@ -401,7 +408,8 @@ are same-origin only:
 ### Device defaults of the bar
 
 `WorkspaceSetting` keys, validated like the other settings, part of backups, changed by sessions with ADMIN (like the
-settings page; workspace API keys with `WORKSPACE_UPDATE` and the master key may as well), shown to managers. When one
+settings pages; workspace API keys with `WORKSPACE_UPDATE` and the master key may as well), shown to managers. They are
+a section of the devices page (Verwaltung → Geräte), not a settings page. When one
 of them changes (`PUT settings` or a backup import), the same transaction notifies every device of the bar (`operator`
 topic), so the tablets apply the new attribution, lock time and "own" queue entries at once; switching the attribution
 off deletes the bar's ended operator sessions and clears the last sign-ins of its profiles.
@@ -428,8 +436,8 @@ off deletes the bar's ended operator sessions and clears the last sign-ins of it
 Who made a drink is a monitoring of the performance and conduct of employees. In Germany that touches the GDPR (data
 minimisation, purpose limitation, informing the staff) and, where there is a works council, its right of
 co-determination (§ 87 (1) no. 6 BetrVG). The bar therefore decides with the setting **"Personen zuordnen"**
-(`attributeProfiles`, Einstellungen → Geräte → Gerätestandards der Bar, ADMIN), off by default. The settings page says
-so next to the switch.
+(`attributeProfiles`, Verwaltung → Geräte → Gerätestandards der Bar, ADMIN), off by default. The devices page says so
+next to the switch.
 
 > **Note for operators (not legal advice):** before you turn the attribution on, inform your staff what is stored and
 > why, and involve the works council if there is one. With the attribution off, the bar does not record who did what: a
@@ -522,10 +530,11 @@ backup either, so their device and profile references never leave the instance.
 - **`proxy.ts`** lets `/workspaces/*` pass with the device cookie.
 - **Routes** (`DeviceBoundary`, `deviceRouteDecision`): the bar view of its own bar (cards, order view, search,
   cocktail details), `/geraet`, `/signage` and the error pages; with a MANAGER operator also the content pages
-  (`OPERATOR_MANAGE_ROUTES`: the manage overview, cocktails, ingredients, garnishes, glasses, allergens, tags, cards,
-  stations, guest menus, monitor and calculations). `/` leads to the bar view unless the person wants to sign in
-  (`/?login`). Everything else (settings, also the translation center, members, statistics, logs, help) shows "Bitte
-  persönlich anmelden" with a sign-in button; another bar shows which bar the device belongs to. On the content pages
+  (`OPERATOR_MANAGE_ROUTES`, matched exactly: the manage overview, cocktails, ingredients, garnishes, glasses,
+  allergens, tags, cards, stations, guest menus, monitor and calculations). `/` leads to the bar view unless the person
+  wants to sign in (`/?login`). Everything else (settings, also the translation center, devices, profiles, members,
+  statistics, logs, help) shows "Bitte persönlich anmelden" with a sign-in button; another bar shows which bar the
+  device belongs to. The manage overview offers only those pages: of "Bar-Betrieb" only Stationen. On the content pages
   exports, imports, histories, start content, rating removal, the signage key and the monitor link are not offered, and
   the pages take the bar's settings from the device (`GET /api/device`) instead of `GET settings`; role checks of the
   pages use the operator's role (`isUserPermitted`). Tours and the setup checklist stay off.
@@ -550,7 +559,8 @@ backup either, so their device and profile references never leave the instance.
 - **Offline:** the bar data cache of the service worker is allowed for devices (`GET /api/device` is cached like the
   session lookup). Unpairing and revocation clear it.
 - **Pairing UI:** "Als Bar-Gerät anmelden" on the start page, `/geraet` (also `/geraet?code=…` from the QR code; a
-  signed-in person is signed out after pairing), and "Dieses Gerät einrichten" on the management page.
+  signed-in person is signed out after pairing), and "Dieses Gerät einrichten" on the devices page (Verwaltung →
+  Geräte).
 
 ## Security notes
 
@@ -568,12 +578,14 @@ backup either, so their device and profile references never leave the instance.
 
 - Unit: `lib/devices/__tests__/` (code normalisation, generation and HMAC, device tokens, tier ordering, effective
   access and operator roles, end conditions of operator sessions, lifetime, cookie attributes and the same-origin check,
-  schemas, client mapping and routes with operators, the load path of `AuthBoundary` with and without the hint, with
-  operators and when device mode ends, the client's auto-lock, "Heutige Buchungen" with the delete action of MANAGER
-  operators), `lib/__tests__/alertService.test.ts` (dropped errors of a device found late), `lib/profiles/__tests__/` (PIN
-  rules, lockout escalation, device defaults), `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a
-  device, rows without unknown origins), `lib/queue/__tests__/queuePanelOrigins.test.tsx` (no badge for unknown origins,
-  "Unbekannt" only as a section), `lib/entitlements/__tests__/snapshot.test.ts` (optional `devices` limit).
+  schemas, client mapping and routes with operators (the devices and profiles pages refused, the stations open), the
+  load path of `AuthBoundary` with and without the hint, with operators and when device mode ends, the client's
+  auto-lock, "Heutige Buchungen" with the delete action of MANAGER operators), `lib/__tests__/alertService.test.ts`
+  (dropped errors of a device found late), `lib/profiles/__tests__/` (PIN rules, lockout escalation, device defaults),
+  `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a device, rows without unknown origins),
+  `lib/queue/__tests__/queuePanelOrigins.test.tsx` (no badge for unknown origins, "Unbekannt" only as a section),
+  `lib/entitlements/__tests__/snapshot.test.ts` (optional `devices` limit),
+  `lib/workspace/__tests__/manageOverview.test.tsx` (the group "Bar-Betrieb" per role and on a device).
 - Integration: `lib/__tests__/api/v1/devices.integration.test.ts` (pairing: single use, multi-use, expired, wrong
   code, uniform failures, cross-site, failures per IP, successful pairings using no allowance, the global budget at
   its boundary, plan; the device's own routes; lifetime and cap;

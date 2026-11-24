@@ -2,7 +2,7 @@
   "pair": {
     "pageTitle": "Pair a bar device",
     "title": "Sign in as a bar device",
-    "intro": "Enter the device code a manager created under Settings → Devices, or scan the QR code.",
+    "intro": "Enter the device code a manager created under Manage → Devices, or scan the QR code.",
     "code": "Device code",
     "codePlaceholder": "XXXX-XXXX",
     "submit": "Pair device",
@@ -56,6 +56,7 @@
     "count_other": "{{count}} bookings"
   },
   "manage": {
+    "intro": "Pair, configure and revoke bar devices.",
     "devices": "Devices",
     "devicesDescription": "Tablets and browsers paired with this bar. They work without a personal account.",
     "addDevice": "Add device",

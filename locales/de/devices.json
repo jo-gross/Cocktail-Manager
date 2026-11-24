@@ -2,7 +2,7 @@
   "pair": {
     "pageTitle": "Bar-Gerät koppeln",
     "title": "Als Bar-Gerät anmelden",
-    "intro": "Gib den Gerätecode ein, den eine Managerin oder ein Manager unter Einstellungen → Geräte erstellt hat, oder scanne den QR-Code.",
+    "intro": "Gib den Gerätecode ein, den eine Managerin oder ein Manager unter Verwalten → Geräte erstellt hat, oder scanne den QR-Code.",
     "code": "Gerätecode",
     "codePlaceholder": "XXXX-XXXX",
     "submit": "Gerät koppeln",
@@ -56,6 +56,7 @@
     "count_other": "{{count}} Buchungen"
   },
   "manage": {
+    "intro": "Bar-Geräte koppeln, konfigurieren und widerrufen.",
     "devices": "Geräte",
     "devicesDescription": "Tablets und Browser, die mit dieser Bar gekoppelt sind. Sie arbeiten ohne persönliches Konto.",
     "addDevice": "Gerät hinzufügen",

@@ -158,7 +158,7 @@ Auch alle Routen, die bisher nur `withAuthentication` nutzen, bleiben gesperrt.
 ## 5. Koppeln mit Gerätecodes („Beitrittscodes für Geräte“)
 
 - **Anlegen:**
-  - Unter Einstellungen → _Geräte_ legt ein MANAGER ein Gerät an: Name, Stationen, Grundstufe, Höchstrolle, ob
+  - Unter Verwaltung → _Geräte_ legt ein MANAGER ein Gerät an: Name, Stationen, Grundstufe, Höchstrolle, ob
     Bediener Pflicht sind, Sperrzeit.
   - Die Seite zeigt einen **Gerätecode** `K7Q2-M9XD` (Crockford-Base32, ca. 40 Bit, ohne verwechselbare Zeichen) und
     einen QR-Code auf `/geraet?code=…`.
@@ -394,8 +394,9 @@ SSE ist normales HTTP und läuft durch dieselben Proxys wie heute.
 - **Verwaltung im Gerätemodus:** Mit MANAGER-Bediener sind die Inhaltsseiten erreichbar (Abschnitt 4.4), alle anderen
   zeigen „Bitte persönlich anmelden“.
 - **Verwaltung (persönlich):**
-  - Einstellungen → _Geräte_ (Liste, Anlegen mit Code, Konfiguration, Widerruf), _Profile_, _Stationen_, Gerätestandards
-    der Bar (Sperrzeit, PIN-Länge, Personen zuordnen)
+  - Verwaltung, Gruppe „Bar-Betrieb“: _Stationen_, _Geräte_ (Liste, Anlegen mit Code, Konfiguration, Widerruf,
+    Gerätestandards der Bar: Sperrzeit, PIN-Länge, Personen zuordnen), _Profile_ (seit der Prüfung nicht mehr unter
+    Einstellungen)
   - Karten-Editor: Stationen je Gruppe
   - Profil-Menü: _Mein Bar-Profil_
 - **Plan-Anzeige:** „x von y Geräten“, Limit-Dialog beim Koppeln.

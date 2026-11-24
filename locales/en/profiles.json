@@ -25,6 +25,7 @@
     "pinMismatch": "The two entries do not match."
   },
   "manage": {
+    "intro": "Staff and members who sign in on the bar devices with a PIN.",
     "title": "Profiles",
     "description": "People who sign in on the bar devices with a PIN. Staff without an account have bar rights only and are no members. Members create their own profile under “My bar profile”.",
     "add": "Create profile",
