@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BackupImportSchema, findBackupReferenceIssues, type BackupImportData } from '@lib/backup/backupSchema';
+import { loadBuiltInTemplate } from '@lib/templates/builtIn';
 import {
   dropExistingCards,
   findExistingMatches,
   findUnknownSelectionIds,
+  localizeTemplateTags,
   normalizeTemplateName,
   pivotTemplateLocale,
   selectTemplateContent,
@@ -137,6 +139,73 @@ describe('pivotTemplateLocale', () => {
   it('is a no-op for the same language', () => {
     const data = template();
     expect(pivotTemplateLocale(data, 'de', 'de')).toBe(data);
+  });
+});
+
+describe('localizeTemplateTags', () => {
+  function tagged(): BackupImportData {
+    return BackupImportSchema.parse({
+      tagDefinitions: [
+        { tag: 'fresh', label: { de: 'Frisch', en: 'Fresh' } },
+        { tag: 'alcohol-free', label: { de: 'Alkoholfrei', en: 'Alcohol-free' } },
+        { tag: 'gin', label: { de: 'Gin', en: 'Gin' } },
+        { tag: 'bitter', label: { de: 'Bitter', en: 'Bitter' } },
+        { tag: 'bitters', label: { de: 'Bitter', en: 'Bitters' } },
+        { tag: 'english-only', label: { en: 'English only' } },
+      ],
+      ingredient: [{ id: 'in-gin', name: 'Gin', tags: ['gin', 'bitters'] }],
+      cocktailRecipe: [{ id: 'c-1', name: 'Test', tags: ['fresh', 'alcohol-free', 'undefined-tag', 'english-only'] }],
+      guestMenus: [
+        {
+          id: 'm-1',
+          name: 'Karte',
+          draft: {
+            outputs: { web: { filters: { custom: [{ id: 'f', label: { de: 'Ohne' }, tags: ['alcohol-free'] }] } } },
+            sections: [{ source: { kind: 'rule', tags: ['fresh', 'x'] } }],
+          },
+          published: { outputs: { web: { filters: { custom: [{ id: 'f', label: { de: 'Ohne' }, tags: ['alcohol-free'] }] } } } },
+        },
+      ],
+    });
+  }
+
+  it('renames tags to their label in the target language and follows the rename everywhere', () => {
+    const result = localizeTemplateTags(tagged(), 'de');
+    expect(result.cocktailRecipe[0]!.tags).toEqual(['frisch', 'alkoholfrei', 'undefined-tag', 'english-only']);
+    // `bitters` would collide with `bitter` and keeps its key; `gin` is the same in both languages.
+    expect(result.ingredient[0]!.tags).toEqual(['gin', 'bitters']);
+    expect(result.tagDefinitions!.map((row) => row.tag)).toEqual(['frisch', 'alkoholfrei', 'gin', 'bitter', 'bitters', 'english-only']);
+    // Labels stay, so guests in other languages keep their translation.
+    expect(result.tagDefinitions![0]!.label).toEqual({ de: 'Frisch', en: 'Fresh' });
+    const draft = result.guestMenus![0]!.draft as {
+      outputs: { web: { filters: { custom: Array<{ tags: string[] }> } } };
+      sections: Array<{ source: { tags: string[] } }>;
+    };
+    expect(draft.outputs.web.filters.custom[0]!.tags).toEqual(['alkoholfrei']);
+    expect(draft.sections[0]!.source.tags).toEqual(['frisch', 'x']);
+    expect((result.guestMenus![0]!.published as typeof draft).outputs.web.filters.custom[0]!.tags).toEqual(['alkoholfrei']);
+    expect(findBackupReferenceIssues(result)).toEqual([]);
+  });
+
+  it('keeps tags whose label already matches (English demo)', () => {
+    const data = tagged();
+    const result = localizeTemplateTags(data, 'en');
+    expect(result.cocktailRecipe[0]!.tags).toEqual(['fresh', 'alcohol-free', 'undefined-tag', 'english only']);
+    expect(localizeTemplateTags(BackupImportSchema.parse({}), 'de').tagDefinitions ?? []).toEqual([]);
+  });
+
+  it('gives the German demo German tags', () => {
+    const data = BackupImportSchema.parse(loadBuiltInTemplate('demo').backup);
+    const result = localizeTemplateTags(data, 'de');
+    const tags = new Set([...result.cocktailRecipe, ...result.ingredient].flatMap((row) => row.tags));
+    for (const english of ['fresh', 'herbal', 'classic', 'summer', 'highball', 'juice', 'syrup', 'mixer', 'herbs', 'alcohol-free'])
+      expect(tags).not.toContain(english);
+    for (const german of ['frisch', 'kräuterig', 'klassiker', 'sommer', 'longdrink', 'saft', 'sirup', 'filler', 'kräuter', 'alkoholfrei'])
+      expect(tags).toContain(german);
+    // Every tag in use still has its definition (labels, category, colour).
+    const defined = new Set(result.tagDefinitions!.map((row) => row.tag));
+    for (const tag of tags) expect(defined).toContain(tag);
+    expect(JSON.stringify(result.guestMenus)).not.toContain('"alcohol-free"');
   });
 });
 

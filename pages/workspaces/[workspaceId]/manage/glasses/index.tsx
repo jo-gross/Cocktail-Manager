@@ -7,7 +7,7 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'react-i18next';
 import { UserContext } from '@lib/context/UserContextProvider';
-import DefaultGlassIcon from '../../../../../components/DefaultGlassIcon';
+import DefaultGlassIcon, { GLASS_IMAGE_TILE_CLASS } from '../../../../../components/DefaultGlassIcon';
 import { FaChevronDown, FaFileDownload, FaFileUpload, FaPlus } from 'react-icons/fa';
 import ListSearchField from '../../../../../components/ListSearchField';
 import { GlassModel } from '../../../../../models/GlassModel';
@@ -302,7 +302,12 @@ const ManageGlassesOverviewPage: NextPageWithPullToRefresh = () => {
                         onImageClick={() => modalContext.openModal(<ImageModal image={glass.imageUrl ?? ''} />)}
                         className="[&>div]:rounded-[30%]"
                       >
-                        <AvatarImage src={glass.imageUrl ?? ''} alt={t('entity:singular.glass')} altComponent={<DefaultGlassIcon />} />
+                        <AvatarImage
+                          src={glass.imageUrl ?? ''}
+                          alt={t('entity:singular.glass')}
+                          altComponent={<DefaultGlassIcon />}
+                          className={GLASS_IMAGE_TILE_CLASS}
+                        />
                       </TableImageCell>
                       <TableCell>
                         <EntityNameLink className="font-bold" href={canEdit ? `/workspaces/${workspaceId}/manage/glasses/${glass.id}` : undefined}>

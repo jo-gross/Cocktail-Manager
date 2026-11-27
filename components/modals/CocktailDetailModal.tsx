@@ -26,11 +26,12 @@ import StatisticActions from '../StatisticActions';
 import { toInteger } from 'lodash';
 import { FaArrowRotateLeft } from 'react-icons/fa6';
 import { alertService } from '@lib/alertService';
-import '../../lib/NumberUtils';
+import { numberLocale } from '../../lib/NumberUtils';
 import CocktailExportOptionsModal, { CocktailExportOptions } from './CocktailExportOptionsModal';
 import { AuditLogHistoryModal } from './AuditLogHistoryModal';
 import { alertApiV1Error, apiV1Mutate } from '@lib/network/apiV1';
 import { emitCocktailAvailabilityChanged, isCocktailUnavailable } from '@lib/cocktails/availability';
+import { GLASS_IMAGE_TILE_CLASS } from '@components/DefaultGlassIcon';
 
 interface CocktailDetailModalProps {
   cocktailId: string;
@@ -304,6 +305,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                           modalContext.openModal(<ImageModal image={`/api/v1/workspaces/${workspaceId}/glasses/${loadedCocktail.glass?.id}/image`} />)
                         }
                         alt={t('cocktail:glassImageAlt', { name: loadedCocktail.glass?.name })}
+                        className={GLASS_IMAGE_TILE_CLASS}
                       />
                     </div>
                   </div>
@@ -317,7 +319,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                     {amountAdjustment != 100 && (
                       <Badge variant="secondary" outline size="sm">
                         {t('cocktail:amountBadge')}
-                        {amountAdjustment.toLocaleString(undefined, {
+                        {amountAdjustment.toLocaleString(numberLocale(), {
                           minimumFractionDigits: 0,
                           maximumFractionDigits: 0,
                         })}{' '}
@@ -340,7 +342,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                               className={`flex flex-row gap-2 pl-3 ${stepIngredient.optional ? 'italic' : ''}`}
                             >
                               <div className={'font-bold'}>
-                                {((stepIngredient.amount ?? 0) * (amountAdjustment / 100))?.toLocaleString(undefined, {
+                                {((stepIngredient.amount ?? 0) * (amountAdjustment / 100))?.toLocaleString(numberLocale(), {
                                   minimumFractionDigits: 0,
                                   maximumFractionDigits: 2,
                                 })}
@@ -409,7 +411,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                               return `${step.ingredients
                                 .sort((a, b) => a.ingredientNumber - b.ingredientNumber)
                                 .map((stepIngredient) => {
-                                  return `- ${((stepIngredient.amount ?? 0) * (amountAdjustment / 100))?.toLocaleString(undefined, {
+                                  return `- ${((stepIngredient.amount ?? 0) * (amountAdjustment / 100))?.toLocaleString(numberLocale(), {
                                     minimumFractionDigits: 0,
                                     maximumFractionDigits: 2,
                                   })} ${userContext.getTranslation(stepIngredient.unit?.name ?? '')} ${stepIngredient.ingredient?.shortName ?? stepIngredient.ingredient?.name}${stepIngredient.optional ? `(${t('common:optionalLower')})` : ''}`;
@@ -492,7 +494,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                       {ratingsLoading ? (
                         <Loading />
                       ) : (cocktailRatings ?? []).length > 0 ? (
-                        (cocktailRatings.reduce((acc, rating) => acc + rating.rating, 0) / cocktailRatings.length).toLocaleString(undefined, {
+                        (cocktailRatings.reduce((acc, rating) => acc + rating.rating, 0) / cocktailRatings.length).toLocaleString(numberLocale(), {
                           minimumFractionDigits: 1,
                           maximumFractionDigits: 1,
                         })

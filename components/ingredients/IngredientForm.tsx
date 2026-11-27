@@ -35,6 +35,7 @@ import { z } from 'zod';
 import { zodFormikValidate } from '@lib/forms/zodFormikValidate';
 import { IngredientGuestInfoFields, parseOptionalPercent, type IngredientGuestInfoFormValues } from '@components/guest-info/GuestInfoFormFields';
 import { ADDITIVES, ALLERGEN_SOURCES, ALLERGENS } from '@lib/guest-info/constants';
+import { numberLocale } from '@lib/NumberUtils';
 
 function createIngredientFormSchema(requiredMessage: string, imageNotCroppedMessage: string, abvRangeMessage: string) {
   return z
@@ -310,7 +311,7 @@ export function IngredientForm(props: IngredientFormProps) {
         const priceError = visibleFieldError(formik, 'price');
         const tagsError = typeof formik.errors.tags === 'string' ? formik.errors.tags : undefined;
         const unitName = (unitId: string) => userContext.getTranslation(allUnits.find((unit) => unit.id == unitId)?.name ?? 'N/A');
-        const formatVolume = (volume: number) => volume.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+        const formatVolume = (volume: number) => volume.toLocaleString(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: 2 });
         const volumeSuggestions = _.uniqBy(
           defaultConversions
             .filter((conversion) => values.units.map((u) => u.unitId).includes(conversion.fromUnitId))
@@ -540,9 +541,7 @@ export function IngredientForm(props: IngredientFormProps) {
                               {formatVolume(unit.volume)} {unitName(unit.unitId)}
                             </span>
                             <span className="text-sm text-base-content/70 tabular-nums">
-                              {values.price != undefined && typeof values.price === 'number'
-                                ? (values.price / unit.volume).toFixed(2).replace(/\D00(?=\D*$)/, '')
-                                : '-'}{' '}
+                              {values.price != undefined && typeof values.price === 'number' ? (values.price / unit.volume).formatPriceEfficent() : '-'}{' '}
                               {t('common:euroPerUnit', { unit: unitName(unit.unitId) })}
                             </span>
                             <Button
@@ -640,7 +639,7 @@ export function IngredientForm(props: IngredientFormProps) {
                               onClick={() => pushUnit(suggestion)}
                             >
                               <FaPlus aria-hidden />
-                              {suggestion.volume.toFixed(2).replace(/\D00(?=\D*$)/, '')} {unitName(suggestion.unitId)}
+                              {formatVolume(suggestion.volume)} {unitName(suggestion.unitId)}
                             </Button>
                           ))}
                         </div>

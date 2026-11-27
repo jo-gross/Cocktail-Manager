@@ -16,7 +16,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import type { IncomingMessage } from 'http';
 import bcrypt from 'bcrypt';
-import { getClientIp, TokenBucketRateLimiter } from '@lib/http/rateLimit';
+import { clientNetworkKey, getClientIp, TokenBucketRateLimiter } from '@lib/http/rateLimit';
 
 export const ACCESS_CODE_MIN_LENGTH = 4;
 export const ACCESS_CODE_MAX_LENGTH = 12;
@@ -260,7 +260,10 @@ export function appendUnlockQuery(path: string, params: Record<string, string>):
 
 // ---------------------------------------------------------------------------
 // Attempt rate limits
-// - per IP + menu: 5 attempts per minute (see `TRUST_PROXY` for the client IP)
+// - per IP + menu: 5 attempts per minute (see `TRUST_PROXY` for the client IP).
+//   IPv6 clients count by their /64 (`clientNetworkKey`): one connection gets
+//   a whole /64 and could otherwise pick a fresh address for every attempt.
+//   Trade-off: all clients in one /64 (e.g. one guest Wi-Fi) share the budget.
 // - per menu (any IP): 30 failed attempts per 10 minutes, so rotating IPs
 //   doesn't help brute forcing a short code. Guests with a valid cookie are
 //   not affected; new guests see the lockout message until it refills.
@@ -298,7 +301,7 @@ export function takeUnlockAttempt(
 ): { allowed: boolean; retryAfterSeconds: number } {
   const menuState = failureLimiter.peek(`unlock-failures:${menuId}`, now);
   if (!menuState.allowed) return menuState;
-  return limiter.take(`unlock:${menuId}:${getClientIp(req)}`, now);
+  return limiter.take(`unlock:${menuId}:${clientNetworkKey(getClientIp(req))}`, now);
 }
 
 /** Counts a wrong code against the per-menu budget. */

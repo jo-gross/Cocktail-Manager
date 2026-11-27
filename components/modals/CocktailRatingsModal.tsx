@@ -13,6 +13,7 @@ import type { RatingDto } from '@lib/schemas/ratings';
 import AddCocktailRatingModal from './AddCocktailRatingModal';
 import { formatDate, formatDateTime } from '@lib/DateUtils';
 import { Button, Input } from '@components/ui';
+import { numberLocale } from '@lib/NumberUtils';
 
 interface CocktailRatingModalProps {
   cocktailId: string;
@@ -70,7 +71,7 @@ export default function CocktailRatingsModal(props: CocktailRatingModalProps) {
       <div className={'flex flex-row items-center gap-1 text-2xl font-bold'}>
         {props.cocktailName} -{' '}
         {cocktailRatings.length > 0
-          ? avgRating.toLocaleString(undefined, {
+          ? avgRating.toLocaleString(numberLocale(), {
               minimumFractionDigits: 1,
               maximumFractionDigits: 1,
             })

@@ -12,7 +12,7 @@ import { Loading } from '../Loading';
 import { BsSearch } from 'react-icons/bs';
 import { FaMinus, FaPlus, FaReply, FaTabletAlt, FaTrash } from 'react-icons/fa';
 import AvatarImage from '../AvatarImage';
-import DefaultGlassIcon from '../DefaultGlassIcon';
+import DefaultGlassIcon, { GLASS_IMAGE_TILE_CLASS } from '../DefaultGlassIcon';
 import { ModalContext } from '@lib/context/ModalContextProvider';
 import { QueueTargetSelect } from '@components/queue/QueueTargetSelect';
 import { useQueueTarget } from '@components/queue/useQueueTarget';
@@ -543,11 +543,16 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
                                 className="flex flex-col items-center gap-2 rounded-lg border border-base-300 bg-base-100/60 p-2 text-center text-xs transition hover:cursor-pointer hover:border-primary hover:bg-base-100"
                                 onClick={() => addReturnedGlass(glass)}
                               >
-                                <div className="h-16 w-16 overflow-hidden rounded-full bg-base-300">
+                                <div className={`h-16 w-16 overflow-hidden rounded-full ${glass.hasImage ? GLASS_IMAGE_TILE_CLASS : 'bg-base-300'}`}>
                                   {!glass.hasImage ? (
                                     <DefaultGlassIcon />
                                   ) : (
-                                    <AvatarImage src={glass.imageUrl ?? ''} alt={glass.name} altComponent={<DefaultGlassIcon />} />
+                                    <AvatarImage
+                                      src={glass.imageUrl ?? ''}
+                                      alt={glass.name}
+                                      altComponent={<DefaultGlassIcon />}
+                                      className={GLASS_IMAGE_TILE_CLASS}
+                                    />
                                   )}
                                 </div>
                                 <span className="max-w-[4rem] text-center text-xs break-words">{glass.name}</span>
@@ -713,7 +718,7 @@ export const OrderView = React.memo(function OrderView({ cocktailCards, workspac
                                   )}
                                 </TableCell>
                                 <TableCell className="text-nowrap">
-                                  {item.type === 'cocktail' && item.amount > 0 ? (item.price * item.amount).formatPrice() : '0.00'} €
+                                  {item.type === 'cocktail' && item.amount > 0 ? (item.price * item.amount).formatPrice() : (0).formatPrice()} €
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex flex-col gap-1">

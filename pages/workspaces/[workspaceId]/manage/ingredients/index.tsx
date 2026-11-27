@@ -16,7 +16,7 @@ import { fetchIngredients } from '@lib/network/ingredients';
 import ImageModal from '../../../../../components/modals/ImageModal';
 import { alertService } from '@lib/alertService';
 import EntityImportModal from '../../../../../components/modals/EntityImportModal';
-import '../../../../../lib/NumberUtils';
+import { formatNumber } from '../../../../../lib/NumberUtils';
 import { NextPageWithPullToRefresh } from '../../../../../types/next';
 import { normalizeString } from '@lib/StringUtils';
 import {
@@ -367,7 +367,7 @@ const IngredientsOverviewPage: NextPageWithPullToRefresh = () => {
                       <TableCell className={''}>
                         {ingredient.volumes.map((volume) => (
                           <div key={`ingredient-${ingredient.id}-volume-unit-${volume.id}`} className={'whitespace-nowrap'}>
-                            {volume.volume.toFixed(2).replace(/\D00(?=\D*$)/, '')} {userContext.getTranslation(volume.unit.name)}
+                            {formatNumber(volume.volume, { maximumFractionDigits: 2 })} {userContext.getTranslation(volume.unit.name)}
                           </div>
                         ))}
                       </TableCell>

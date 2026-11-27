@@ -33,6 +33,7 @@ import { toIntlLocale } from '@lib/i18n/format';
 import { alertApiV1Error, apiV1FetchSafe } from '@lib/network/apiV1';
 import { fetchAdvancedStatistics, listCocktailStatistics, mutateAdvancedStatisticsSet } from '@lib/network/statistics';
 import { fetchWorkspaceSettingsSafe } from '@lib/network/workspaces';
+import { formatNumber, formatPercent } from '@lib/NumberUtils';
 import {
   Badge,
   Button,
@@ -1627,7 +1628,7 @@ const StatisticsAdvancedPage = () => {
                                         <p className="mb-2 text-sm font-semibold text-base-content">{label}</p>
                                         <div className="space-y-1">
                                           {filteredPayload.map((entry: { value: number; dataKey: string }, index: number) => {
-                                            const percentage = total > 0 ? ((entry.value / total) * 100).toFixed(1) : '0';
+                                            const percentage = total > 0 ? formatPercent((entry.value / total) * 100) : formatPercent(0);
                                             const entryColor = groupedChartColors.get(entry.dataKey) || '#000';
                                             return (
                                               <div key={index} className="flex items-center justify-between gap-4">
@@ -1718,7 +1719,7 @@ const StatisticsAdvancedPage = () => {
                           />
                           <StatCard
                             title={t('statistics:avgPerActiveHour')}
-                            value={(cocktailDetailData?.avgPerActiveHour ?? 0).toFixed(1)}
+                            value={formatNumber(cocktailDetailData?.avgPerActiveHour ?? 0, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
                             desc={t('statistics:perHour')}
                             loading={cocktailDetailLoading}
                           />
@@ -1828,7 +1829,7 @@ const StatisticsAdvancedPage = () => {
                               />
                               <StatCard
                                 title={t('statistics:share')}
-                                value={`${(cocktailDetailSetData?.kpis?.percentage ?? 0).toFixed(1)}%`}
+                                value={`${formatPercent(cocktailDetailSetData?.kpis?.percentage ?? 0)}%`}
                                 loading={cocktailDetailSetLoading}
                               />
                             </div>
@@ -2088,7 +2089,7 @@ const StatisticsAdvancedPage = () => {
                       />
                       <StatCard
                         title={t('statistics:share')}
-                        value={setDetailData.kpis.cocktailPercentageAll !== undefined ? `${setDetailData.kpis.cocktailPercentageAll.toFixed(1)}%` : '-'}
+                        value={setDetailData.kpis.cocktailPercentageAll !== undefined ? `${formatPercent(setDetailData.kpis.cocktailPercentageAll)}%` : '-'}
                         desc={
                           setDetailData.kpis.cocktailCount && setDetailData.kpis.totalCocktailsInWorkspace
                             ? t('manage:statistics.ofAllCocktails', {
@@ -2106,7 +2107,7 @@ const StatisticsAdvancedPage = () => {
                         desc={
                           setDetailData.kpis.totalRevenue !== undefined && setDetailData.kpis.totalRevenue > 0
                             ? t('manage:statistics.ofTotalRevenue', {
-                                percent: (((setDetailData.kpis.revenue || 0) / setDetailData.kpis.totalRevenue) * 100).toFixed(1),
+                                percent: formatPercent(((setDetailData.kpis.revenue || 0) / setDetailData.kpis.totalRevenue) * 100),
                               })
                             : undefined
                         }

@@ -17,6 +17,7 @@ import { CardGroupItem } from './CardGroupItem';
 import { DragHandle } from './CardEditorToolbar';
 import { CardEditorGroup, CardEditorViewMode } from './types';
 import { groupDragId, itemDragId } from './useCardEditorDnD';
+import '@lib/NumberUtils';
 
 interface CocktailCardGroupError {
   name?: string;
@@ -159,7 +160,9 @@ export function CardGroupSection({
     <Collapse open={!collapsed} arrow className="rounded-xl">
       <CollapseTitle className="text-center text-2xl font-bold" onClick={() => setCollapsed(!collapsed)}>
         {group.name || t('group')}
-        {group.groupPrice != undefined ? ` - ${t('common:customPriceLabel', { price: group.groupPrice })}` : ''}
+        {group.groupPrice != undefined
+          ? ` - ${t('common:customPriceLabel', { price: Number.isFinite(Number(group.groupPrice)) ? Number(group.groupPrice).formatPriceEfficent() : group.groupPrice })}`
+          : ''}
       </CollapseTitle>
       <CollapseContent>
         <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>

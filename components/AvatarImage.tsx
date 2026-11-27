@@ -6,6 +6,8 @@ interface AvatarImageProps {
   alt: string;
   altComponent?: React.ReactNode;
   onClick?: () => void;
+  /** Extra classes of the rounded frame (e.g. a background for transparent images). */
+  className?: string;
 }
 
 export default function AvatarImage(props: AvatarImageProps) {
@@ -14,7 +16,10 @@ export default function AvatarImage(props: AvatarImageProps) {
   return error ? (
     props.altComponent
   ) : (
-    <div className={`relative h-full w-full overflow-hidden rounded-[30%] ${props.onClick ? 'cursor-pointer' : ''}`} onClick={props.onClick}>
+    <div
+      className={`relative h-full w-full overflow-hidden rounded-[30%] ${props.onClick ? 'cursor-pointer' : ''} ${props.className ?? ''}`}
+      onClick={props.onClick}
+    >
       <div className="absolute inset-0 z-0">
         <Image
           onError={() => {

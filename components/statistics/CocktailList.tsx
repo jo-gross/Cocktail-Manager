@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { FaEye, FaEyeSlash } from 'react-icons/fa';
 import '@lib/StringUtils';
 import { Button, Card, CardBody, Input, Loading, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '@components/ui';
+import { formatPercent } from '@lib/NumberUtils';
 
 interface CocktailListItem {
   cocktailId: string;
@@ -125,7 +126,7 @@ export function CocktailList({ items, selectedId, onSelect, hiddenIds = new Set(
                     </TableCell>
                     <TableCell className="font-semibold">{item.name}</TableCell>
                     <TableCell>{item.count}</TableCell>
-                    <TableCell>{item.percentage.toFixed(1)}%</TableCell>
+                    <TableCell>{formatPercent(item.percentage)}%</TableCell>
                     <TableCell>
                       {onToggleHidden && (
                         <Button

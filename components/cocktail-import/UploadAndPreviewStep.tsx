@@ -6,6 +6,7 @@ import { toIntlLocale } from '@lib/i18n/format';
 import { FaUpload } from 'react-icons/fa';
 import { Alert, Button, Card, CardBody, Checkbox, Loading, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '@components/ui';
 import { reportPlanErrorResponse } from '@lib/entitlements/planEvents';
+import '@lib/NumberUtils';
 
 interface UploadAndPreviewStepProps {
   workspaceId: string;
@@ -178,7 +179,7 @@ export function UploadAndPreviewStep({ workspaceId, onComplete, onCancel }: Uplo
                       </TableCell>
                       <TableCell>{cocktail.name}</TableCell>
                       <TableCell>{glass?.name || '-'}</TableCell>
-                      <TableCell>{cocktail.price ? t('common:euroValue', { value: cocktail.price }) : '-'}</TableCell>
+                      <TableCell>{cocktail.price ? t('common:euroValue', { value: cocktail.price.formatPrice() }) : '-'}</TableCell>
                     </TableRow>
                   );
                 })}
