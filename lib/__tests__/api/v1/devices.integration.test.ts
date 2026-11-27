@@ -730,7 +730,7 @@ describe('management of devices and codes', () => {
     expect(created.headers['Cache-Control']).toBe('no-store');
     const result = dataOf<PairingCodeCreated>(created);
     expect(result.code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
-    expect(result.url).toBe(`https://bar.example/geraet?code=${result.code}`);
+    expect(result.url).toBe(`https://bar.example/geraet#code=${result.code}`);
     expect(result.qrSvg).toMatch(/^<svg[^>]*xmlns="http:\/\/www.w3.org\/2000\/svg"/);
     expect(result.pairingCode).toMatchObject({
       maxUses: 1,
@@ -761,7 +761,7 @@ describe('management of devices and codes', () => {
     const plain = dataOf<PairingCodeCreated>(
       await callAs(manager, devicesApi.pairingCodesHandler, { method: 'POST', query, body: { device: { name: 'Kasse' } } }),
     );
-    expect(plain.url).toBe(`http://localhost:3000/geraet?code=${plain.code}`);
+    expect(plain.url).toBe(`http://localhost:3000/geraet#code=${plain.code}`);
   });
 
   it('validates codes: stations of the bar, up to 50 devices and 24 hours, at most 50 open codes', async () => {

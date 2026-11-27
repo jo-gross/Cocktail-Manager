@@ -240,9 +240,14 @@ Code: `lib/devices/lifetime.ts` (pure), `lib/devices/deviceAuth.ts`.
   forgiving: case does not matter, `O` reads as `0`, `I` and `L` as `1`, hyphens and spaces are ignored.
 - **Storage:** an HMAC-SHA256 of the normalised code, keyed with `BETTER_AUTH_SECRET` and the domain separator
   `device-pairing-code:v1`, so a database dump alone does not reveal a valid code. The code is shown exactly once: in the
-  answer of `POST devices/pairing-codes` (`Cache-Control: no-store`) with the pairing link `/geraet?code=XXXX-XXXX` and its
+  answer of `POST devices/pairing-codes` (`Cache-Control: no-store`) with the pairing link `/geraet#code=XXXX-XXXX` and its
   QR code (SVG, rendered on the server). The link uses the origin of the manager's browser (`Origin`), else the public URL
   of the app.
+- **The code stays out of logs and caches:** it sits in the fragment of the link, which the browser never sends, so it
+  appears in no request line, `Referer` or proxy log. `/geraet` reads it from `location.hash` (and, for QR codes printed
+  before, from `?code=`), fills the field and removes it from the address bar and the history entry at once
+  (`history.replaceState`). `/geraet` is answered with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, and
+  the service worker never caches it (`network-only`).
 - **Validity:** single use and 15 minutes by default. Codes for several devices allow 2–50 pairings within up to
   24 hours (default 60 minutes); each pairing creates its own device named `"<name> <n>"`, so their names have at most
   57 characters.
@@ -512,9 +517,11 @@ next to the switch.
   entries of a device are those of its operator while attributed, else those the device queued or makes, and in both
   cases those queued for the device. Entries of unknown origin (from before the upgrade, or added with the master key)
   show no badge; only the grouping by origin lists them, under "Unbekannt".
-- **Deleting bookings:** booking deletions of persons are not audited (as before devices). A deletion on a device is:
-  `deleteCocktailStatistic` writes a `CocktailStatisticItem` `DELETE` entry with the deleted row while it runs in a device
-  request, so it names the member, the device and, while attributed, the profile.
+- **Deleting bookings:** every deletion is audited: `deleteCocktailStatistic` writes a `CocktailStatisticItem` `DELETE`
+  entry with the deleted row in the same transaction. Persons and API keys (their creator) are named as `user`, the
+  master key as none; on a device the entry names the member, the device and, while attributed, the profile. Before
+  this, only deletions on a device were audited. The app shows these entries nowhere yet; they are in
+  `GET audit-logs?entityType=CocktailStatisticItem`.
 - **Bookings:** `deviceId` on the statistic row; the DTO carries `device: { id, name }` only for bookings of a device and
   `profile: { id, name }` only for attributed bookings. "Buchungs-Logs" shows the profile (with its device), the device
   or the person. The logs search also matches device and profile names. Device mode shows no evaluations of persons.
@@ -610,7 +617,7 @@ backup either, so their device and profile references never leave the instance.
   10 minutes without interaction the bar view closes dialogs and returns to the active card.
 - **Offline:** the bar data cache of the service worker is allowed for devices (`GET /api/device` is cached like the
   session lookup). Unpairing and revocation clear it.
-- **Pairing UI:** "Als Bar-Gerät anmelden" on the start page, `/geraet` (also `/geraet?code=…` from the QR code; a
+- **Pairing UI:** "Als Bar-Gerät anmelden" on the start page, `/geraet` (also `/geraet#code=…` from the QR code; a
   signed-in person is signed out after pairing), and "Dieses Gerät einrichten" on the devices page (Verwaltung →
   Geräte).
 
@@ -658,7 +665,8 @@ device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln"
 
 ## Tests
 
-- Unit: `lib/devices/__tests__/` (code normalisation, generation and HMAC, device tokens, tier ordering, effective
+- Unit: `lib/devices/__tests__/` (code normalisation, generation and HMAC, the pairing link with the code in the
+  fragment and `/geraet` taking it from the fragment or an older query and removing it from the address, device tokens, tier ordering, effective
   access and operator roles, end conditions of operator sessions, lifetime, cookie attributes and the same-origin check,
   schemas, client mapping and routes with operators (the devices and profiles pages refused, the stations open), the
   load path of `AuthBoundary` with and without the hint, with operators and when device mode ends, leaving device mode
@@ -684,7 +692,7 @@ device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln"
   lockouts, parallel attempts; reset ends sessions; auto-lock with the bar default and the device's value; 12-hour
   maximum; member removed or leaving; archived profiles; revoked devices; effective roles and `manage`; writes of member
   operators attributed to the member with device and profile in the audit; booking deletions of MANAGER operators audited
-  the same way, those of persons not; attribution off and on for queue, bookings,
+  the same way, those of persons without the device; attribution off and on for queue, bookings,
   "heute aus" and audit; management and own profiles; the ADMIN rule of the device defaults; ended sessions deleted at
   once without attribution, also when it is switched off by a setting or a backup import, and kept with their reason
   for 90 days with it; device defaults notifying every device of the bar; the `operator`

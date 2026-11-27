@@ -387,8 +387,16 @@ export function ManageColumn(props: ManageColumnProps) {
   return (
     <td>
       <div className={'flex items-center justify-end'}>
-        <Button ref={buttonRef} type="button" variant="ghost" size="sm" onClick={handleToggleDropdown}>
-          <FaEllipsisV />
+        <Button
+          ref={buttonRef}
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={handleToggleDropdown}
+          aria-label={t('common:moreActionsFor', { name: props.name })}
+          aria-expanded={isDropdownOpen}
+        >
+          <FaEllipsisV aria-hidden />
         </Button>
         {dropdownMenu}
       </div>

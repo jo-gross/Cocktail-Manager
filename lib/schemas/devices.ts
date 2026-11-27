@@ -221,7 +221,7 @@ export type PairingCodeCreateInput = z.infer<typeof PairingCodeCreateSchema>;
 export const PairingCodeCreatedSchema = z
   .object({
     code: z.string().openapi({ description: 'The code (`XXXX-XXXX`). Shown only in this answer; the server keeps an HMAC.', example: 'K7Q2-M9XD' }),
-    url: z.string().openapi({ description: 'Pairing page with the code (`/geraet?code=…`), absolute when the public URL is known.' }),
+    url: z.string().openapi({ description: 'Pairing page with the code in the fragment (`/geraet#code=…`), absolute when the public URL is known.' }),
     qrSvg: z.string().openapi({ description: 'QR code of `url` as SVG markup.' }),
     pairingCode: PairingCodeDtoSchema,
   })

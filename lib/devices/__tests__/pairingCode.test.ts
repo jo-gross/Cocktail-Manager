@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PAIRING_CODE_ALPHABET, formatPairingCode, generatePairingCode, normalizePairingCode, pairingPath } from '@lib/devices/pairingCode';
+import { PAIRING_CODE_ALPHABET, formatPairingCode, generatePairingCode, normalizePairingCode, pairingPath, takePairingCode } from '@lib/devices/pairingCode';
 import { hashDeviceToken, hashPairingCode, isDeviceTokenShape, newDeviceToken, newPairingCode } from '@lib/devices/secrets';
 
 describe('normalizePairingCode', () => {
@@ -41,7 +41,24 @@ describe('generatePairingCode', () => {
 
   it('links the pairing page with the display form', () => {
     expect(formatPairingCode('K7Q2M9XD')).toBe('K7Q2-M9XD');
-    expect(pairingPath('K7Q2M9XD')).toBe('/geraet?code=K7Q2-M9XD');
+    expect(pairingPath('K7Q2M9XD')).toBe('/geraet#code=K7Q2-M9XD');
+  });
+
+  it('reads the code from the fragment, or from the query of older QR codes, and removes it', () => {
+    expect(takePairingCode('https://bar.example/geraet#code=K7Q2-M9XD')).toEqual({ code: 'K7Q2-M9XD', rest: '/geraet' });
+    expect(takePairingCode('https://bar.example/geraet?code=K7Q2-M9XD')).toEqual({ code: 'K7Q2-M9XD', rest: '/geraet' });
+    expect(takePairingCode(pairingPath('K7Q2M9XD'))).toEqual({ code: 'K7Q2-M9XD', rest: '/geraet' });
+    // The fragment wins; both are removed, other parameters stay.
+    expect(takePairingCode('/geraet?code=AAAA-AAAA&lang=de#code=K7Q2-M9XD&x=1')).toEqual({ code: 'K7Q2-M9XD', rest: '/geraet?lang=de#x=1' });
+    // An empty code is still removed.
+    expect(takePairingCode('/geraet#code=')).toEqual({ code: '', rest: '/geraet' });
+    expect(takePairingCode('/geraet?code=%4B7Q2-M9XD')).toEqual({ code: 'K7Q2-M9XD', rest: '/geraet' });
+    expect(takePairingCode('/geraet?code=' + 'A'.repeat(100))!.code).toHaveLength(64);
+  });
+
+  it('leaves links without a code alone', () => {
+    expect(takePairingCode('https://bar.example/geraet')).toBeNull();
+    expect(takePairingCode('/geraet?lang=de#top')).toBeNull();
   });
 });
 

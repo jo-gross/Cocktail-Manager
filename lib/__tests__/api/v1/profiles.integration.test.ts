@@ -701,12 +701,13 @@ describe('effective role of operators', () => {
     expect(await auditOf(second)).toEqual([expect.objectContaining({ userId: manager.user.id, deviceId: device.id, profileId: profile.id })]);
     expectStatus(await callAs(caller, logsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: second } }), 404);
 
-    // Deletions of persons stay unaudited, as before devices; staff operators (bar rights) may not delete.
+    // Staff operators (bar rights) may not delete; the member's own deletion is audited without the device.
     const third = await book();
     const staff = operatorOf(device, await signedIn(device, (await seedProfile(workspaceId, { name: 'Aushilfe' })).id));
     expectStatus(await callAs(staff, logsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: third } }), 403);
-    expectStatus(await callAs(manager, logsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: third } }), 200);
     expect(await auditOf(third)).toEqual([]);
+    expectStatus(await callAs(manager, logsItemHandler, { method: 'DELETE', query: { ...query, cocktailStatisticId: third } }), 200);
+    expect(await auditOf(third)).toEqual([expect.objectContaining({ action: 'DELETE', userId: manager.user.id, deviceId: null, profileId: null })]);
   });
 });
 

@@ -240,6 +240,44 @@ describe('statistics hardening', () => {
       expect(result.status).toBe(404);
     }
     expect(await prisma.cocktailStatisticItem.count({ where: { id: statB.id } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { entityType: 'CocktailStatisticItem' } })).toBe(0);
+  });
+
+  it('audits every booking deletion: persons, API keys (as their creator) and the master key (no user)', async () => {
+    const { a, contentA } = await setupPair();
+    const workspaceId = a.workspace.id;
+    const manager = roleUser(a, 'MANAGER');
+    // API keys act as their creator, who must be an ADMIN or OWNER of the bar.
+    const owner = roleUser(a, 'OWNER');
+    const key = await seedApiKey(workspaceId, owner.user.id, ['STATISTICS_DELETE']);
+    const auditOf = (id: string) => prisma.auditLog.findMany({ where: { workspaceId, entityType: 'CocktailStatisticItem', entityId: id } });
+
+    const cases: { caller: Parameters<typeof callAs>[0]; handler: typeof logsItemHandler; userId: string | null }[] = [
+      { caller: manager, handler: logsItemHandler, userId: manager.user.id },
+      { caller: manager, handler: cocktailsItemHandler, userId: manager.user.id },
+      { caller: { apiKeyJwt: key.jwt }, handler: logsItemHandler, userId: owner.user.id },
+      { caller: 'master', handler: cocktailsItemHandler, userId: null },
+    ];
+    for (const { caller, handler, userId } of cases) {
+      const booking = await seedStatistic(workspaceId, contentA.cocktail.id);
+      const result = await callAs(caller, handler, { method: 'DELETE', query: { workspaceId, cocktailStatisticId: booking.id } });
+      expect(result.status).toBe(200);
+      expect(await prisma.cocktailStatisticItem.count({ where: { id: booking.id } })).toBe(0);
+      expect(await auditOf(booking.id)).toEqual([
+        expect.objectContaining({
+          action: 'DELETE',
+          userId,
+          deviceId: null,
+          profileId: null,
+          snapshot: expect.objectContaining({ id: booking.id, cocktailId: contentA.cocktail.id, workspaceId }),
+        }),
+      ]);
+    }
+
+    // A missing booking answers 404 and writes nothing.
+    const gone = await callAs(manager, logsItemHandler, { method: 'DELETE', query: { workspaceId, cocktailStatisticId: 'missing' } });
+    expect(gone.status).toBe(404);
+    expect(await prisma.auditLog.count({ where: { workspaceId, entityType: 'CocktailStatisticItem' } })).toBe(cases.length);
   });
 
   it('bounds pagination and validates dates', async () => {

@@ -18,7 +18,7 @@ function displayCode(input: string): string {
 }
 
 /**
- * "Als Bar-Gerät anmelden": pairs this browser with a device code (start page and `/geraet?code=…`). A signed-in
+ * "Als Bar-Gerät anmelden": pairs this browser with a device code (start page and `/geraet#code=…`). A signed-in
  * person is signed out after pairing, so the browser works as the device; the bar view opens afterwards.
  */
 export function DevicePairForm({ initialCode = '', autoFocus = false }: { initialCode?: string; autoFocus?: boolean }) {

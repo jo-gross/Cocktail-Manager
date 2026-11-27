@@ -161,7 +161,8 @@ Auch alle Routen, die bisher nur `withAuthentication` nutzen, bleiben gesperrt.
   - Unter Verwaltung → _Geräte_ legt ein MANAGER ein Gerät an: Name, Stationen, Grundstufe, Höchstrolle, ob
     Bediener Pflicht sind, Sperrzeit.
   - Die Seite zeigt einen **Gerätecode** `K7Q2-M9XD` (Crockford-Base32, ca. 40 Bit, ohne verwechselbare Zeichen) und
-    einen QR-Code auf `/geraet?code=…`.
+    einen QR-Code auf `/geraet#code=…` (der Code im Fragment, nie in Request-Zeilen und Logs; ältere QR-Codes mit
+    `?code=…` gelten weiter).
 - **Gültigkeit:**
   - Standard: 15 Minuten, einmalig.
   - Option „Mehrere Geräte“: bis 24 Stunden, höchstens N Kopplungen. Jede Kopplung erzeugt ein eigenes Gerät nach der
@@ -467,6 +468,8 @@ Service-Tresen Bestellungen auf, sie erscheinen auf den Tablets der Bar.
   - Die Queue-Liste antwortet mit `Cache-Control: private, no-cache` und einem ETag.
   - Die Instanz-API meldet `usage.devices`, ohne Geräte als `0`.
   - Der Master-Key listet in `GET /api/v1/me` auch die neuen Rechte.
+  - Löschen von Buchungen wird jetzt immer im Audit vermerkt (`CocktailStatisticItem`, `DELETE`), auch durch
+    Personen, API-Keys und den Master-Key.
 
   Das Bestellziel (§8.3) ist keine Ausnahme: Ohne Stationen und Geräte zeigt die App kein „Für“ und sendet kein Ziel, und
   Queue-Einträge tragen `targetDevice` (wie `stationId`) nur, wenn es gesetzt ist.

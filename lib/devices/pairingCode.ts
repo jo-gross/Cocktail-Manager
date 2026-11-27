@@ -39,7 +39,27 @@ export function generatePairingCode(randomBytes: (length: number) => Uint8Array 
   return code;
 }
 
-/** Path of the pairing page for a code (QR codes link here). */
+/**
+ * Path of the pairing page for a code (QR codes link here). The code sits in the fragment, which the browser never
+ * sends: it stays out of request lines, `Referer` headers, proxy logs and the service worker's page cache.
+ */
 export function pairingPath(code: string): string {
-  return `/geraet?code=${encodeURIComponent(formatPairingCode(code))}`;
+  return `/geraet#code=${encodeURIComponent(formatPairingCode(code))}`;
+}
+
+/**
+ * The code of a pairing link and the link without it (to put into the address bar instead): from the fragment
+ * (`#code=…`), else from the query (`?code=…`, QR codes printed before the fragment). Both are removed; other
+ * parameters stay. `null` when the link carries no code.
+ */
+export function takePairingCode(href: string): { code: string; rest: string } | null {
+  const url = new URL(href, 'http://localhost');
+  const fragment = new URLSearchParams(url.hash.replace(/^#/, ''));
+  if (!fragment.has('code') && !url.searchParams.has('code')) return null;
+  const code = (fragment.get('code') || url.searchParams.get('code') || '').slice(0, 64);
+  fragment.delete('code');
+  url.searchParams.delete('code');
+  const search = url.searchParams.toString();
+  const hash = fragment.toString();
+  return { code, rest: `${url.pathname}${search ? `?${search}` : ''}${hash ? `#${hash}` : ''}` };
 }

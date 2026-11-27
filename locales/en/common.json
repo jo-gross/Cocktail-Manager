@@ -45,6 +45,8 @@
   "note": "Note",
   "description": "Description",
   "actions": "Actions",
+  "moreActions": "More actions",
+  "moreActionsFor": "More actions for {{name}}",
   "preview": "Preview",
   "export": "Export",
   "import": "Import",

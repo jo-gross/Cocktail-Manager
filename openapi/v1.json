@@ -6138,7 +6138,7 @@
           },
           "url": {
             "type": "string",
-            "description": "Pairing page with the code (`/geraet?code=…`), absolute when the public URL is known."
+            "description": "Pairing page with the code in the fragment (`/geraet#code=…`), absolute when the public URL is known."
           },
           "qrSvg": {
             "type": "string",

@@ -33,6 +33,13 @@ describe('classifySwRequest', () => {
     expect(classify('/api/public/images/my-bar/cocktail/c1')).toBe('network-only');
   });
 
+  it('never keeps the device pairing page (older QR codes carry the code in the query)', () => {
+    expect(classify('/geraet', { mode: 'navigate' })).toBe('network-only');
+    expect(classify('/geraet?code=K7Q2-M9XD', { mode: 'navigate' })).toBe('network-only');
+    expect(classify('/geraet/other', { mode: 'navigate' })).toBe('page');
+    expect(classify('/geraet', { sameOrigin: false, origin: 'https://other.example.com', mode: 'navigate' })).toBe('page');
+  });
+
   it('leaves the live event stream to the browser (never intercepted)', () => {
     expect(classify('/api/v1/workspaces/ws1/events')).toBe('bypass');
     expect(classify('/api/v1/workspaces/ws1/events?x=1')).toBe('bypass');

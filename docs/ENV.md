@@ -323,3 +323,18 @@ For runtime configuration changes:
 - In production, consider using secret management services (e.g., Docker secrets, Kubernetes secrets, AWS Secrets Manager)
 - For authentication-related security notes, see [Authentication Methods](AUTH.md)
 - Rotating `BETTER_AUTH_SECRET` also invalidates open bar device pairing codes (they are stored as an HMAC keyed with it); paired devices keep working
+
+### Response headers
+
+The app sets these itself (`next.config.mjs`); a reverse proxy does not need to add them. If yours adds its own
+`X-Frame-Options` or `Content-Security-Policy`, leave the two framable routes below out.
+
+| Header | Where |
+| --- | --- |
+| `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` | every route |
+| `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'` | every route except `/m/*` and `/signage`: no other site may show the app in a frame (clickjacking) |
+| none of the two above | `/m/*` (public guest menus; bars may embed them on their website, the page sends `frame-ancestors *`) and `/signage` (the monitor view, shown by signage players, often in a frame) |
+| `Referrer-Policy: no-referrer`, `Cache-Control: no-store` | `/geraet` (device pairing; QR codes printed before carry the code in the query) |
+
+Responses with their own `Content-Security-Policy` (images, the guest menu print preview) replace the framing CSP and
+keep `X-Frame-Options`.
