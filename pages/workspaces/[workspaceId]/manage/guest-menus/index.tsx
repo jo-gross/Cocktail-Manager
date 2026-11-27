@@ -38,7 +38,7 @@ async function copy(text: string, message: string) {
 
 function GuestMenusPage() {
   const router = useRouter();
-  const { t, i18n } = useTranslation(['guestMenu', 'nav']);
+  const { t, i18n } = useTranslation(['guestMenu', 'nav', 'common']);
   const workspaceId = router.query.workspaceId as string | undefined;
   const userContext = useContext(UserContext);
   const modalContext = useContext(ModalContext);
@@ -307,7 +307,7 @@ function GuestMenusPage() {
                       </Button>
                     </Link>
                     <Dropdown align="end">
-                      <Button type="button" size="sm" variant="ghost" shape="square" aria-label={t('guestMenu:list.more')}>
+                      <Button type="button" size="sm" variant="ghost" shape="square" aria-label={t('common:moreActionsFor', { name: menu.name })}>
                         <FaEllipsisV />
                       </Button>
                       <DropdownContent className="w-60">

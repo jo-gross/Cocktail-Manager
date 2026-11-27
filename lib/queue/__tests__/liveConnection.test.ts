@@ -87,6 +87,18 @@ describe('startLiveQueue', () => {
     flaky.stop();
   });
 
+  it('polls when the server refuses the stream (429 TOO_MANY_STREAMS, 503 STREAM_CAPACITY_REACHED) and tries again later', () => {
+    // A browser's EventSource closes on any answer other than 200 and reports one error.
+    const { sources, refresh } = setup();
+    sources[0].fail(true);
+    expect(sources[0].closed).toBe(true);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(2 * QUEUE_POLL_INTERVAL_MS);
+    expect(refresh).toHaveBeenCalledTimes(4);
+    vi.advanceTimersByTime(QUEUE_STREAM_RETRY_MS);
+    expect(sources).toHaveLength(2);
+  });
+
   it('retries the stream about every 60 s with jitter and stops polling once it delivers', () => {
     const { sources, refresh, apply } = setup(0); // jitter 0 → 0.8 × 60 s
     sources[0].fail(true);

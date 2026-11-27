@@ -23,6 +23,18 @@ export function getRequestApiKeyPermissions(req: IncomingMessage): RequestApiKey
   return apiKeyAuth.get(req) ?? null;
 }
 
+const sessionIds = new WeakMap<IncomingMessage, string>();
+
+/** The Better Auth session (`Session.id`) a personal request was authenticated with (set by `withWorkspaceSession`). */
+export function setRequestSessionId(req: IncomingMessage, sessionId: string): void {
+  sessionIds.set(req, sessionId);
+}
+
+/** The personal session of `req`, or `null` for API keys, the master key and devices. */
+export function getRequestSessionId(req: IncomingMessage): string | null {
+  return sessionIds.get(req) ?? null;
+}
+
 /** Synthetic user id the instance master key acts as (no User row exists). */
 export const MASTER_API_KEY_USER_ID = 'master-api-key';
 

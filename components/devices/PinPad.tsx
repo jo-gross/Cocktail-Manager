@@ -13,6 +13,10 @@ interface PinPadProps {
   /** Seconds until a lock (of the profile or the whole device) ends; the pad is disabled meanwhile. */
   lockedForSeconds: number | null;
   lockScope: 'profile' | 'device' | null;
+  /** The profile is locked until a manager unlocks it (no countdown); the pad is disabled. */
+  hardLocked?: boolean;
+  /** The profile needs a new PIN of this many digits before it signs in on a device (MANAGER members). */
+  pinUpdateLength?: number | null;
   busy: boolean;
   onSubmit: (pin: string) => void;
   onBack: () => void;
@@ -24,10 +28,10 @@ const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
  * PIN entry with big digits for touch screens. The entered digits show as dots only; nothing tells how long the PIN
  * is. A hardware keyboard works as well (digits, Backspace, Enter).
  */
-export function PinPad({ profile, wrong, lockedForSeconds, lockScope, busy, onSubmit, onBack }: PinPadProps) {
+export function PinPad({ profile, wrong, lockedForSeconds, lockScope, hardLocked = false, pinUpdateLength = null, busy, onSubmit, onBack }: PinPadProps) {
   const { t } = useTranslation(['devices', 'common']);
   const [pin, setPin] = useState('');
-  const locked = lockedForSeconds !== null;
+  const locked = lockedForSeconds !== null || hardLocked || pinUpdateLength !== null;
   const disabled = locked || busy;
 
   const press = (digit: string) => setPin((current) => (current.length < PIN_MAX_LENGTH ? current + digit : current));
@@ -69,14 +73,24 @@ export function PinPad({ profile, wrong, lockedForSeconds, lockScope, busy, onSu
         )}
       </div>
 
-      {locked ? (
+      {lockedForSeconds !== null && lockScope === 'device' ? (
         <Alert variant="warning" className="w-full">
           <FaLock aria-hidden />
-          <span>
-            {lockScope === 'device'
-              ? t('devices:operator.deviceLocked', { time: formatCountdown(lockedForSeconds) })
-              : t('devices:operator.profileLocked', { time: formatCountdown(lockedForSeconds) })}
-          </span>
+          <span>{t('devices:operator.deviceLocked', { time: formatCountdown(lockedForSeconds) })}</span>
+        </Alert>
+      ) : hardLocked ? (
+        <Alert variant="warning" className="w-full" data-testid="pin-hard-locked">
+          <FaLock aria-hidden />
+          <span>{t('devices:operator.hardLockedHint')}</span>
+        </Alert>
+      ) : lockedForSeconds !== null ? (
+        <Alert variant="warning" className="w-full">
+          <FaLock aria-hidden />
+          <span>{t('devices:operator.profileLocked', { time: formatCountdown(lockedForSeconds) })}</span>
+        </Alert>
+      ) : pinUpdateLength !== null ? (
+        <Alert variant="info" className="w-full" data-testid="pin-update-required">
+          <span>{t('devices:operator.pinUpdateRequired', { count: pinUpdateLength })}</span>
         </Alert>
       ) : wrong ? (
         <Alert variant="error" className="w-full">

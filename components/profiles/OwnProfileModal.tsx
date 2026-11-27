@@ -5,7 +5,9 @@ import { ModalContext } from '@lib/context/ModalContextProvider';
 import { UserContext } from '@lib/context/UserContextProvider';
 import { alertApiV1Error } from '@lib/network/apiV1';
 import { getOwnProfile, removeOwnProfile, setOwnProfile } from '@lib/network/profiles';
+import { Role } from '@generated/prisma/client';
 import { MAX_PROFILE_NAME_LENGTH } from '@lib/profiles/config';
+import { MANAGER_MIN_PIN_LENGTH } from '@lib/profiles/pin';
 import type { StationColor } from '@lib/stations/palette';
 import type { OwnProfileDto } from '@lib/schemas/profiles';
 import { Alert, Button, FormControl, Input, Label, LabelText, Loading } from '@components/ui';
@@ -13,7 +15,8 @@ import { EMPTY_PIN, PinFields, pinProblem, ProfileColorPicker, profileColor, typ
 
 /**
  * "Mein Bar-Profil": the member's own profile in this bar, to sign in on its bar devices with a PIN. On a device the
- * member acts with their role, at most MANAGER. Setting a new PIN ends the profile's sessions on every device.
+ * member acts with their role, at most MANAGER. Setting a new PIN ends the profile's sessions on every device and lifts
+ * its PIN locks. A member with MANAGER or above needs a PIN of at least 6 digits (the form explains why).
  */
 export function OwnProfileModal({ workspaceId }: { workspaceId: string }) {
   const { t } = useTranslation(['profiles', 'common']);
@@ -47,7 +50,8 @@ export function OwnProfileModal({ workspaceId }: { workspaceId: string }) {
   if (failed) return <Alert variant="error">{t('profiles:own.loadError')}</Alert>;
   if (!own) return <Loading />;
 
-  const needsPin = !own.profile || own.profile.archived;
+  // A MANAGER member whose PIN is too short for the devices sets a new one with the next save.
+  const needsPin = !own.profile || own.profile.archived || own.profile.pinUpdateRequired;
   const name = displayName.trim();
   const valid = name.length > 0 && name.length <= MAX_PROFILE_NAME_LENGTH && pinProblem(pin, own.minPinLength, !needsPin) === null;
 
@@ -90,7 +94,12 @@ export function OwnProfileModal({ workspaceId }: { workspaceId: string }) {
       <div className="text-2xl font-bold">{t('profiles:own.title')}</div>
       <p className="text-sm text-base-content/70">{t('profiles:own.intro', { workspace: userContext.workspace?.name ?? '' })}</p>
       {own.profile?.archived ? <Alert variant="info">{t('profiles:own.archived')}</Alert> : null}
-      {own.profile?.lockedUntil ? <Alert variant="warning">{t('profiles:own.locked')}</Alert> : null}
+      {own.profile?.hardLocked ? (
+        <Alert variant="warning">{t('profiles:own.hardLocked')}</Alert>
+      ) : own.profile?.lockedUntil ? (
+        <Alert variant="warning">{t('profiles:own.locked')}</Alert>
+      ) : null}
+      {own.profile?.pinUpdateRequired ? <Alert variant="warning">{t('profiles:own.pinUpdateRequired', { count: own.minPinLength })}</Alert> : null}
 
       <FormControl>
         <Label htmlFor="own-profile-name">
@@ -102,6 +111,11 @@ export function OwnProfileModal({ workspaceId }: { workspaceId: string }) {
         <div className="font-semibold">{t('profiles:form.color')}</div>
         <ProfileColorPicker name="own-profile-color" label={t('profiles:form.color')} value={color} onChange={setColor} />
       </FormControl>
+      {userContext.isUserPermitted(Role.MANAGER) ? (
+        <p className="text-sm text-base-content/70" data-testid="own-profile-manager-rule">
+          {t('profiles:own.managerPinRule', { count: Math.max(own.minPinLength, MANAGER_MIN_PIN_LENGTH) })}
+        </p>
+      ) : null}
       <PinFields idPrefix="own-profile" value={pin} minLength={own.minPinLength} optional={!needsPin} onChange={setPin} />
 
       <div className="flex flex-wrap justify-between gap-2">

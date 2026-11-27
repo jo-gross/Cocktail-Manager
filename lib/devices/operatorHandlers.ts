@@ -17,12 +17,13 @@ import { workspaceAccessError } from '@lib/entitlements/guards';
 import { withStatusExemption } from '@lib/entitlements/statusGate';
 import { isLockActive, lockSecondsLeft } from '@lib/profiles/lockout';
 import { OPERATOR_MAX_SESSION_MS } from '@lib/profiles/config';
+import { MANAGER_MIN_PIN_LENGTH } from '@lib/profiles/pin';
 import { endOperatorSession } from '@lib/profiles/lifecycle';
 import { OperatorSignInSchema, type DeviceProfilesDto } from '@lib/schemas/devices';
 import { authenticateDevice, type AuthenticatedDevice } from './deviceAuth';
 import { loadDeviceProfiles } from './deviceProfiles';
 import { loadDeviceSession, operatorDto } from './handlers';
-import { clearOperatorCookie, OPERATOR_COOKIE, serializeOperatorCookie } from './operatorCookie';
+import { clearOperatorCookie, OPERATOR_COOKIE, OPERATOR_ENDED_HEADER, serializeOperatorCookie } from './operatorCookie';
 import { pruneOperatorSessionsPeriodically } from './operatorRetention';
 import { authenticateOperator, recordOperatorActivity } from './operatorSession';
 import { attemptPin } from './pinAttempt';
@@ -51,7 +52,15 @@ function sendLocked(res: NextApiResponse, code: 'PROFILE_LOCKED' | 'DEVICE_PIN_L
   res.setHeader('Retry-After', String(retryAfterSeconds));
   const message =
     code === 'PROFILE_LOCKED' ? 'The profile is locked after too many wrong PINs' : 'PIN entry on this device is locked after too many wrong PINs';
-  return sendFail(res, 429, code, message, { retryAfterSeconds });
+  return sendFail(res, 429, code, message, { retryAfterSeconds, hardLocked: false });
+}
+
+/** Locked until a manager unlocks it: no `Retry-After`, waiting does not help. */
+function sendHardLocked(res: NextApiResponse) {
+  return sendFail(res, 429, 'PROFILE_LOCKED', 'The profile is locked after too many wrong PINs until a manager unlocks it', {
+    retryAfterSeconds: null,
+    hardLocked: true,
+  });
 }
 
 async function listProfiles(req: NextApiRequest, res: NextApiResponse) {
@@ -67,7 +76,8 @@ async function listProfiles(req: NextApiRequest, res: NextApiResponse) {
       id: profile.id,
       name: profile.displayName,
       color: profile.color,
-      lockedForSeconds: isLockActive(profile.lockedUntil, now) ? lockSecondsLeft(profile.lockedUntil, now) : null,
+      lockedForSeconds: !profile.pinHardLockedAt && isLockActive(profile.lockedUntil, now) ? lockSecondsLeft(profile.lockedUntil, now) : null,
+      hardLocked: profile.pinHardLockedAt !== null,
     })),
     deviceLockedForSeconds: isLockActive(device.pinLockedUntil, now) ? lockSecondsLeft(device.pinLockedUntil, now) : null,
   };
@@ -88,11 +98,24 @@ async function signIn(req: NextApiRequest, res: NextApiResponse) {
   const result = await attemptPin(device, parsed.data.profileId, parsed.data.pin, now);
   if (result.kind === 'wrongPin') return sendFail(res, 400, 'PIN_INVALID', 'The PIN is wrong');
   if (result.kind === 'profileLocked') return sendLocked(res, 'PROFILE_LOCKED', result.lockedUntil, now);
+  if (result.kind === 'profileHardLocked') return sendHardLocked(res);
   if (result.kind === 'deviceLocked') return sendLocked(res, 'DEVICE_PIN_LOCKED', result.lockedUntil, now);
+  if (result.kind === 'pinUpdateRequired') {
+    return sendFail(
+      res,
+      403,
+      'PIN_UPDATE_REQUIRED',
+      `This profile needs a new PIN of at least ${MANAGER_MIN_PIN_LENGTH} digits (set it under "Mein Bar-Profil")`,
+      {
+        minPinLength: MANAGER_MIN_PIN_LENGTH,
+      },
+    );
+  }
 
   appendSetCookie(res, serializeOperatorCookie(result.token, OPERATOR_MAX_SESSION_MS / 1000, isSecureRequest(req)));
   await pruneOperatorSessionsPeriodically(now.getTime());
   const lookup = await authenticateOperator({ headers: { cookie: `${OPERATOR_COOKIE}=${result.token}` } }, device, now);
+  if (lookup.kind === 'active') res.setHeader(OPERATOR_ENDED_HEADER, 'active');
   return sendOk(res, await loadDeviceSession(device, lookup.kind === 'active' ? lookup.active : null));
 }
 

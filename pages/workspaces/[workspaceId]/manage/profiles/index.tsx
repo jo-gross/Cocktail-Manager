@@ -152,7 +152,11 @@ function ProfilesPage() {
                                 {t('profiles:manage.archivedBadge')}
                               </Badge>
                             ) : null}
-                            {profile.lockedUntil ? (
+                            {profile.hardLocked ? (
+                              <Badge variant="warning" size="sm" data-testid="profile-hard-locked">
+                                {t('profiles:manage.hardLocked')}
+                              </Badge>
+                            ) : profile.lockedUntil ? (
                               <Badge variant="warning" size="sm">
                                 {t('profiles:manage.lockedUntil', { date: formatDateTimeShort(new Date(profile.lockedUntil)) })}
                               </Badge>
@@ -182,7 +186,7 @@ function ProfilesPage() {
                           ) : null}
                         </div>
                         <div className="flex shrink-0 flex-wrap gap-2">
-                          {profile.lockedUntil ? (
+                          {profile.lockedUntil || profile.hardLocked ? (
                             <Button
                               type="button"
                               variant="outline"

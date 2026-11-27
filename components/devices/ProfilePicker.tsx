@@ -9,6 +9,7 @@ import { Alert, Button, Loading } from '@components/ui';
 import { tintedSurface } from '@lib/stations/palette';
 import { formatCountdown, useTicker } from './countdown';
 import { PinPad } from './PinPad';
+import { MANAGER_MIN_PIN_LENGTH } from '@lib/profiles/pin';
 
 interface ProfilePickerProps {
   session: DeviceSessionDto;
@@ -25,9 +26,19 @@ function retryAfterSeconds(error: ApiV1RequestError): number {
   return typeof value === 'number' ? value : 60;
 }
 
+function isHardLock(error: ApiV1RequestError): boolean {
+  return (error.issues as { hardLocked?: unknown } | undefined)?.hardLocked === true;
+}
+
+function requiredLength(error: ApiV1RequestError): number {
+  const value = (error.issues as { minPinLength?: unknown } | undefined)?.minPinLength;
+  return typeof value === 'number' ? value : MANAGER_MIN_PIN_LENGTH;
+}
+
 /**
  * Profile picker of a bar device (full screen, large touch targets): the profiles of the bar shown on this device as
- * tiles, then the PIN pad. Shows the PIN locks of profiles and of the device with a countdown. Without a required
+ * tiles, then the PIN pad. Shows the PIN locks of profiles and of the device with a countdown (a profile locked until a
+ * manager unlocks it without one), and a profile that needs a new PIN first. Without a required
  * operator the device can go on anonymously; with one it can still be looked at ("Nur ansehen").
  */
 export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
@@ -40,6 +51,10 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
   const [busy, setBusy] = useState(false);
   const [profileLocks, setProfileLocks] = useState<Record<string, Lock>>({});
   const [deviceLock, setDeviceLock] = useState<Lock | null>(null);
+  /** Profiles locked until a manager unlocks them. */
+  const [hardLocks, setHardLocks] = useState<Record<string, true>>({});
+  /** Profiles that need a new PIN of this many digits first (MANAGER members with a shorter one). */
+  const [pinUpdates, setPinUpdates] = useState<Record<string, number>>({});
   const now = useTicker(deviceLock !== null || Object.keys(profileLocks).length > 0);
 
   const load = useCallback(async () => {
@@ -56,6 +71,7 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
           ),
         ),
       );
+      setHardLocks(Object.fromEntries(result.profiles.flatMap((profile) => (profile.hardLocked ? [[profile.id, true] as const] : []))));
     } catch (error) {
       console.error('ProfilePicker -> fetchDeviceProfiles', error);
       setFailed(true);
@@ -78,8 +94,12 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
       await userContext.signInOperator(selected.id, pin);
       onClose();
     } catch (error) {
-      if (error instanceof ApiV1RequestError && error.code === 'PROFILE_LOCKED') {
+      if (error instanceof ApiV1RequestError && error.code === 'PROFILE_LOCKED' && isHardLock(error)) {
+        setHardLocks((locks) => ({ ...locks, [selected.id]: true }));
+      } else if (error instanceof ApiV1RequestError && error.code === 'PROFILE_LOCKED') {
         setProfileLocks((locks) => ({ ...locks, [selected.id]: lockFrom(retryAfterSeconds(error), 'profile', Date.now())! }));
+      } else if (error instanceof ApiV1RequestError && error.code === 'PIN_UPDATE_REQUIRED') {
+        setPinUpdates((updates) => ({ ...updates, [selected.id]: requiredLength(error) }));
       } else if (error instanceof ApiV1RequestError && error.code === 'DEVICE_PIN_LOCKED') {
         setDeviceLock(lockFrom(retryAfterSeconds(error), 'device', Date.now()));
       } else if (error instanceof ApiV1RequestError && error.code === 'PIN_INVALID') {
@@ -144,6 +164,8 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
             wrong={wrong}
             lockedForSeconds={secondsLeft(activeLock)}
             lockScope={secondsLeft(activeLock) === null ? null : activeLock!.scope}
+            hardLocked={hardLocks[selected.id] === true}
+            pinUpdateLength={pinUpdates[selected.id] ?? null}
             busy={busy}
             onSubmit={(pin) => void submit(pin)}
             onBack={() => {
@@ -168,6 +190,7 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
             <ul className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
               {list.profiles.map((profile) => {
                 const locked = secondsLeft(profileLocks[profile.id]);
+                const hardLocked = hardLocks[profile.id] === true;
                 return (
                   <li key={profile.id}>
                     <button
@@ -180,7 +203,12 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
                       }}
                     >
                       <span className="line-clamp-2 text-xl font-semibold break-words">{profile.name}</span>
-                      {locked !== null ? (
+                      {hardLocked ? (
+                        <span className="flex items-center gap-1 text-sm text-warning" data-testid="profile-hard-locked">
+                          <FaLock aria-hidden />
+                          {t('devices:operator.hardLocked')}
+                        </span>
+                      ) : locked !== null ? (
                         <span className="flex items-center gap-1 text-sm text-warning">
                           <FaLock aria-hidden />
                           {t('devices:operator.lockedShort', { time: formatCountdown(locked) })}

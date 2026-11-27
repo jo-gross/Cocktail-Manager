@@ -5,6 +5,7 @@
 import { workspaceEventsApiDoc } from '@lib/schemas/events';
 import { defineApiHandlers } from '@lib/openapi/apiDoc';
 import { deviceStreamPrincipal, serveWorkspaceEventStream, sessionStreamPrincipal } from '@lib/events/stream';
+import { getRequestSessionId } from '@lib/http/requestAuth';
 
 export const workspaceEventsHandler = defineApiHandlers(workspaceEventsApiDoc.operations, {
   GET: ({ req, res, user, device, workspace }) =>
@@ -12,6 +13,6 @@ export const workspaceEventsHandler = defineApiHandlers(workspaceEventsApiDoc.op
       req,
       res,
       workspace.id,
-      device ? deviceStreamPrincipal(req, device.deviceId, workspace.id) : sessionStreamPrincipal(user.id, workspace.id),
+      device ? deviceStreamPrincipal(req, device.deviceId, workspace.id) : sessionStreamPrincipal(req, user.id, workspace.id, getRequestSessionId(req)),
     ),
 });

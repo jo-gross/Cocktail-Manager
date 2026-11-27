@@ -5,8 +5,9 @@
  *   profiles are listed read-only with their member; managers may only unlock them.
  * - Members keep their own profile ("Mein Bar-Profil", one per member and bar).
  *
- * PINs are hashed with bcrypt before the transaction and never returned; every change of a PIN raises `pinVersion`
- * and ends the profile's operator sessions. Every change is audited (never with a PIN or its hash) and notifies the
+ * PINs are hashed with bcrypt before the transaction and never returned (only their length is kept, for the 6-digit
+ * rule of MANAGER members); every change of a PIN raises `pinVersion`, lifts the profile's PIN locks and ends its
+ * operator sessions. Every change is audited (never with a PIN or its hash) and notifies the
  * `operator` topic, so devices reload their pickers and operators.
  */
 import prisma from '../../../prisma/prisma';
@@ -17,11 +18,11 @@ import { lockWorkspaceScope, runTx, type Db, type Tx } from '@lib/db/tx';
 import { ApiError } from '@lib/http/ApiError';
 import { actorUserId, type Actor } from '@lib/http/requestAuth';
 import { notifyOperatorEvent } from '@lib/events/notify';
-import { isLockActive } from '@lib/profiles/lockout';
+import { PROFILE_LOCK_RESET, PROFILE_LOCK_UNLOCKED, profileLock } from '@lib/profiles/lockout';
 import { archiveProfile, endProfileSessions, PROFILE_ENTITY } from '@lib/profiles/lifecycle';
 import { loadDeviceDefaults } from '@lib/profiles/defaults.server';
 import { hashPin } from '@lib/profiles/secrets';
-import { isValidPin } from '@lib/profiles/pin';
+import { isValidPin, pinUpdateRequired, requiredPinLength } from '@lib/profiles/pin';
 import {
   MAX_PROFILES,
   type OwnProfileDto,
@@ -42,6 +43,17 @@ type ProfileRow = Prisma.WorkspaceProfileGetPayload<{ include: typeof profileInc
 
 const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
+/** The timed PIN lock (null while there is none, or the profile is locked until a manager unlocks it) and the hard lock. */
+function lockFields(profile: Pick<ProfileRow, 'lockedUntil' | 'pinHardLockedAt'>, now: Date): { lockedUntil: string | null; hardLocked: boolean } {
+  const lock = profileLock(profile, now);
+  return { lockedUntil: lock?.kind === 'timed' ? lock.until.toISOString() : null, hardLocked: lock?.kind === 'hard' };
+}
+
+/** A new PIN: its length is noted, and the count, escalation and locks of the old one end with it. */
+function newPinData(pinHash: string, pin: string) {
+  return { pinHash, pinLength: pin.length, pinVersion: { increment: 1 }, ...PROFILE_LOCK_RESET };
+}
+
 function toProfileDto(profile: ProfileRow, now = new Date()): ProfileDto {
   return {
     id: profile.id,
@@ -51,7 +63,7 @@ function toProfileDto(profile: ProfileRow, now = new Date()): ProfileDto {
     member: profile.linkedUser ? { id: profile.linkedUser.id, name: profile.linkedUser.name } : null,
     stationIds: profile.stations.map((entry) => entry.stationId),
     archivedAt: iso(profile.archivedAt),
-    lockedUntil: isLockActive(profile.lockedUntil, now) ? profile.lockedUntil.toISOString() : null,
+    ...lockFields(profile, now),
     lastUsedAt: iso(profile.lastUsedAt),
     createdAt: profile.createdAt.toISOString(),
   };
@@ -133,6 +145,7 @@ export async function createProfile(workspace: Workspace, user: User, input: Pro
         displayName: input.displayName,
         color: input.color,
         pinHash,
+        pinLength: input.pin.length,
         stations: { create: stationIds.map((stationId) => ({ stationId })) },
       },
       select: { id: true },
@@ -186,7 +199,7 @@ export async function resetProfilePin(workspace: Workspace, user: User, profileI
     const now = new Date();
     const { pinVersion } = await tx.workspaceProfile.update({
       where: { id: profileId },
-      data: { pinHash, pinVersion: { increment: 1 }, failedAttempts: 0, lockedUntil: null },
+      data: newPinData(pinHash, pin),
       select: { pinVersion: true },
     });
     await endProfileSessions(tx, workspace.id, profileId, 'PIN_CHANGED', now);
@@ -203,8 +216,9 @@ export async function unlockProfile(workspace: Workspace, user: User, profileId:
   const updated = await runTx(async (tx) => {
     const profile = await requireProfile(tx, workspace.id, profileId);
     const now = new Date();
-    await tx.workspaceProfile.update({ where: { id: profileId }, data: { failedAttempts: 0, lockedUntil: null } });
-    if (isLockActive(profile.lockedUntil, now)) {
+    await tx.workspaceProfile.update({ where: { id: profileId }, data: PROFILE_LOCK_UNLOCKED });
+    const lock = profileLock(profile, now);
+    if (lock) {
       await createLog(
         tx,
         workspace.id,
@@ -212,10 +226,11 @@ export async function unlockProfile(workspace: Workspace, user: User, profileId:
         PROFILE_ENTITY,
         profileId,
         'UPDATE',
-        { displayName: profile.displayName, lockedUntil: iso(profile.lockedUntil) },
+        { displayName: profile.displayName, ...lockFields(profile, now) },
         {
           displayName: profile.displayName,
           lockedUntil: null,
+          hardLocked: false,
           reason: 'unlocked',
         },
       );
@@ -230,7 +245,8 @@ export async function unlockProfile(workspace: Workspace, user: User, profileId:
 // Own profile (members)
 // ---------------------------------------------------------------------------
 
-function toOwnProfileDto(profile: ProfileRow | null, minPinLength: number, now = new Date()): OwnProfileDto {
+/** `minPinLength` is the member's: the bar's, for MANAGER and above at least 6. */
+function toOwnProfileDto(profile: ProfileRow | null, minPinLength: number, memberRole: string | null, now = new Date()): OwnProfileDto {
   return {
     profile: profile
       ? {
@@ -238,7 +254,8 @@ function toOwnProfileDto(profile: ProfileRow | null, minPinLength: number, now =
           displayName: profile.displayName,
           color: profile.color,
           archived: profile.archivedAt !== null,
-          lockedUntil: isLockActive(profile.lockedUntil, now) ? profile.lockedUntil.toISOString() : null,
+          ...lockFields(profile, now),
+          pinUpdateRequired: pinUpdateRequired(profile, memberRole),
         }
       : null,
     minPinLength,
@@ -249,15 +266,25 @@ function findOwnProfile(db: Db, workspaceId: string, userId: string): Promise<Pr
   return db.workspaceProfile.findUnique({ where: { workspaceId_linkedUserId: { workspaceId, linkedUserId: userId } }, include: profileInclude });
 }
 
+/** The caller's role in the bar and the shortest PIN of their profile. */
+async function ownPinRule(workspaceId: string, userId: string): Promise<{ memberRole: string | null; minPinLength: number }> {
+  const [membership, defaults] = await Promise.all([
+    prisma.workspaceUser.findUnique({ where: { workspaceId_userId: { workspaceId, userId } }, select: { role: true } }),
+    loadDeviceDefaults(workspaceId),
+  ]);
+  const memberRole = membership?.role ?? null;
+  return { memberRole, minPinLength: requiredPinLength(defaults.minPinLength, memberRole) };
+}
+
 export async function getOwnProfile(workspace: Workspace, user: User): Promise<OwnProfileDto> {
-  const [profile, defaults] = await Promise.all([findOwnProfile(prisma, workspace.id, user.id), loadDeviceDefaults(workspace.id)]);
-  return toOwnProfileDto(profile, defaults.minPinLength);
+  const [profile, rule] = await Promise.all([findOwnProfile(prisma, workspace.id, user.id), ownPinRule(workspace.id, user.id)]);
+  return toOwnProfileDto(profile, rule.minPinLength, rule.memberRole);
 }
 
 export async function setOwnProfile(workspace: Workspace, user: User, input: OwnProfileUpdateInput): Promise<OwnProfileDto> {
-  const defaults = await loadDeviceDefaults(workspace.id);
-  if (input.pin !== undefined && !isValidPin(input.pin, defaults.minPinLength)) {
-    throw new ApiError(400, 'PIN_TOO_SHORT', `The PIN needs at least ${defaults.minPinLength} digits`);
+  const rule = await ownPinRule(workspace.id, user.id);
+  if (input.pin !== undefined && !isValidPin(input.pin, rule.minPinLength)) {
+    throw new ApiError(400, 'PIN_TOO_SHORT', `The PIN needs at least ${rule.minPinLength} digits`);
   }
   const pinHash = input.pin !== undefined ? await hashPin(input.pin) : null;
   const saved = await runTx(async (tx) => {
@@ -277,6 +304,7 @@ export async function setOwnProfile(workspace: Workspace, user: User, input: Own
           displayName: input.displayName,
           color: input.color,
           pinHash: pinHash!,
+          pinLength: input.pin!.length,
           isMemberProfile: true,
           linkedUserId: user.id,
         },
@@ -294,7 +322,7 @@ export async function setOwnProfile(workspace: Workspace, user: User, input: Own
         displayName: input.displayName,
         color: input.color,
         ...(before.archivedAt ? { archivedAt: null } : {}),
-        ...(pinHash ? { pinHash, pinVersion: { increment: 1 }, failedAttempts: 0, lockedUntil: null } : {}),
+        ...(pinHash ? newPinData(pinHash, input.pin!) : {}),
       },
     });
     if (pinHash) await endProfileSessions(tx, workspace.id, before.id, 'PIN_CHANGED', now);
@@ -312,7 +340,7 @@ export async function setOwnProfile(workspace: Workspace, user: User, input: Own
     await notifyOperatorEvent(tx, workspace.id, null);
     return after;
   });
-  return toOwnProfileDto(saved, defaults.minPinLength);
+  return toOwnProfileDto(saved, rule.minPinLength, rule.memberRole);
 }
 
 export async function removeOwnProfile(workspace: Workspace, user: User): Promise<{ count: number }> {

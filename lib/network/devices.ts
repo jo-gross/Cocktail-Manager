@@ -43,7 +43,9 @@ export function fetchDeviceProfiles(): Promise<DeviceProfilesDto> {
 
 /**
  * Signs a profile in on this device with its PIN; resolves the device with its new operator. Throws `ApiV1RequestError`
- * (`PIN_INVALID`, `PROFILE_LOCKED` and `DEVICE_PIN_LOCKED` with `issues.retryAfterSeconds`).
+ * (`PIN_INVALID`; `PROFILE_LOCKED` and `DEVICE_PIN_LOCKED` with `issues.retryAfterSeconds`, `PROFILE_LOCKED` with
+ * `issues.hardLocked: true` and no time when only a manager can unlock it; `PIN_UPDATE_REQUIRED` with
+ * `issues.minPinLength` when the profile needs a new PIN first).
  */
 export function signInOperator(profileId: string, pin: string): Promise<DeviceSessionDto> {
   return apiV1Mutate<DeviceSessionDto>('/api/device/operator', 'POST', { profileId, pin });

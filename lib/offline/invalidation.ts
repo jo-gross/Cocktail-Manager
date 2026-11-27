@@ -1,5 +1,6 @@
 import { cacheService, CacheStoreName } from './CacheService';
 import { SW_CACHE_NAMES, SW_LEGACY_CACHE_NAMES } from './swRouting';
+import { isDeviceModeCacheUrl } from './operatorCache';
 
 export interface OfflineCacheEntryRef {
   storeName: CacheStoreName;
@@ -48,4 +49,20 @@ export async function clearOfflineData(): Promise<void> {
     tasks.push(...[SW_CACHE_NAMES.api, SW_CACHE_NAMES.apiImages, SW_CACHE_NAMES.pages, ...SW_LEGACY_CACHE_NAMES].map((name) => caches.delete(name)));
   }
   await Promise.allSettled(tasks);
+}
+
+/**
+ * An operator session of this bar device ended (lock, timeout, switch, `event: operator`): drops the device's cached
+ * API answers of its bar, so nothing read for the operator stays offline (lib/offline/operatorCache.ts). The bar data
+ * in IndexedDB stays; the next online reads fill the cache again.
+ */
+export async function clearOperatorCache(workspaceId: string): Promise<void> {
+  if (typeof caches === 'undefined') return;
+  try {
+    const cache = await caches.open(SW_CACHE_NAMES.api);
+    const requests = await cache.keys();
+    await Promise.all(requests.filter((request) => isDeviceModeCacheUrl(new URL(request.url), workspaceId)).map((request) => cache.delete(request)));
+  } catch (error) {
+    console.error('clearOperatorCache', error);
+  }
 }

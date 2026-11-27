@@ -6,9 +6,10 @@ import { constants as HttpStatus } from 'http2';
 import { auth } from '@lib/auth';
 import { fail } from '@lib/http/responses';
 import { appendSetCookie, isSecureRequest, readCookie } from '@lib/http/cookies';
+import { isSameOriginRequest } from '@lib/http/sameOrigin';
 import { authenticateApiKey, checkMasterApiKey } from './jwtApiKeyMiddleware';
 import { hasPermission } from '@lib/permissions/apiKeyPermissions';
-import { MASTER_API_KEY_USER_ID, setRequestApiKeyPermissions, setRequestDevice } from '@lib/http/requestAuth';
+import { MASTER_API_KEY_USER_ID, setRequestApiKeyPermissions, setRequestDevice, setRequestSessionId } from '@lib/http/requestAuth';
 import { workspaceAccessError, type WorkspaceAccessVia } from '@lib/entitlements/guards';
 import { deviceTierAllows, effectiveDeviceRole, type DeviceTier } from '@lib/devices/access';
 import { runWithAuditAttribution } from '@lib/devices/auditAttribution';
@@ -103,7 +104,7 @@ async function getBetterAuthSession(req: NextApiRequest) {
   return null;
 }
 
-type SessionUserLookup = { kind: 'user'; user: User } | { kind: 'none' } | { kind: 'unknownUser' };
+type SessionUserLookup = { kind: 'user'; user: User; sessionId: string } | { kind: 'none' } | { kind: 'unknownUser' };
 
 /** The user of a valid personal session (`none` without a session, `unknownUser` when its user row is gone). */
 async function lookupSessionUser(req: NextApiRequest): Promise<SessionUserLookup> {
@@ -115,7 +116,7 @@ async function lookupSessionUser(req: NextApiRequest): Promise<SessionUserLookup
       id: session.user.id,
     },
   });
-  return userResult == null ? { kind: 'unknownUser' } : { kind: 'user', user: userResult };
+  return userResult == null ? { kind: 'unknownUser' } : { kind: 'user', user: userResult, sessionId: session.session.id };
 }
 
 /** Personal sessions only. Never reads the device cookie: bar devices get 401 like anonymous callers. */
@@ -136,7 +137,7 @@ export function withAuthentication(fn: (fnReq: NextApiRequest, fnRes: NextApiRes
 
 /**
  * Device branch (docs/DEVICES.md), reached only without a personal session and only for operations with a device
- * tier: the device must be active, paired with this workspace (else 403), and its operator (if one is signed in) is
+ * tier: writes must be same-origin (else 403), the device must be active, paired with this workspace (else 403), and its operator (if one is signed in) is
  * checked with every end condition. The effective tier and role of the device and its operator must reach the
  * operation's tier and its session roles (else 403); the plan gate runs with `via: 'device'` (feature `devices`,
  * workspace status).
@@ -146,6 +147,10 @@ export function withAuthentication(fn: (fnReq: NextApiRequest, fnRes: NextApiRes
  * written during the request also name the device (and the profile while the bar attributes profiles).
  */
 async function withDevice(req: NextApiRequest, res: NextApiResponse, workspaceId: string, tier: DeviceTier, allowedRoles: Role[], fn: WorkspaceHandler) {
+  // Devices are browsers only: their writes must come from the app itself (CSRF defence beyond `SameSite=Lax`).
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !isSameOriginRequest(req)) {
+    return authFail(res, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'Cross-origin requests are not allowed');
+  }
   const authenticated = await authenticateDevice(req);
   if (!authenticated) {
     return authFail(res, HttpStatus.HTTP_STATUS_UNAUTHORIZED, 'UNAUTHENTICATED', 'not authenticated');
@@ -163,6 +168,7 @@ async function withDevice(req: NextApiRequest, res: NextApiResponse, workspaceId
     res.setHeader(OPERATOR_ENDED_HEADER, 'ended');
   }
   const active = lookup.kind === 'active' ? lookup.active : null;
+  if (active) res.setHeader(OPERATOR_ENDED_HEADER, 'active');
   const principal = devicePrincipal(device, active?.operator);
   if (!deviceTierAllows(principal.access, tier) || !allowedRoles.includes(effectiveDeviceRole(principal.operator))) {
     return authFail(res, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'The device access does not allow this operation');
@@ -329,6 +335,8 @@ export function withWorkspaceSession(
     }
     if (await refusedByEntitlements(req, res, workspaceResult.id, 'session')) return;
 
+    // Long-lived responses (the event stream) re-check this session later.
+    setRequestSessionId(req, lookup.sessionId);
     return fn(req, res, user, asWorkspace(workspaceResult));
   };
 }

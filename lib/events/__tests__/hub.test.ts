@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { Client } from 'pg';
-import { WorkspaceEventHub, type EventStreamSink } from '../hub';
+import { DEFAULT_MAX_STREAMS, DEFAULT_MAX_STREAMS_PER_PRINCIPAL_TOTAL, streamLimitFromEnv, WorkspaceEventHub, type EventStreamSink } from '../hub';
 
 /** Stand-in for a `pg` client: records queries, never touches a database. */
 function fakeClientFactory() {
@@ -122,6 +122,69 @@ describe('WorkspaceEventHub', () => {
     if (second.ok) second.unregister();
     expect(hub.register(sink('w1', 'user:a')).ok).toBe(true);
     await hub.idle();
+  });
+
+  it('limits open streams per principal across all workspaces', async () => {
+    const { hub } = setup();
+    hub.configure({ maxStreamsPerPrincipalTotal: 3 });
+    const first = hub.register(sink('w1', 'user:a'));
+    expect(hub.register(sink('w2', 'user:a')).ok).toBe(true);
+    expect(hub.register(sink('w3', 'user:a')).ok).toBe(true);
+    expect(hub.register(sink('w4', 'user:a'))).toEqual({ ok: false, reason: 'TOO_MANY_STREAMS' });
+    // Other principals are not affected, and a closed stream makes room again.
+    expect(hub.register(sink('w4', 'device:d')).ok).toBe(true);
+    if (first.ok) first.unregister();
+    expect(hub.register(sink('w4', 'user:a')).ok).toBe(true);
+    expect(hub.streamCount()).toBe(4);
+    await hub.idle();
+  });
+
+  it('limits the open streams of the process', async () => {
+    const { hub } = setup();
+    hub.configure({ maxStreams: 2 });
+    const first = hub.register(sink('w1', 'user:a'));
+    expect(hub.register(sink('w2', 'user:b')).ok).toBe(true);
+    expect(hub.register(sink('w3', 'user:c'))).toEqual({ ok: false, reason: 'STREAM_CAPACITY_REACHED' });
+    if (first.ok) {
+      first.unregister();
+      first.unregister();
+    }
+    expect(hub.streamCount()).toBe(1);
+    expect(hub.register(sink('w3', 'user:c')).ok).toBe(true);
+    await hub.idle();
+  });
+
+  it('reads the limits from the environment, with defaults for missing or invalid values', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(streamLimitFromEnv('EVENT_STREAMS_MAX', DEFAULT_MAX_STREAMS, {})).toBe(2000);
+    expect(streamLimitFromEnv('EVENT_STREAMS_PER_PRINCIPAL', DEFAULT_MAX_STREAMS_PER_PRINCIPAL_TOTAL, {})).toBe(20);
+    expect(streamLimitFromEnv('EVENT_STREAMS_MAX', 2000, { EVENT_STREAMS_MAX: ' 500 ' })).toBe(500);
+    for (const value of ['0', '-1', 'many', '1.5']) expect(streamLimitFromEnv('EVENT_STREAMS_MAX', 2000, { EVENT_STREAMS_MAX: value }), value).toBe(2000);
+    expect(warn).toHaveBeenCalledTimes(4);
+    warn.mockRestore();
+  });
+
+  it('sends bar devices the device view of a state, from the same load', async () => {
+    const loader = vi.fn(async () => ({ who: 'user:u1' }));
+    const { clients, createClient } = fakeClientFactory();
+    void clients;
+    const hub = new WorkspaceEventHub({
+      loaders: { queue: loader },
+      deviceViews: { queue: (_workspaceId: string, data: { who: string }) => ({ who: data.who === 'user:u1' ? 'm_opaque' : data.who }) },
+      listener: { createClient },
+    });
+    const person = sink('w1', 'user:a');
+    const device = { ...sink('w1', 'device:d'), deviceId: 'd' };
+    hub.register(person);
+    hub.register(device);
+    await hub.idle();
+    loader.mockClear();
+    hub.broadcast('w1', 'queue');
+    await hub.idle();
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(person.chunks.at(-1)).toContain('user:u1');
+    expect(device.chunks.at(-1)).toContain('m_opaque');
+    expect(device.chunks.join('')).not.toContain('user:u1');
   });
 
   it('reloads every open workspace after the listener reconnected', async () => {

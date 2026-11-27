@@ -9,8 +9,11 @@ import { readCookie } from '@lib/http/cookies';
 export const OPERATOR_COOKIE = 'cm-operator';
 
 /**
- * Set to `ended` on an answer whose request carried the cookie of an operator session that is over (the request ran as
- * the device alone); the client then reloads its device and shows the profile picker.
+ * Response header about the operator of a device request:
+ * - `ended`: the request carried the cookie of an operator session that is over (it ran as the device alone); the
+ *   client then reloads its device and shows the profile picker;
+ * - `active`: the answer was made for a signed-in operator. The service worker never stores such answers offline
+ *   (lib/offline/operatorCache.ts): operator data never stays on the tablet.
  */
 export const OPERATOR_ENDED_HEADER = 'X-CM-Operator';
 

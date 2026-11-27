@@ -8,7 +8,10 @@
     "removed": "Bar profile removed",
     "remove": "Remove profile",
     "loadError": "Your bar profile could not be loaded.",
-    "saveError": "Your bar profile could not be saved."
+    "saveError": "Your bar profile could not be saved.",
+    "hardLocked": "Your profile is locked after too many wrong PINs until a manager unlocks it. A new PIN unlocks it at once.",
+    "managerPinRule": "As a manager you reach the content of the bar on its devices. Your PIN therefore needs at least {{count}} digits.",
+    "pinUpdateRequired": "Your PIN is too short for managers. Set a new one with at least {{count}} digits, otherwise the devices refuse your sign-in."
   },
   "form": {
     "createTitle": "Create profile",
@@ -56,7 +59,8 @@
     "restored": "Profile restored",
     "saved": "Profile saved",
     "loadError": "The profiles could not be loaded.",
-    "saveError": "The profile could not be saved."
+    "saveError": "The profile could not be saved.",
+    "hardLocked": "Locked – a manager has to unlock it"
   },
   "defaults": {
     "title": "Device defaults of the bar",
@@ -69,7 +73,7 @@
     "attribute": "Attribute people",
     "attributeOff": "Off: orders, bookings and changes on devices store the device only. Profiles are only used to sign in; who was signed in when is not stored. Content changes by members stay traceable in the history.",
     "attributeOn": "On: orders, bookings and changes on devices also store the profile; bookings of a member count for their account. The queue shows the profile's name and colour. Who was signed in on which device and when is kept for 90 days.",
-    "attributePrivacy": "Who makes which drink is a monitoring of the performance and conduct of employees. Inform your staff before you turn attribution on. If there is a works council, it has a say. Turning it off deletes the kept sign-ins and “last signed in”; bookings already stored keep their profile. This is not legal advice.",
+    "attributePrivacy": "Who makes which drink is a monitoring of the performance and conduct of employees. Inform your staff before you turn attribution on. If there is a works council, it has a say. The setting covers profiles only: people who sign in personally are always attributed (orders, “in progress”, bookings). PIN locks and their unlocking always stay in the history, with person and time. Turning it off deletes the kept sign-ins and “last signed in”; bookings already stored keep their profile. This is not legal advice.",
     "saved": "Device defaults saved",
     "saveError": "The device defaults could not be saved."
   },

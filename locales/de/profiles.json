@@ -8,7 +8,10 @@
     "removed": "Bar-Profil entfernt",
     "remove": "Profil entfernen",
     "loadError": "Dein Bar-Profil konnte nicht geladen werden.",
-    "saveError": "Dein Bar-Profil konnte nicht gespeichert werden."
+    "saveError": "Dein Bar-Profil konnte nicht gespeichert werden.",
+    "hardLocked": "Dein Profil ist nach zu vielen falschen PINs gesperrt, bis ein Manager es entsperrt. Mit einer neuen PIN ist es sofort wieder frei.",
+    "managerPinRule": "Als Manager erreichst du an den Geräten die Inhalte der Bar. Deine PIN braucht deshalb mindestens {{count}} Ziffern.",
+    "pinUpdateRequired": "Deine PIN ist für Manager zu kurz. Lege eine neue mit mindestens {{count}} Ziffern fest, sonst lehnen die Geräte deine Anmeldung ab."
   },
   "form": {
     "createTitle": "Profil anlegen",
@@ -56,7 +59,8 @@
     "restored": "Profil wiederhergestellt",
     "saved": "Profil gespeichert",
     "loadError": "Die Profile konnten nicht geladen werden.",
-    "saveError": "Das Profil konnte nicht gespeichert werden."
+    "saveError": "Das Profil konnte nicht gespeichert werden.",
+    "hardLocked": "Gesperrt – ein Manager muss entsperren"
   },
   "defaults": {
     "title": "Gerätestandards der Bar",
@@ -69,7 +73,7 @@
     "attribute": "Personen zuordnen",
     "attributeOff": "Aus: Bestellungen, Buchungen und Änderungen über Geräte speichern nur das Gerät. Profile dienen nur der Anmeldung; wer wann angemeldet war, wird nicht gespeichert. Inhaltliche Änderungen von Mitgliedern bleiben im Verlauf nachvollziehbar.",
     "attributeOn": "An: Bestellungen, Buchungen und Änderungen über Geräte speichern zusätzlich das Profil; Buchungen eines Mitglieds zählen zu seinem Konto. Die Warteschlange zeigt Name und Farbe des Profils. Wer wann an welchem Gerät angemeldet war, wird 90 Tage aufbewahrt.",
-    "attributePrivacy": "Wer welchen Drink macht, ist eine Leistungs- und Verhaltenskontrolle von Beschäftigten. Informiere dein Personal, bevor du die Zuordnung einschaltest. Gibt es einen Betriebsrat, hat er dabei ein Mitbestimmungsrecht. Ausschalten löscht die aufbewahrten Anmeldungen und „Zuletzt angemeldet“; schon gespeicherte Buchungen behalten ihr Profil. Dies ist kein Rechtsrat.",
+    "attributePrivacy": "Wer welchen Drink macht, ist eine Leistungs- und Verhaltenskontrolle von Beschäftigten. Informiere dein Personal, bevor du die Zuordnung einschaltest. Gibt es einen Betriebsrat, hat er dabei ein Mitbestimmungsrecht. Die Einstellung gilt nur für Profile: Wer sich persönlich anmeldet, wird immer zugeordnet (Bestellungen, „in Arbeit“, Buchungen). PIN-Sperren und ihre Aufhebung bleiben immer im Verlauf, mit Person und Zeit. Ausschalten löscht die aufbewahrten Anmeldungen und „Zuletzt angemeldet“; schon gespeicherte Buchungen behalten ihr Profil. Dies ist kein Rechtsrat.",
     "saved": "Gerätestandards gespeichert",
     "saveError": "Die Gerätestandards konnten nicht gespeichert werden."
   },

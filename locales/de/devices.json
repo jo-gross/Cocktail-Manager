@@ -219,6 +219,9 @@
     "lock": "Sperren",
     "manage": "Verwaltung",
     "autoLockWarning": "Sperrt in {{time}} wegen Inaktivität",
-    "keepWorking": "Weiterarbeiten"
+    "keepWorking": "Weiterarbeiten",
+    "hardLocked": "Gesperrt – ein Manager muss entsperren",
+    "hardLockedHint": "Zu viele falsche PINs. Dieses Profil bleibt gesperrt, bis ein Manager es unter Verwaltung → Profile entsperrt.",
+    "pinUpdateRequired": "Für dieses Profil ist eine neue PIN mit mindestens {{count}} Ziffern nötig. Bitte persönlich anmelden und unter „Mein Bar-Profil“ eine neue PIN festlegen."
   }
 }

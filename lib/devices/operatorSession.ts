@@ -61,9 +61,10 @@ export async function authenticateOperator(req: { headers: { cookie?: string } }
   const reason = operatorEndReason(session, { ...profile, memberRole }, autoLockSeconds, now);
   if (reason) {
     await runTx(async (tx) => {
-      await endOperatorSession(tx, device.workspaceId, session.id, reason, now);
-      // A removed member's profile is archived with the first request that notices it.
+      // A removed member's profile is archived with the first request that notices it, which ends its sessions (this
+      // one with them). Archiving first changes the profile before the session lock (see `OPERATOR_SESSIONS_SCOPE`).
       if (reason === 'MEMBER_REMOVED') await archiveProfile(tx, profile, { userId: null, deviceId: device.id }, 'member removed', now);
+      await endOperatorSession(tx, device.workspaceId, session.id, reason, now);
     });
     return { kind: 'ended' };
   }

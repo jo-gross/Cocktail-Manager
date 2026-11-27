@@ -12,6 +12,8 @@
  *   renders (and loads its bar) without the device;
  * - a MANAGER operator opens the stations of the bar operations, but the devices and profiles ask for a personal
  *   sign-in and never mount;
+ * - an operator that ends (lock, or a reloaded device without it) drops the cached answers of the bar, and a lock asks
+ *   `GET /api/device` again, so the offline copy holds the device without its operator;
  * - "Gerätemodus verlassen" signs the operator out, pauses the device in this browser and leaves for the start page; a
  *   paused device loads nothing of its bar, the start page offers to continue it while it is active, and a personal
  *   sign-in and sign-out keep the pause.
@@ -39,6 +41,7 @@ vi.mock('next/router', () => ({ useRouter: () => router }));
 vi.mock('@lib/i18n/client', () => ({ getActiveLocale: () => 'de', i18n: { on: vi.fn(), off: vi.fn(), t: (key: string) => key } }));
 vi.mock('@lib/offline/invalidation', () => ({
   clearOfflineData: vi.fn(async () => undefined),
+  clearOperatorCache: vi.fn(async () => undefined),
   invalidateOfflineCacheForMutation: vi.fn(async () => undefined),
 }));
 
@@ -382,6 +385,33 @@ describe('DeviceBoundary with a MANAGER operator', () => {
     expect(container.textContent).not.toContain('signInRequiredTitle');
     expect(container.textContent).toContain('page');
     expect(mounts).toBe(1);
+  });
+
+  it('"Sperren" drops the cached answers of the bar and asks the device again, without the operator', async () => {
+    const { clearOperatorCache } = await import('@lib/offline/invalidation');
+    vi.mocked(clearOperatorCache).mockClear();
+    await openAsManagerOperator('stations');
+    answers['/api/device/operator'] = () => json(200, { data: { ...DEVICE, profilesAvailable: true } });
+    answers['/api/device'] = () => json(200, { data: { ...DEVICE, profilesAvailable: true } });
+    calls = [];
+    const lock = container.querySelector<HTMLElement>('[data-testid="operator-lock"]');
+    await act(async () => lock!.click());
+    await flush();
+    expect(calls.slice(0, 2)).toEqual(['DELETE /api/device/operator', 'GET /api/device']);
+    expect(clearOperatorCache).toHaveBeenCalledWith('ws1');
+    expect(boundaryContext.device?.operator).toBeNull();
+    expect(container.textContent).not.toContain('page');
+  });
+
+  it('drops the cached answers when a reloaded device has no operator any more (timeout, another tab)', async () => {
+    const { clearOperatorCache } = await import('@lib/offline/invalidation');
+    vi.mocked(clearOperatorCache).mockClear();
+    await openAsManagerOperator('stations');
+    expect(clearOperatorCache).not.toHaveBeenCalled();
+    answers['/api/device'] = () => json(200, { data: { ...DEVICE, profilesAvailable: true } });
+    await act(async () => void boundaryContext.refreshDevice());
+    await flush();
+    expect(clearOperatorCache).toHaveBeenCalledWith('ws1');
   });
 });
 

@@ -12,7 +12,7 @@ import { deviceSessionHandler } from '@lib/devices/handlers';
 import { deviceOperatorActivityHandler, deviceOperatorHandler, deviceProfilesHandler } from '@lib/devices/operatorHandlers';
 import { pruneOperatorSessions, pruneOperatorSessionsPeriodically, resetOperatorRetentionForTests } from '@lib/devices/operatorRetention';
 import { OPERATOR_ENDED_HEADER } from '@lib/devices/operatorCookie';
-import { DEVICE_PIN_FAILURE_LIMIT, PROFILE_LOCK_MINUTES } from '@lib/profiles/lockout';
+import { DEVICE_PIN_FAILURE_LIMIT, PROFILE_HARD_LOCK_FAILURES, PROFILE_LOCK_MINUTES } from '@lib/profiles/lockout';
 import { MAX_PROFILES, OPERATOR_MAX_SESSION_MS } from '@lib/profiles/config';
 import { MAX_AUTO_LOCK_SECONDS } from '@lib/devices/config';
 import exportHandler from '@lib/backup/exportHandler';
@@ -40,7 +40,7 @@ import { seedApiKey } from '@test/helpers/dbFixtures';
 import { openStream } from '@test/helpers/eventStream';
 import { seedContent } from '@test/helpers/fixtures/g3';
 import { invokeHandler, type HandlerResult } from '@test/helpers/invokeHandler';
-import { operatorCookieOf, operatorCookies, seedOperatorSession, seedProfile, TEST_PIN } from '@test/helpers/profiles';
+import { MANAGER_TEST_PIN, operatorCookieOf, operatorCookies, seedOperatorSession, seedProfile, TEST_PIN } from '@test/helpers/profiles';
 import { callAs, dataOf, errorCodeOf, roleUser, seedTenantPair, type Caller } from '@test/helpers/scenario';
 
 const MINUTE = 60 * 1000;
@@ -111,7 +111,7 @@ describe('signing in on a device', () => {
     expectStatus(list, 200);
     expect(list.headers['Cache-Control']).toBe('no-store');
     expect(dataOf<DeviceProfilesDto>(list)).toEqual({
-      profiles: [{ id: anna.id, name: 'Anna', color: STATION_COLORS.green, lockedForSeconds: null }],
+      profiles: [{ id: anna.id, name: 'Anna', color: STATION_COLORS.green, lockedForSeconds: null, hardLocked: false }],
       deviceLockedForSeconds: null,
     });
 
@@ -203,45 +203,122 @@ describe('signing in on a device', () => {
     expect((await prisma.workspaceDevice.findUniqueOrThrow({ where: { id: device.id } })).failedPinAttempts).toBe(6);
   });
 
-  it(`locks a profile after every 5 wrong PINs (${PROFILE_LOCK_MINUTES.join(', ')} minutes), audits it, and a manager unlocks it`, async () => {
+  it(`locks a profile after every 5 wrong PINs (${PROFILE_LOCK_MINUTES.join(', ')} minutes) and for good after ${PROFILE_HARD_LOCK_FAILURES}; audits it, and a manager unlocks it`, async () => {
     const { a } = await seedTenantPair();
     const workspaceId = a.workspace.id;
     const manager = roleUser(a, 'MANAGER');
     const device = await seedDevice(workspaceId);
     const anna = await seedProfile(workspaceId);
     const resetDevice = () => prisma.workspaceDevice.update({ where: { id: device.id }, data: { failedPinAttempts: 0, pinFailureWindowStartAt: null } });
-
-    for (const minutes of [5, 15, 60, 60]) {
+    const issuesOf = (result: Awaited<ReturnType<typeof signIn>>) =>
+      (result.json as { error: { issues: { retryAfterSeconds: number | null; hardLocked: boolean } } }).error.issues;
+    const timedLocks = async (ladder: number[]) => {
+      for (const minutes of ladder) {
+        for (let attempt = 1; attempt <= 4; attempt++) expectStatus(await signIn(device.token, anna.id, '9999'), 400);
+        const locked = await signIn(device.token, anna.id, '9999');
+        expectStatus(locked, 429);
+        expect(errorCodeOf(locked)).toBe('PROFILE_LOCKED');
+        const { retryAfterSeconds: seconds, hardLocked } = issuesOf(locked);
+        expect(hardLocked).toBe(false);
+        expect(seconds).toBeGreaterThan(minutes * 60 - 5);
+        expect(seconds).toBeLessThanOrEqual(minutes * 60);
+        expect(Number(locked.headers['Retry-After'])).toBe(seconds);
+        // While locked even the right PIN is refused without a check, and nothing counts.
+        expect(errorCodeOf(await signIn(device.token, anna.id, TEST_PIN))).toBe('PROFILE_LOCKED');
+        expect(dataOf<DeviceProfilesDto>(await picker(device.token)).profiles[0]!.lockedForSeconds).toBeGreaterThan(0);
+        // The lock ran out.
+        await prisma.workspaceProfile.update({ where: { id: anna.id }, data: { lockedUntil: new Date(Date.now() - 1000) } });
+        await resetDevice();
+      }
+    };
+    const hardLock = async () => {
       for (let attempt = 1; attempt <= 4; attempt++) expectStatus(await signIn(device.token, anna.id, '9999'), 400);
       const locked = await signIn(device.token, anna.id, '9999');
       expectStatus(locked, 429);
       expect(errorCodeOf(locked)).toBe('PROFILE_LOCKED');
-      const seconds = (locked.json as { error: { issues: { retryAfterSeconds: number } } }).error.issues.retryAfterSeconds;
-      expect(seconds).toBeGreaterThan(minutes * 60 - 5);
-      expect(seconds).toBeLessThanOrEqual(minutes * 60);
-      expect(Number(locked.headers['Retry-After'])).toBe(seconds);
-      // While locked even the right PIN is refused without a check, and nothing counts.
-      expect(errorCodeOf(await signIn(device.token, anna.id, TEST_PIN))).toBe('PROFILE_LOCKED');
-      expect(dataOf<DeviceProfilesDto>(await picker(device.token)).profiles[0]!.lockedForSeconds).toBeGreaterThan(0);
-      // The lock ran out.
-      await prisma.workspaceProfile.update({ where: { id: anna.id }, data: { lockedUntil: new Date(Date.now() - 1000) } });
+      expect(issuesOf(locked)).toEqual({ retryAfterSeconds: null, hardLocked: true });
+      expect(locked.headers['Retry-After']).toBeUndefined();
+      // Time does not lift it: a year later the right PIN is still refused, unchecked.
+      await prisma.workspaceProfile.update({ where: { id: anna.id }, data: { pinHardLockedAt: new Date(Date.now() - 365 * 24 * 60 * 60 * 1000) } });
+      const later = await signIn(device.token, anna.id, TEST_PIN);
+      expect(issuesOf(later)).toEqual({ retryAfterSeconds: null, hardLocked: true });
+      expect(dataOf<DeviceProfilesDto>(await picker(device.token)).profiles[0]).toMatchObject({ lockedForSeconds: null, hardLocked: true });
+      const listed = await callAs(manager, profilesApi.collectionHandler, { method: 'GET', query: { workspaceId } });
+      expect(dataOf<ProfileDto[]>(listed)[0]).toMatchObject({ id: anna.id, lockedUntil: null, hardLocked: true });
       await resetDevice();
-    }
+    };
+    const unlock = async () => {
+      const unlocked = await callAs(manager, profilesApi.unlockHandler, { method: 'POST', query: { workspaceId, profileId: anna.id } });
+      expect(dataOf<ProfileDto>(unlocked)).toMatchObject({ id: anna.id, lockedUntil: null, hardLocked: false });
+    };
 
+    await timedLocks([5, 15]);
+    await hardLock();
     const locks = await prisma.auditLog.findMany({ where: { entityType: 'WorkspaceProfile', entityId: anna.id }, orderBy: { createdAt: 'asc' } });
-    expect(locks).toHaveLength(4);
-    expect(locks[0]).toMatchObject({ userId: null, deviceId: device.id, snapshot: { reason: 'pin attempts', failedAttempts: 5 } });
+    expect(locks).toHaveLength(3);
+    expect(locks[0]).toMatchObject({ userId: null, deviceId: device.id, snapshot: { reason: 'pin attempts', failedAttempts: 5, hardLocked: false } });
+    expect(locks[2]).toMatchObject({
+      userId: null,
+      deviceId: device.id,
+      snapshot: { reason: 'pin attempts', failedAttempts: 15, hardLocked: true, lockedUntil: null },
+    });
     expect(JSON.stringify(locks)).not.toContain('9999');
     expect(JSON.stringify(locks)).not.toContain(TEST_PIN);
 
-    // Locked again; the manager lifts it, and the count starts over.
-    for (let attempt = 1; attempt <= 5; attempt++) await signIn(device.token, anna.id, '9999');
-    await resetDevice();
-    const unlocked = await callAs(manager, profilesApi.unlockHandler, { method: 'POST', query: { workspaceId, profileId: anna.id } });
-    expect(dataOf<ProfileDto>(unlocked)).toMatchObject({ id: anna.id, lockedUntil: null });
-    expect(await prisma.auditLog.findFirst({ where: { entityId: anna.id, userId: manager.user.id } })).toMatchObject({ snapshot: { reason: 'unlocked' } });
+    // The manager lifts the hard lock (audited); the count starts over, the escalation goes on: 60, then 240 minutes.
+    await unlock();
+    const unlockAudit = await prisma.auditLog.findFirst({ where: { entityId: anna.id, userId: manager.user.id }, orderBy: { createdAt: 'asc' } });
+    expect(unlockAudit).toMatchObject({ snapshot: { reason: 'unlocked', hardLocked: false } });
+    expect(JSON.stringify(unlockAudit!.changes)).toContain('hardLocked');
+    await timedLocks([60, 240]);
+    await hardLock();
+
+    // Unlocked once more, a correct PIN resets the count and the escalation.
+    await unlock();
     await signedIn(device, anna.id);
-    expect(await prisma.workspaceProfile.findUniqueOrThrow({ where: { id: anna.id } })).toMatchObject({ failedAttempts: 0, lockedUntil: null });
+    expect(await prisma.workspaceProfile.findUniqueOrThrow({ where: { id: anna.id } })).toMatchObject({
+      failedAttempts: 0,
+      pinLockLevel: 0,
+      lockedUntil: null,
+      pinHardLockedAt: null,
+    });
+    await resetDevice();
+    await timedLocks([5]);
+  });
+
+  it('a hard lock ends with a new PIN: the member sets their own, a manager resets the PIN of staff', async () => {
+    const { a } = await seedTenantPair();
+    const workspaceId = a.workspace.id;
+    const member = roleUser(a, 'USER');
+    const manager = roleUser(a, 'MANAGER');
+    const device = await seedDevice(workspaceId);
+    const own = await seedProfile(workspaceId, { linkedUserId: member.user.id, name: 'Uli', pinHardLockedAt: new Date(), failedAttempts: 15, pinLockLevel: 2 });
+    const staff = await seedProfile(workspaceId, { name: 'Aushilfe', pinHardLockedAt: new Date(), failedAttempts: 15, pinLockLevel: 2 });
+    expect(errorCodeOf(await signIn(device.token, own.id, TEST_PIN))).toBe('PROFILE_LOCKED');
+    expect(dataOf<OwnProfileDto>(await callAs(member, profilesApi.ownProfileHandler, { method: 'GET', query: { workspaceId } })).profile).toMatchObject({
+      hardLocked: true,
+      lockedUntil: null,
+    });
+
+    const saved = await callAs(member, profilesApi.ownProfileHandler, {
+      method: 'PUT',
+      query: { workspaceId },
+      body: { displayName: 'Uli', color: STATION_COLORS.blue, pin: '2580' },
+    });
+    expect(dataOf<OwnProfileDto>(saved).profile).toMatchObject({ hardLocked: false, lockedUntil: null });
+    await signedIn(device, own.id, '2580');
+
+    const reset = await callAs(manager, profilesApi.resetPinHandler, { method: 'POST', query: { workspaceId, profileId: staff.id }, body: { pin: '1470' } });
+    expect(dataOf<ProfileDto>(reset)).toMatchObject({ hardLocked: false, lockedUntil: null });
+    await signedIn(device, staff.id, '1470');
+    for (const id of [own.id, staff.id]) {
+      expect(await prisma.workspaceProfile.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        failedAttempts: 0,
+        pinLockLevel: 0,
+        pinHardLockedAt: null,
+        pinLength: 4,
+      });
+    }
   });
 
   it(`locks PIN entry on the whole device after ${DEVICE_PIN_FAILURE_LIMIT} wrong PINs within 10 minutes, for 10 minutes`, async () => {
@@ -400,7 +477,7 @@ describe('end of an operator session', () => {
     const manager = roleUser(a, 'MANAGER');
     const device = await seedDevice(workspaceId);
     const userProfile = await seedProfile(workspaceId, { linkedUserId: user.user.id, name: 'Uli' });
-    const managerProfile = await seedProfile(workspaceId, { linkedUserId: manager.user.id, name: 'Mia' });
+    const managerProfile = await seedProfile(workspaceId, { linkedUserId: manager.user.id, name: 'Mia', pin: MANAGER_TEST_PIN });
     const userToken = await signedIn(device, userProfile.id);
 
     expectStatus(await callAs(owner, workspaceUsersItemHandler, { method: 'DELETE', query: { workspaceId, userId: user.user.id } }), 200);
@@ -409,7 +486,7 @@ describe('end of an operator session', () => {
     expect(dataOf<DeviceProfilesDto>(await picker(device.token)).profiles.map((profile) => profile.name)).toEqual(['Mia']);
 
     // Removed elsewhere (here: the account is deleted): the next request notices it, ends the session and archives.
-    const managerToken = await signedIn(device, managerProfile.id);
+    const managerToken = await signedIn(device, managerProfile.id, MANAGER_TEST_PIN);
     await prisma.user.delete({ where: { id: manager.user.id } });
     expect(dataOf<DeviceSessionDto>(await sessionOf(device.token, managerToken)).operator).toBeNull();
     await expectDeleted(managerToken);
@@ -635,8 +712,8 @@ describe('effective role of operators', () => {
     const manager = roleUser(a, 'MANAGER');
     const content = await seedContent(workspaceId);
     const device = await seedDevice(workspaceId);
-    const profile = await seedProfile(workspaceId, { linkedUserId: manager.user.id, name: 'Mia' });
-    const caller = operatorOf(device, await signedIn(device, profile.id));
+    const profile = await seedProfile(workspaceId, { linkedUserId: manager.user.id, name: 'Mia', pin: MANAGER_TEST_PIN });
+    const caller = operatorOf(device, await signedIn(device, profile.id, MANAGER_TEST_PIN));
     const calcBody = {
       name: 'Hochzeit',
       showSalesStuff: true,
@@ -674,8 +751,8 @@ describe('effective role of operators', () => {
     const manager = roleUser(a, 'MANAGER');
     const { cocktail } = await seedContent(workspaceId);
     const device = await seedDevice(workspaceId);
-    const profile = await seedProfile(workspaceId, { linkedUserId: manager.user.id, name: 'Mia' });
-    const caller = operatorOf(device, await signedIn(device, profile.id));
+    const profile = await seedProfile(workspaceId, { linkedUserId: manager.user.id, name: 'Mia', pin: MANAGER_TEST_PIN });
+    const caller = operatorOf(device, await signedIn(device, profile.id, MANAGER_TEST_PIN));
     const book = async () =>
       (await prisma.cocktailStatisticItem.create({ data: { workspaceId, cocktailId: cocktail.id, deviceId: device.id, date: new Date() } })).id;
     const auditOf = (id: string) => prisma.auditLog.findMany({ where: { entityType: 'CocktailStatisticItem', entityId: id } });

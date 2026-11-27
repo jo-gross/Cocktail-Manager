@@ -13,7 +13,8 @@ import { DateTimeString, WorkspaceIdParam } from '@lib/schemas/common';
 import { STATION_COLOR_VALUES } from '@lib/stations/palette';
 import { MAX_STATIONS } from '@lib/stations/stationRules';
 import { MAX_PROFILE_NAME_LENGTH, MAX_PROFILES } from '@lib/profiles/config';
-import { PIN_MAX_LENGTH, PIN_MIN_LENGTH, PIN_PATTERN } from '@lib/profiles/pin';
+import { MANAGER_MIN_PIN_LENGTH, PIN_MAX_LENGTH, PIN_MIN_LENGTH, PIN_PATTERN } from '@lib/profiles/pin';
+import { PROFILE_HARD_LOCK_FAILURES } from '@lib/profiles/lockout';
 import type { ResourceApiDoc } from '@lib/openapi/types';
 
 export { MAX_PROFILE_NAME_LENGTH, MAX_PROFILES };
@@ -37,7 +38,7 @@ export const PinSchema = z
   .string()
   .regex(PIN_PATTERN, `The PIN has ${PIN_MIN_LENGTH} to ${PIN_MAX_LENGTH} digits`)
   .openapi({
-    description: `${PIN_MIN_LENGTH}–${PIN_MAX_LENGTH} digits; the bar's \`minPinLength\` applies (400 \`PIN_TOO_SHORT\`). Stored as a bcrypt hash, never returned.`,
+    description: `${PIN_MIN_LENGTH}–${PIN_MAX_LENGTH} digits; the bar's \`minPinLength\` applies, for the own profile of a member with MANAGER or above at least ${MANAGER_MIN_PIN_LENGTH} (400 \`PIN_TOO_SHORT\`). Stored as a bcrypt hash, never returned.`,
     example: '4711',
   });
 
@@ -62,7 +63,12 @@ export const ProfileDtoSchema = z
     member: z.union([MemberRefSchema, z.null()]).openapi({ description: 'The member of a member profile; null for staff and when the member was deleted.' }),
     stationIds: z.array(z.string()),
     archivedAt: DateTimeString.nullable().openapi({ description: 'Archived profiles cannot sign in and are not offered on devices.' }),
-    lockedUntil: DateTimeString.nullable().openapi({ description: 'End of the PIN lock after too many wrong PINs; null while the profile is not locked.' }),
+    lockedUntil: DateTimeString.nullable().openapi({
+      description: 'End of the PIN lock after too many wrong PINs; null while the profile is not locked for a while (see `hardLocked`).',
+    }),
+    hardLocked: z.boolean().openapi({
+      description: `Locked after ${PROFILE_HARD_LOCK_FAILURES} wrong PINs until a manager unlocks it (\`POST …/unlock\`) or the PIN changes; time does not lift it.`,
+    }),
     lastUsedAt: DateTimeString.nullable().openapi({
       description: 'Last successful sign-in on a device; kept only while the bar attributes profiles (`attributeProfiles`), else null.',
     }),
@@ -112,11 +118,20 @@ export const OwnProfileDtoSchema = z
           color: z.string(),
           archived: z.boolean().openapi({ description: 'Archived (e.g. removed by the member); setting a PIN restores it.' }),
           lockedUntil: DateTimeString.nullable(),
+          hardLocked: z.boolean().openapi({ description: 'Locked until a manager unlocks it; a new PIN lifts it as well.' }),
+          pinUpdateRequired: z.boolean().openapi({
+            description: `The member is MANAGER or above and the PIN has fewer than ${MANAGER_MIN_PIN_LENGTH} digits (or was set before its length was noted): devices refuse it until a new PIN is set.`,
+          }),
         }),
         z.null(),
       ])
       .openapi({ description: 'The own profile, or null while the member has none.' }),
-    minPinLength: z.number().int().openapi({ description: "The bar's shortest PIN." }),
+    minPinLength: z
+      .number()
+      .int()
+      .openapi({
+        description: `The shortest PIN of this member's profile: the bar's \`minPinLength\`, for MANAGER and above at least ${MANAGER_MIN_PIN_LENGTH}.`,
+      }),
   })
   .openapi('OwnProfile');
 
@@ -231,7 +246,8 @@ export const profileUnlockApiDoc = {
       tags: [ApiTags.devicesProfiles],
       permission: 'PROFILES_UPDATE',
       summary: 'Unlock profile',
-      description: 'Lifts the PIN lock of a profile (also of a member profile) and resets its count of wrong PINs.',
+      description:
+        'Lifts the PIN lock of a profile (also of a member profile), the lock for a while as well as the one until a manager unlocks it, and resets its count of wrong PINs. The escalation stays: the next locks of the profile keep growing until a correct PIN.',
       params: ProfileItemParams,
       response: ProfileDtoSchema,
       errorResponses: { 404: 'Profile not found.' },
@@ -265,7 +281,7 @@ export const ownProfileApiDoc = {
       body: OwnProfileUpdateSchema,
       response: OwnProfileDtoSchema,
       errorResponses: {
-        400: "The PIN is missing for a new or archived profile (`PIN_REQUIRED`) or shorter than the bar's `minPinLength` (`PIN_TOO_SHORT`).",
+        400: `The PIN is missing for a new or archived profile (\`PIN_REQUIRED\`) or shorter than \`minPinLength\` of \`GET\` (\`PIN_TOO_SHORT\`; the bar's, for MANAGER and above at least ${MANAGER_MIN_PIN_LENGTH}).`,
         409: `The workspace already has ${MAX_PROFILES} profiles (\`PROFILE_LIMIT_REACHED\`).`,
       },
     },

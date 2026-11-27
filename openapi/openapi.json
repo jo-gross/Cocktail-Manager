@@ -11214,7 +11214,11 @@
             ],
             "format": "date-time",
             "example": "2026-07-04T12:00:00.000Z",
-            "description": "End of the PIN lock after too many wrong PINs; null while the profile is not locked."
+            "description": "End of the PIN lock after too many wrong PINs; null while the profile is not locked for a while (see `hardLocked`)."
+          },
+          "hardLocked": {
+            "type": "boolean",
+            "description": "Locked after 15 wrong PINs until a manager unlocks it (`POST …/unlock`) or the PIN changes; time does not lift it."
           },
           "lastUsedAt": {
             "type": [
@@ -11241,6 +11245,7 @@
           "stationIds",
           "archivedAt",
           "lockedUntil",
+          "hardLocked",
           "lastUsedAt",
           "createdAt"
         ]
@@ -11296,7 +11301,7 @@
           "pin": {
             "type": "string",
             "pattern": "^\\d{4,8}$",
-            "description": "4–8 digits; the bar's `minPinLength` applies (400 `PIN_TOO_SHORT`). Stored as a bcrypt hash, never returned.",
+            "description": "4–8 digits; the bar's `minPinLength` applies, for the own profile of a member with MANAGER or above at least 6 (400 `PIN_TOO_SHORT`). Stored as a bcrypt hash, never returned.",
             "example": "4711"
           },
           "stationIds": {
@@ -11379,7 +11384,7 @@
           "pin": {
             "type": "string",
             "pattern": "^\\d{4,8}$",
-            "description": "4–8 digits; the bar's `minPinLength` applies (400 `PIN_TOO_SHORT`). Stored as a bcrypt hash, never returned.",
+            "description": "4–8 digits; the bar's `minPinLength` applies, for the own profile of a member with MANAGER or above at least 6 (400 `PIN_TOO_SHORT`). Stored as a bcrypt hash, never returned.",
             "example": "4711"
           }
         },
@@ -11416,6 +11421,14 @@
                     "format": "date-time",
                     "example": "2026-07-04T12:00:00.000Z",
                     "description": "ISO 8601 timestamp"
+                  },
+                  "hardLocked": {
+                    "type": "boolean",
+                    "description": "Locked until a manager unlocks it; a new PIN lifts it as well."
+                  },
+                  "pinUpdateRequired": {
+                    "type": "boolean",
+                    "description": "The member is MANAGER or above and the PIN has fewer than 6 digits (or was set before its length was noted): devices refuse it until a new PIN is set."
                   }
                 },
                 "required": [
@@ -11423,7 +11436,9 @@
                   "displayName",
                   "color",
                   "archived",
-                  "lockedUntil"
+                  "lockedUntil",
+                  "hardLocked",
+                  "pinUpdateRequired"
                 ]
               },
               {
@@ -11434,7 +11449,7 @@
           },
           "minPinLength": {
             "type": "integer",
-            "description": "The bar's shortest PIN."
+            "description": "The shortest PIN of this member's profile: the bar's `minPinLength`, for MANAGER and above at least 6."
           }
         },
         "required": [
@@ -11597,7 +11612,8 @@
             ]
           },
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Id of the user, profile or device. Bar devices receive an opaque key per workspace (`m_…`) instead of a user id, stable for grouping."
           },
           "name": {
             "type": "string",
@@ -23625,7 +23641,7 @@
     "/api/v1/workspaces/{workspaceId}/events": {
       "get": {
         "summary": "Live workspace events",
-        "description": "**Authentication:** requires a logged-in workspace-member session. API keys (workspace or the instance master key) are NOT accepted for this operation.\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nServer-Sent Events stream (`text/event-stream`) for the bar view, for session members and paired bar devices. Right after connecting and after every change it sends `event: queue` with `data: {\"items\": [QueueItem…], \"etag\": \"W/…\"}` (the same list and ETag as `GET /queue`). A comment line every 25 s keeps proxies from closing the connection. Access is re-checked every 60 s; a user who is no longer a member gets `event: revoked` (`{\"reason\": \"ACCESS_REVOKED\"}`) and the stream ends. A device is re-checked at once when it is changed or revoked: a revoked or expired device gets `event: revoked` (`DEVICE_REVOKED`, `DEVICE_EXPIRED`, or the plan code `PLAN_FEATURE_MISSING`/`WORKSPACE_SUSPENDED`), a changed one `event: device` (`{\"deviceId\": …}`) to reload its configuration. At most 5 open streams per user or device and workspace (counted per app process, so with several instances per instance; else 429 `TOO_MANY_STREAMS`). API keys keep polling `GET /queue` with `If-None-Match`.",
+        "description": "**Authentication:** requires a logged-in workspace-member session. API keys (workspace or the instance master key) are NOT accepted for this operation.\n\n**Bar devices:** tier `read` — every paired device (`VIEW`, `ORDER`, `BAR`), with the `cm-device` cookie when no personal session is present.\n\nServer-Sent Events stream (`text/event-stream`) for the bar view, for session members and paired bar devices. Right after connecting and after every change it sends `event: queue` with `data: {\"items\": [QueueItem…], \"etag\": \"W/…\"}` (the same list and ETag as `GET /queue`). A comment line every 25 s keeps proxies from closing the connection. Access is re-checked every 60 s; a user whose session was signed out or revoked (`SESSION_REVOKED`) or expired (`SESSION_EXPIRED`), who is no longer a member (`ACCESS_REVOKED`) or whose workspace is suspended (`WORKSPACE_SUSPENDED`) gets `event: revoked` (`{\"reason\": …}`) and the stream ends. A device is re-checked at once when it is changed or revoked: a revoked or expired device gets `event: revoked` (`DEVICE_REVOKED`, `DEVICE_EXPIRED`, or the plan code `PLAN_FEATURE_MISSING`/`WORKSPACE_SUSPENDED`), a changed one `event: device` (`{\"deviceId\": …}`) to reload its configuration. Limits per app process (with several instances per instance): at most 5 open streams per user or device and workspace and 20 across all workspaces (`EVENT_STREAMS_PER_PRINCIPAL`), else 429 `TOO_MANY_STREAMS`; at most 2000 in total (`EVENT_STREAMS_MAX`), else 503 `STREAM_CAPACITY_REACHED`. Both carry `Retry-After`; the bar view polls `GET /queue` meanwhile. Devices receive member origins with an opaque `id` (see `GET /queue`). API keys keep polling `GET /queue` with `If-None-Match`.",
         "tags": [
           "Events / Stream"
         ],
@@ -23702,7 +23718,17 @@
             }
           },
           "429": {
-            "description": "Too many open event streams for this user or device and workspace.",
+            "description": "Too many open event streams for this user or device (in this workspace or in all).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This app process holds the most event streams it allows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -32751,7 +32777,7 @@
     "/api/v1/workspaces/{workspaceId}/profiles/{profileId}/unlock": {
       "post": {
         "summary": "Unlock profile",
-        "description": "**Required API-key permission:** `PROFILES_UPDATE` — Create, edit, archive and unlock operator profiles and reset their PINs\n\nLifts the PIN lock of a profile (also of a member profile) and resets its count of wrong PINs.",
+        "description": "**Required API-key permission:** `PROFILES_UPDATE` — Create, edit, archive and unlock operator profiles and reset their PINs\n\nLifts the PIN lock of a profile (also of a member profile), the lock for a while as well as the one until a manager unlocks it, and resets its count of wrong PINs. The escalation stays: the next locks of the profile keep growing until a correct PIN.",
         "tags": [
           "Devices / Profiles"
         ],
@@ -32998,7 +33024,7 @@
             }
           },
           "400": {
-            "description": "The PIN is missing for a new or archived profile (`PIN_REQUIRED`) or shorter than the bar's `minPinLength` (`PIN_TOO_SHORT`).",
+            "description": "The PIN is missing for a new or archived profile (`PIN_REQUIRED`) or shorter than `minPinLength` of `GET` (`PIN_TOO_SHORT`; the bar's, for MANAGER and above at least 6).",
             "content": {
               "application/json": {
                 "schema": {

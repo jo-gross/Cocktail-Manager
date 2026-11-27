@@ -12,9 +12,12 @@ import type { HandlerResult } from './invokeHandler';
 import { setCookies } from './devices';
 
 export const TEST_PIN = '4711';
+/** A PIN long enough for the profile of a member with MANAGER or above (lib/profiles/pin.ts). */
+export const MANAGER_TEST_PIN = '471147';
 
 /** bcrypt takes a while; profiles of a test file share the hash of `TEST_PIN`. */
 let testPinHash: Promise<string> | null = null;
+let managerPinHash: Promise<string> | null = null;
 
 export interface SeedProfileOptions {
   name?: string;
@@ -27,6 +30,10 @@ export interface SeedProfileOptions {
   archivedAt?: Date | null;
   failedAttempts?: number;
   lockedUntil?: Date | null;
+  pinLockLevel?: number;
+  pinHardLockedAt?: Date | null;
+  /** Defaults to the length of the PIN; `null` stands for a PIN set before its length was noted. */
+  pinLength?: number | null;
 }
 
 export interface SeededProfile {
@@ -39,7 +46,12 @@ export interface SeededProfile {
 
 export async function seedProfile(workspaceId: string, options: SeedProfileOptions = {}): Promise<SeededProfile> {
   const pin = options.pin ?? TEST_PIN;
-  const pinHash = pin === TEST_PIN ? await (testPinHash ??= hashPin(TEST_PIN)) : await hashPin(pin);
+  const pinHash =
+    pin === TEST_PIN
+      ? await (testPinHash ??= hashPin(TEST_PIN))
+      : pin === MANAGER_TEST_PIN
+        ? await (managerPinHash ??= hashPin(MANAGER_TEST_PIN))
+        : await hashPin(pin);
   const profile = await prisma.workspaceProfile.create({
     data: {
       workspaceId,
@@ -51,6 +63,9 @@ export async function seedProfile(workspaceId: string, options: SeedProfileOptio
       archivedAt: options.archivedAt ?? null,
       failedAttempts: options.failedAttempts ?? 0,
       lockedUntil: options.lockedUntil ?? null,
+      pinLockLevel: options.pinLockLevel ?? 0,
+      pinHardLockedAt: options.pinHardLockedAt ?? null,
+      pinLength: options.pinLength === undefined ? pin.length : options.pinLength,
       stations: { create: (options.stationIds ?? []).map((stationId) => ({ stationId })) },
     },
   });

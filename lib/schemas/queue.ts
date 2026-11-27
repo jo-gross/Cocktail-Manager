@@ -24,13 +24,16 @@ export const QUEUE_ACTOR_KINDS = ['user', 'profile', 'device'] as const;
 export type QueueActorKind = (typeof QUEUE_ACTOR_KINDS)[number];
 
 /**
- * Who queued or is making a queue item: `user` (a person with a session or the creator of an API key) or `device`
- * (a paired bar device); profiles use the same shape later. Never contains an email.
+ * Who queued or is making a queue item: `user` (a person with a session or the creator of an API key), `profile` (the
+ * operator profile of a device, while the bar attributes profiles) or `device` (a paired bar device). Never contains
+ * an email; bar devices never receive user ids (`id` of a `user` is then an opaque key per bar).
  */
 export const QueueActorSchema = z
   .object({
     kind: z.enum(QUEUE_ACTOR_KINDS),
-    id: z.string(),
+    id: z.string().openapi({
+      description: 'Id of the user, profile or device. Bar devices receive an opaque key per workspace (`m_…`) instead of a user id, stable for grouping.',
+    }),
     name: z.string().openapi({ description: 'Display name (empty when the user has none).' }),
     color: z.string().openapi({ description: 'Badge colour (`#rrggbb`), derived deterministically from the id.' }),
   })

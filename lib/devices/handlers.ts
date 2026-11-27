@@ -1,6 +1,6 @@
 /**
  * The hand-wired device routes (docs/DEVICES.md), outside the v1 document:
- * - `POST /api/device/pair`: public, same-origin only, limited by failed attempts per IP and the global failure budget; pairs
+ * - `POST /api/device/pair`: public, same-origin only, limited by failed attempts per client and the global failure budget; pairs
  *   the browser with a code and sets the `cm-device` cookie. Every failure answers the same.
  * - `GET /api/device`: the device of the browser for the bar view (device, bar basics, stations, plan, operator), or `null`.
  * - `POST /api/device/unpair`: a MANAGER operator unpairs the device; the cookies are cleared.
@@ -14,7 +14,7 @@ import prisma from '../../prisma/prisma';
 import { withHttpMethods } from '@middleware/api/handleMethods';
 import { appendSetCookie, isSecureRequest } from '@lib/http/cookies';
 import { isSameOriginRequest } from '@lib/http/sameOrigin';
-import { getClientIp, TokenBucketRateLimiter } from '@lib/http/rateLimit';
+import { clientNetworkKey, getClientIp, TokenBucketRateLimiter } from '@lib/http/rateLimit';
 import { sendFail, sendOk } from '@lib/http/responses';
 import { ApiError } from '@lib/http/ApiError';
 import { runTx } from '@lib/db/tx';
@@ -27,14 +27,16 @@ import { clearDeviceCookie, hasDeviceCookie, serializeDeviceCookie } from './coo
 import { authenticateDevice, devicePrincipal, type ActiveDevice } from './deviceAuth';
 import { loadDeviceProfiles } from './deviceProfiles';
 import { secondsUntil } from './lifetime';
-import { clearOperatorCookie, readOperatorToken } from './operatorCookie';
+import { clearOperatorCookie, OPERATOR_ENDED_HEADER, readOperatorToken } from './operatorCookie';
 import { activeOperatorLocksAt, authenticateOperator, type ActiveOperator } from './operatorSession';
 import { pairWithCode, PAIRING_FAILURE_WINDOW_MS } from './pairing';
 
 /**
- * Failed attempts per client IP (see `TRUST_PROXY`): 20, refilled over 10 minutes. Only failures count, so a venue can
- * pair any number of tablets from one network with a code for several devices; guessing across many IPs is bounded by
- * the global failure budget. Checked before an attempt and charged after a failure, like the guest menu PIN.
+ * Failed attempts per client (its IP, see `TRUST_PROXY`; IPv6 addresses by their /64): 20, refilled over 10 minutes.
+ * Only failures count, so a venue can pair any number of tablets from one network with a code for several devices;
+ * guessing across many clients is bounded by the global failure budget. Every attempt takes an allowance before it
+ * runs and gets it back unless it failed, and a client has at most one attempt in flight, so a burst of parallel
+ * requests cannot pass the allowance.
  */
 export const PAIRING_FAILURES_PER_IP = 20;
 
@@ -43,10 +45,13 @@ function createPairingLimiter(): TokenBucketRateLimiter {
 }
 
 let pairingLimiter = createPairingLimiter();
+/** Clients with an attempt running (per process, like the allowance). */
+const pairingInFlight = new Set<string>();
 
 /** A fresh in-memory limiter (tests). */
 export function resetPairingLimiter(): void {
   pairingLimiter = createPairingLimiter();
+  pairingInFlight.clear();
 }
 
 const FAILED_MESSAGE = 'The code is invalid or has expired';
@@ -60,26 +65,35 @@ async function pair(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('Cache-Control', 'no-store');
   if (!isSameOriginRequest(req)) return sendFail(res, 403, 'FORBIDDEN', 'Cross-origin requests are not allowed');
 
-  const clientKey = `device-pair-failures:${getClientIp(req)}`;
-  const allowance = pairingLimiter.peek(clientKey);
+  const clientKey = `device-pair-failures:${clientNetworkKey(getClientIp(req))}`;
+  // Checked and taken before any await, so parallel requests of one client see each other.
+  if (pairingInFlight.has(clientKey)) return sendTooManyAttempts(res, 1);
+  const allowance = pairingLimiter.take(clientKey);
   if (!allowance.allowed) return sendTooManyAttempts(res, allowance.retryAfterSeconds);
+  pairingInFlight.add(clientKey);
+  // Only a failed attempt keeps the allowance it took (an unexpected error as well).
+  let refund = false;
 
   const parsed = DevicePairSchema.safeParse(req.body ?? {});
   // A malformed body is a failed attempt like a wrong code: the same answer, the same budget.
   const now = new Date();
   try {
     const result = await pairWithCode(req, parsed.success ? parsed.data.code : '', now);
+    if (result.kind === 'failed') return sendFail(res, 400, 'PAIRING_FAILED', FAILED_MESSAGE);
+    refund = true;
     if (result.kind === 'budgetExhausted') return sendTooManyAttempts(res, 60);
-    if (result.kind === 'failed') {
-      pairingLimiter.take(clientKey);
-      return sendFail(res, 400, 'PAIRING_FAILED', FAILED_MESSAGE);
-    }
     appendSetCookie(res, serializeDeviceCookie(result.device.token, secondsUntil(result.device.expiresAt, now), isSecureRequest(req)));
     return sendOk(res, { workspaceId: result.device.workspaceId });
   } catch (error) {
     // Plan refusals (402) are the only answers that tell a valid code apart; the holder of a code may know that.
-    if (error instanceof ApiError) return sendFail(res, error.status, error.code, error.message, error.issues);
+    if (error instanceof ApiError) {
+      refund = true;
+      return sendFail(res, error.status, error.code, error.message, error.issues);
+    }
     throw error;
+  } finally {
+    pairingInFlight.delete(clientKey);
+    if (refund) pairingLimiter.refund(clientKey);
   }
 }
 
@@ -159,6 +173,7 @@ async function session(req: NextApiRequest, res: NextApiResponse) {
   if (authenticated.renewedCookie) appendSetCookie(res, authenticated.renewedCookie);
   const lookup = await authenticateOperator(req, authenticated.device);
   if (lookup.kind === 'ended') appendSetCookie(res, clearOperatorCookie(secure));
+  if (lookup.kind === 'active') res.setHeader(OPERATOR_ENDED_HEADER, 'active');
   return sendOk(res, await loadDeviceSession(authenticated.device, lookup.kind === 'active' ? lookup.active : null));
 }
 

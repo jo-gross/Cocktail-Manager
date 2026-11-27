@@ -86,8 +86,18 @@ at its next request instead of at once. To check a proxy, watch the stream with 
 browser: `curl -N -H 'Cookie: …' https://bar.example.com/api/v1/workspaces/<id>/events` must print `event: queue`
 right away and `: heartbeat` every 25 seconds.
 
-Each person and each bar device may hold at most 5 streams per workspace and app process; with several app instances
-the limit applies per instance. Several instances need no extra setup: they share changes through Postgres
+Each person and each bar device may hold at most 5 streams per workspace and 20 across all workspaces, and an app
+process at most 2000 streams in total; with several app instances the limits apply per instance. A refused stream
+answers `429 TOO_MANY_STREAMS` (per person or device) or `503 STREAM_CAPACITY_REACHED` (per process), both with
+`Retry-After: 60`; the bar view then polls as described above. A person's stream ends when the session it was opened
+with is signed out, revoked or expired, or the bar is suspended (re-checked every 60 seconds).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `EVENT_STREAMS_PER_PRINCIPAL` | `20` | Open streams of one person or bar device across all workspaces, per app process. A person with many tabs in many bars may need more. |
+| `EVENT_STREAMS_MAX` | `2000` | Open streams of one app process. Each costs a few kilobytes and one access check per minute; raise it for large instances, or add instances. |
+
+Both take a positive whole number; other values are ignored with a warning. Several instances need no extra setup: they share changes through Postgres
 `LISTEN/NOTIFY` (see `DATABASE_URL` above). A revoked bar device loses its open streams at once, on every instance (the
 revocation is sent over `cm_events` as well).
 

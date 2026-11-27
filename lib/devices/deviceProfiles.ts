@@ -11,6 +11,7 @@ export interface DeviceProfileRow {
   displayName: string;
   color: string;
   lockedUntil: Date | null;
+  pinHardLockedAt: Date | null;
 }
 
 export async function loadDeviceProfiles(device: Pick<ActiveDevice, 'workspaceId' | 'stations'>): Promise<DeviceProfileRow[]> {
@@ -21,6 +22,7 @@ export async function loadDeviceProfiles(device: Pick<ActiveDevice, 'workspaceId
       displayName: true,
       color: true,
       lockedUntil: true,
+      pinHardLockedAt: true,
       isMemberProfile: true,
       stations: { select: { stationId: true } },
       linkedUser: { select: { workspaces: { where: { workspaceId: device.workspaceId }, select: { role: true } } } },
@@ -36,6 +38,6 @@ export async function loadDeviceProfiles(device: Pick<ActiveDevice, 'workspaceId
           deviceStationIds,
         ),
     )
-    .map(({ id, displayName, color, lockedUntil }) => ({ id, displayName, color, lockedUntil }))
+    .map(({ id, displayName, color, lockedUntil, pinHardLockedAt }) => ({ id, displayName, color, lockedUntil, pinHardLockedAt }))
     .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id));
 }

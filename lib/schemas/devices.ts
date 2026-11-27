@@ -309,8 +309,10 @@ export const DeviceProfileDtoSchema = z.object({
   id: z.string(),
   name: z.string(),
   color: z.string(),
-  /** Seconds until the profile's PIN lock ends, null while it is not locked. */
+  /** Seconds until the profile's PIN lock ends, null while it is not locked for a while. */
   lockedForSeconds: z.number().int().nullable(),
+  /** Locked after too many wrong PINs until a manager unlocks it (no countdown). */
+  hardLocked: z.boolean(),
 });
 
 export type DeviceProfileDto = z.infer<typeof DeviceProfileDtoSchema>;

@@ -219,6 +219,9 @@
     "lock": "Lock",
     "manage": "Manage",
     "autoLockWarning": "Locks in {{time}} due to inactivity",
-    "keepWorking": "Keep working"
+    "keepWorking": "Keep working",
+    "hardLocked": "Locked – a manager has to unlock it",
+    "hardLockedHint": "Too many wrong PINs. This profile stays locked until a manager unlocks it under Manage → Profiles.",
+    "pinUpdateRequired": "This profile needs a new PIN of at least {{count}} digits. Please sign in personally and set a new PIN under \"My bar profile\"."
   }
 }

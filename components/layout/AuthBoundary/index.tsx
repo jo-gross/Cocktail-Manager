@@ -21,7 +21,7 @@ import { resolveLabelOrNull } from '@lib/i18n/labelFallback';
 import { getWorkspaceContentLocales, type ContentLocales } from '@lib/workspace/workspaceLocaleSettings';
 import { CONTENT_LOCALES_CHANGED_EVENT } from '@components/settings/useContentLocales';
 import type { UserSettingUpdateInput } from '@lib/schemas/userSettings';
-import { clearOfflineData } from '@lib/offline/invalidation';
+import { clearOfflineData, clearOperatorCache } from '@lib/offline/invalidation';
 import { classifyRequestError } from '@lib/network/requestErrors';
 import { waitForPageToStay } from '@lib/pageLifecycle';
 import { onOperatorEnded, onUnauthorized } from '@lib/devices/accessEvents';
@@ -165,6 +165,8 @@ export function AuthBoundary(props: AlertBoundaryProps) {
       const previous = deviceRef.current;
       const pausedId = readPausedDeviceId();
       deviceRef.current = next ?? undefined;
+      // An operator session ended (lock, timeout, switch, another tab): nothing read for it stays offline.
+      if (previous?.operator && previous.operator.profileId !== next?.operator?.profileId) void clearOperatorCache(previous.workspace.id);
       setDevice(next ?? undefined);
       setDeviceState(next ? 'device' : 'none');
       writeDeviceHint(next !== null);
@@ -246,6 +248,8 @@ export function AuthBoundary(props: AlertBoundaryProps) {
     try {
       applyDeviceSession(await lockOperator());
       operatorChanges.current += 1;
+      // The lock's own answer is no read: asked once more, the stored device session is the current one without operator.
+      void refreshDevice();
     } catch (error) {
       // Offline: the server ends the session by itself; the device shows the picker after its next check.
       console.debug('AuthBoundary -> lockOperator', error);

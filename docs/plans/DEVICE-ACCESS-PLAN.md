@@ -191,13 +191,25 @@ Auch alle Routen, die bisher nur `withAuthentication` nutzen, bleiben gesperrt.
   kommt live aus der Mitgliedschaft.
 - **PIN:**
   - 4–8 Ziffern, Mindestlänge pro Bar einstellbar (Vorgabe 4).
+  - Profile von Mitgliedern mit MANAGER oder höher brauchen mindestens 6 Ziffern (sie erreichen am Gerät die Inhalte
+    der Bar). Die Länge wird beim Setzen gespeichert, nie die PIN. Ist die PIN eines MANAGER-Mitglieds kürzer (auch
+    nach einer Beförderung) oder ihre Länge unbekannt, lehnt das Gerät die Anmeldung vor der PIN-Prüfung ab, bis unter
+    _Mein Bar-Profil_ eine neue gesetzt ist.
   - bcrypt wie der Gästekarten-PIN; `pinVersion` beendet alte Bediener-Sitzungen.
   - Nie im Log.
   - MANAGER können zurücksetzen, sehen PINs aber nie.
 - **Fehlversuche:**
   - Fehlerzähler und Sperre **in der Datenbank** pro Profil und pro Gerät (nicht pro IP, denn alle Tablets einer Bar
     teilen sich eine IP).
-  - 5 Fehlversuche ergeben 5 Minuten Sperre, danach steigend.
+  - Jeder 5. Fehlversuch sperrt länger: 5, dann 15, dann 60, dann 240 Minuten; ein Erfolg setzt die Steigerung zurück.
+  - Nach 15 Fehlversuchen seit dem letzten Erfolg (oder dem letzten Entsperren) bleibt das Profil gesperrt, bis ein
+    MANAGER es entsperrt, die PIN zurücksetzt oder das Mitglied eine neue eigene PIN setzt. Die Auswahl zeigt
+    „Gesperrt – ein Manager muss entsperren“ ohne Countdown. Entsperren setzt nur den Zähler zurück, nicht die
+    Steigerung.
+  - Zähler pro Profil unter einer eigenen Sperre (nach der des Geräts), damit parallele Versuche von mehreren Tablets
+    nicht mehr als 5 Vergleiche vor der ersten Sperre erlauben.
+  - Ergebnis (Simulation, ein Tablet, 30 und 90 Tage): höchstens 15 Vergleiche pro Profil bis zum Entsperren, also
+    0,15 % für eine 4-stellige PIN und 0,0015 % für eine 6-stellige.
 - **Auswahl:** Die Profilauswahl zeigt Namen und Farben, filterbar nach Station. Die PIN wird erst nach der Wahl des
   Profils abgefragt, PINs müssen also nicht eindeutig sein.
 
@@ -346,6 +358,9 @@ Service-Tresen Bestellungen auf, sie erscheinen auf den Tablets der Bar.
   - **„Personen zuordnen“:** Bar-Einstellung, Standard **aus**.
     - aus: Gespeichert wird nur das Gerät; Profile dienen nur der Berechtigung, und Queue-Herkunft zeigt nur das Gerät.
     - an: Das Profil wird gespeichert, mit Erklärungstext.
+    - Die Einstellung gilt nur für Profile: Wer sich persönlich anmeldet, wird immer zugeordnet (`createdByUserId`,
+      `inProgressByUserId`, `userId` der Buchung). PIN-Sperren und ihr Aufheben bleiben unabhängig davon im Audit-Log,
+      mit Profil, Gerät und Zeit.
   - Personenbezogene Auswertungen nur für MANAGER und höher; im Gerätemodus keine.
   - Bediener-Sitzungen (wer war wann aufgeschaltet) werden 90 Tage aufbewahrt, dann gelöscht.
   - Hinweis für Betreiber in der Doku (kein Rechtsrat).
@@ -446,15 +461,15 @@ Service-Tresen Bestellungen auf, sie erscheinen auf den Tablets der Bar.
 | Risiko | Maßnahme |
 | --- | --- |
 | Tablet geht verloren | Sofortiger Widerruf (kein Cookie-Cache, Ereignis schließt offene Streams), absolute Laufzeit, Bediener-Sperre nach Inaktivität |
-| Gerät sieht zu viel | Positivliste je Operation, keine E-Mails, kein Audit-Log, keine Einstellungen |
-| PIN raten | Fehlerbudget pro Profil und Gerät in der Datenbank, steigende Sperre, bcrypt, Audit der Sperren |
-| Gerätecode raten | ~40 Bit, 15 Minuten, einmalig, Hash, Rate-Limit pro IP und globales Budget |
+| Gerät sieht zu viel | Positivliste je Operation, keine E-Mails und keine Nutzer-IDs (Queue-Herkunft mit undurchsichtigem Schlüssel pro Bar), kein Audit-Log, keine Einstellungen |
+| PIN raten | Fehlerbudget pro Profil und Gerät in der Datenbank, steigende Sperre (5/15/60/240 Minuten), nach 15 Fehlversuchen gesperrt bis ein MANAGER entsperrt, 6 Ziffern für MANAGER-Mitglieder, bcrypt, Audit der Sperren |
+| Gerätecode raten | ~40 Bit, 15 Minuten, einmalig, Hash, Rate-Limit pro IP (IPv6 pro /64, vor dem Versuch abgezogen, ein Versuch gleichzeitig) und globales Budget |
 | Rechteausweitung | Höchstrolle je Gerät (nie ADMIN/OWNER), `manage` nur für Mitgliederprofile, `withAuthentication` lehnt Geräte ab |
 | Fremde Bar | Gerät an eine Bar gebunden, Tenant-Isolation-Tests mit Gerät und Bediener |
-| CSRF | SameSite=Lax, Kopplung nur als POST vom gleichen Ursprung, CORS ohne Credentials |
+| CSRF | SameSite=Lax, Kopplung, Bediener-Routen und jeder schreibende Gerätezugriff nur vom gleichen Ursprung, CORS ohne Credentials |
 | Stille Fallbacks | Der unsignierte Sitzungs-Fallback der Middleware gilt nicht für Geräte; Schlüssel nur als Hash |
-| Offline-Daten | Geräte behalten den Offline-Cache ihrer Bar; Entkoppeln und Widerruf leeren ihn; Bediener-Daten nie offline |
-| Stream-Missbrauch | Höchstens 5 offene Streams pro Gerät bzw. Sitzung, Rechte-Nachprüfung alle 60 Sekunden |
+| Offline-Daten | Geräte behalten den Offline-Cache ihrer Bar; Entkoppeln und Widerruf leeren ihn; Bediener-Daten nie offline (der Service Worker speichert keine Antworten mit Bediener, `GET /api/device` nur ohne Bediener; endet ein Bediener, leert der Client die Antworten der Bar) |
+| Stream-Missbrauch | Höchstens 5 offene Streams pro Gerät bzw. Person und Bar, 20 über alle Bars, 2000 pro Prozess (per Env einstellbar); Rechte-Nachprüfung alle 60 Sekunden, bei Personen auch der Sitzung und des Plans |
 | Nachvollziehbarkeit | Audit für Koppeln, Widerruf, Konfiguration, Profil anlegen, PIN zurücksetzen, Sperren, Änderungen über Geräte |
 
 ## 13. Was sich nicht ändern darf

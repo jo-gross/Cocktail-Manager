@@ -2,19 +2,22 @@
  * The workspace event stream (`GET /api/v1/workspaces/{workspaceId}/events`, server only).
  *
  * The caller is authenticated before: a session member or a bar device. The stream sends the current state right
- * away, then one event per change, a heartbeat comment every 25 s and re-checks the principal every 60 s; a principal
- * that lost access gets `event: revoked` and the stream ends. Streams of a device also re-check at once when a
- * `device` notification names it: revoked or expired devices end immediately, changed devices get `event: device`
- * (`{ deviceId }`) and reload their configuration. An `operator` notification sends `event: operator` (`{ deviceId }`):
+ * away, then one event per change, a heartbeat comment every 25 s and re-checks the principal every 60 s (a person:
+ * the session, the membership and the plan); a principal that lost access gets `event: revoked` and the stream ends.
+ * Bar devices receive the state without user ids (lib/queue/deviceView.ts). Streams of a device also re-check at once
+ * when a `device` notification names it: revoked or expired devices end immediately, changed devices get
+ * `event: device` (`{ deviceId }`) and reload their configuration. An `operator` notification sends `event: operator` (`{ deviceId }`):
  * every tab of the device reloads its operator (the stream itself belongs to the device and stays open).
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import prisma from '../../prisma/prisma';
 import { sendFail } from '@lib/http/responses';
 import { formatSseComment, formatSseEvent, formatSseRetry } from '@lib/events/sse';
-import { WorkspaceEventHub } from '@lib/events/hub';
+import { DEFAULT_MAX_STREAMS, DEFAULT_MAX_STREAMS_PER_PRINCIPAL_TOTAL, streamLimitFromEnv, WorkspaceEventHub } from '@lib/events/hub';
 import { loadQueueSnapshot } from '@lib/api/controllers/queue';
+import { queueSnapshotForDevice } from '@lib/queue/deviceView';
 import { workspaceAccessError } from '@lib/entitlements/guards';
+import { pruneOperatorSessionsPeriodically } from '@lib/devices/operatorRetention';
 
 /** Who holds a stream and how to find out whether they still may. */
 export interface StreamPrincipal {
@@ -26,11 +29,21 @@ export interface StreamPrincipal {
   denial: () => Promise<string | null>;
 }
 
-/** A session user: allowed while they are a member of the workspace (any role). */
-export function sessionStreamPrincipal(userId: string, workspaceId: string): StreamPrincipal {
+/**
+ * A session user: allowed while the Better Auth session the stream was opened with exists and has not expired (a
+ * sign-out or "revoke sessions" deletes it), the user is a member of the workspace (any role) and its status lets
+ * sessions read (`SUSPENDED` does not; `READ_ONLY` keeps reads, so the stream stays).
+ */
+export function sessionStreamPrincipal(req: NextApiRequest, userId: string, workspaceId: string, sessionId: string | null): StreamPrincipal {
   return {
     key: `user:${userId}`,
-    denial: async () => ((await prisma.workspaceUser.count({ where: { workspaceId, userId } })) > 0 ? null : 'ACCESS_REVOKED'),
+    denial: async () => {
+      const session = sessionId ? await prisma.session.findUnique({ where: { id: sessionId }, select: { userId: true, expiresAt: true } }) : null;
+      if (!session || session.userId !== userId) return 'SESSION_REVOKED';
+      if (session.expiresAt.getTime() <= Date.now()) return 'SESSION_EXPIRED';
+      if ((await prisma.workspaceUser.count({ where: { workspaceId, userId } })) === 0) return 'ACCESS_REVOKED';
+      return (await workspaceAccessError(req, workspaceId, 'session'))?.code ?? null;
+    },
   };
 }
 
@@ -63,11 +76,19 @@ export const SSE_HEADERS = {
 /** Client reconnect delay after a dropped connection (ms). */
 const RETRY_MS = 3_000;
 
+/** `Retry-After` of a refused stream (s); the client polls meanwhile and tries the stream again after about a minute. */
+const REFUSED_RETRY_AFTER_SECONDS = 60;
+
 const globalForEvents = globalThis as unknown as { workspaceEventHub?: WorkspaceEventHub };
 
 /** The hub of this process (one `LISTEN` connection, shared by all streams; survives dev hot reloads). */
 export function getWorkspaceEventHub(): WorkspaceEventHub {
-  globalForEvents.workspaceEventHub ??= new WorkspaceEventHub({ loaders: { queue: loadQueueSnapshot } });
+  globalForEvents.workspaceEventHub ??= new WorkspaceEventHub({
+    loaders: { queue: loadQueueSnapshot },
+    deviceViews: { queue: queueSnapshotForDevice },
+    maxStreamsPerPrincipalTotal: streamLimitFromEnv('EVENT_STREAMS_PER_PRINCIPAL', DEFAULT_MAX_STREAMS_PER_PRINCIPAL_TOTAL),
+    maxStreams: streamLimitFromEnv('EVENT_STREAMS_MAX', DEFAULT_MAX_STREAMS),
+  });
   return globalForEvents.workspaceEventHub;
 }
 
@@ -97,7 +118,9 @@ export async function serveWorkspaceEventStream(
     },
   });
   if (!registration.ok) {
-    sendFail(res, 429, registration.reason, 'Too many open event streams for this workspace');
+    res.setHeader('Retry-After', String(REFUSED_RETRY_AFTER_SECONDS));
+    if (registration.reason === 'STREAM_CAPACITY_REACHED') sendFail(res, 503, registration.reason, 'This server holds the most event streams it allows');
+    else sendFail(res, 429, registration.reason, 'Too many open event streams');
     return;
   }
 
@@ -145,6 +168,8 @@ export async function serveWorkspaceEventStream(
       // A slow check is not stacked up by the timer; device notifications always queue one more.
       if (closed || timerCheckRunning) return;
       timerCheckRunning = true;
+      // Operator sessions nobody noticed ending are deleted even while nobody signs in (at most once a minute).
+      void pruneOperatorSessionsPeriodically();
       check(false);
       void checks.finally(() => {
         timerCheckRunning = false;

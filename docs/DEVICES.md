@@ -129,6 +129,7 @@ tab), `components/queue/useQueueTarget.ts`, `components/queue/QueueTargetSelect.
   | Operation without a `device` tier, a device cookie and no session | `401 UNAUTHENTICATED` "not authenticated" (as for anonymous callers) |
   | Unknown, malformed, revoked or expired device | `401 UNAUTHENTICATED` |
   | Device of another workspace | `403 FORBIDDEN` "The device is not paired with this workspace" |
+| A write (not `GET`/`HEAD`) of a device from another site | `403 FORBIDDEN` "Cross-origin requests are not allowed" |
   | Tier (or role) of the device and its operator below the operation's | `403 FORBIDDEN` "The device access does not allow this operation" |
   | Plan: feature `devices` missing, `READ_ONLY`, `SUSPENDED` | `402` (see [Plans](#plans)) |
 
@@ -263,12 +264,13 @@ Public and hand-wired (not in the OpenAPI document). Body `{ code }`.
 
 1. **Same origin only:** `Sec-Fetch-Site` other than `same-origin`, or an `Origin` of another host, answers
    `403 FORBIDDEN` before anything is counted.
-2. **Failed attempts per client IP** (see `TRUST_PROXY`): 20 within 10 minutes (refilled over that time); then
-   `429 TOO_MANY_ATTEMPTS` with `Retry-After`, valid codes included. Only failures count: a successful pairing uses no
-   allowance, so a venue pairs any number of tablets from one network with a code for several devices. The allowance
-   is checked before an attempt and charged after a failure (like the guest menu PIN), so a few parallel requests of
-   one client may pass it; the instance-wide budget is exact. Behind a reverse proxy without `TRUST_PROXY`, every
-   request seems to come from the proxy, so all clients share one allowance.
+2. **Failed attempts per client** (its IP, see `TRUST_PROXY`; IPv6 addresses count by their /64, which one
+   connection usually gets as a whole): 20 within 10 minutes (refilled over that time); then `429 TOO_MANY_ATTEMPTS`
+   with `Retry-After`, valid codes included. Only failures count: every attempt takes an allowance before it runs and
+   gets it back unless it failed, so a venue pairs any number of tablets from one network with a code for several
+   devices. A client has at most one attempt in flight; a parallel one answers `429` (`Retry-After: 1`) without being
+   counted, so a burst of parallel requests cannot pass the allowance. Behind a reverse proxy without `TRUST_PROXY`,
+   every request seems to come from the proxy, so all clients share one allowance.
 3. **Instance-wide failure budget:** at most 1000 failed attempts within 10 minutes (rows in `DevicePairingFailure`).
    When it is used up, every attempt answers `429 TOO_MANY_ATTEMPTS` (`Retry-After: 60`), valid codes included, so
    guessing across many IPs gets nowhere. The whole attempt runs in one transaction under the advisory lock
@@ -293,8 +295,9 @@ clears the offline data and signs the person out, so the browser works as the de
 - **A hit is contained.** It gives one bar one device with at most `BAR` access (the code's template): no member data,
   no settings, nothing beyond the bar view. Managers see every device in the device list (when and by whom it was
   paired, last use, browser) and revoke it at once.
-- **A few clients cannot block pairing for every bar.** Each client IP adds at most 20 failures in 10 minutes, so
-  using up the instance budget takes at least 50 addresses, and successful pairings never use an allowance.
+- **A few clients cannot block pairing for every bar.** Each client adds at most 20 failures in 10 minutes, also with
+  a burst of parallel requests (one attempt in flight, the allowance taken before it), so using up the instance budget
+  takes at least 50 IPv4 addresses or IPv6 /64 networks at once, and successful pairings never use an allowance.
 - **Fallback while the budget is used up:** "Dieses Gerät einrichten" (Verwaltung → Geräte, see above: a MANAGER
   signs in personally on the tablet) uses no budget and keeps working. The pairing page says so in its 429 message: "Zu viele
   Versuche. Bitte gleich noch einmal versuchen oder persönlich anmelden und das Gerät direkt einrichten."
@@ -362,7 +365,14 @@ or `DEVICES_UPDATE` (changes); `pair-browser` only for sessions. Paths relative 
 
 ## Live events and open streams
 
-`GET events` accepts devices (`read`; at most 5 streams per device, workspace and app process, see [ENV.md](ENV.md)). A
+`GET events` accepts devices (`read`). Per app process, a person or a device holds at most 5 streams per workspace and
+20 across all workspaces (`EVENT_STREAMS_PER_PRINCIPAL`), else `429 TOO_MANY_STREAMS`; the process holds at most 2000
+(`EVENT_STREAMS_MAX`), else `503 STREAM_CAPACITY_REACHED`. Both answers carry `Retry-After: 60`, and the bar view polls
+meanwhile (see [ENV.md](ENV.md#live-queue-behind-a-reverse-proxy)). Every stream is re-checked every 60 seconds: a
+person's ends when the session it was opened with is signed out or revoked (`SESSION_REVOKED`, also by the instance
+API's "revoke sessions") or expired (`SESSION_EXPIRED`), when the membership ends (`ACCESS_REVOKED`) or the bar is
+suspended (`WORKSPACE_SUSPENDED`; `READ_ONLY` keeps reads and the stream). A device's stream receives members only under
+an opaque key (see [Security notes](#security-notes)). A
 `device` notification (`{ workspaceId, topic: 'device', deviceId }`, `deviceId: null` for every device of the bar)
 makes the open streams of that device check their access at once instead of within the regular 60 seconds:
 
@@ -404,12 +414,26 @@ session ends.
 
 - Digits only, from the bar's `minPinLength` (4–8, default 4) up to 8 (`400 PIN_TOO_SHORT`). A longer minimum applies to
   new and changed PINs; existing shorter PINs keep working until they change.
+- **Members with MANAGER or above need at least 6 digits** for their own profile: on a device it reaches the bar's
+  content. "Mein Bar-Profil" says so and asks for 6 digits (`minPinLength` of `GET profiles/me` is the member's).
+  Staff and USER members keep the bar's minimum. The length of a PIN is noted when it is set (`pinLength`, never the
+  PIN); a MANAGER member whose PIN is shorter, or was set before its length was noted, is refused on the device before
+  the PIN is checked: `403 PIN_UPDATE_REQUIRED` with `issues.minPinLength: 6` (nothing counts, and the answer is the
+  same for a right and a wrong PIN). The picker asks to sign in personally and set a new PIN under "Mein Bar-Profil",
+  which shows the same hint. The role is read at each sign-in, so a member promoted after setting a 4-digit PIN is
+  caught at their next one.
 - bcrypt with cost 10 (like the guest menu PIN), never logged or returned. `pinVersion` rises with every change or reset,
-  which ends every session of the profile.
+  which ends every session of the profile and lifts its locks (count, escalation and hard lock).
 - **Failure budgets in the database** (not per IP: the tablets of a bar share one address), checked and counted in one
-  transaction per attempt under a per-device advisory lock, so parallel attempts cannot overshoot:
-  - per profile: every 5th wrong PIN since the last success locks it, for 5, then 15, then 60 minutes; a success or a
-    manager's unlock resets the count;
+  transaction per attempt under a per-device advisory lock and then one per profile (always in that order), so
+  parallel attempts on one device or on several cannot overshoot:
+  - per profile: every 5th wrong PIN locks it for longer, for 5, then 15, then 60, then 240 minutes (the escalation
+    lasts until a correct PIN); the 15th wrong PIN since the last success or a manager's unlock locks it **until a
+    manager unlocks it** (`pinHardLockedAt`): time no longer lifts it, only "Entsperren" (Verwaltung → Profile), a
+    manager's PIN reset (staff) or a new own PIN of the member ("Mein Bar-Profil"). The picker shows such a profile as
+    "Gesperrt – ein Manager muss entsperren" without a countdown; the answer is `429 PROFILE_LOCKED` without
+    `Retry-After`, with `issues: { retryAfterSeconds: null, hardLocked: true }`. A success resets the count and the
+    escalation, a manager's unlock the count only;
   - per device: 20 wrong PINs within 10 minutes (from the first failure of the window) lock PIN entry on the whole device
     for 10 minutes; successes do not reset it, so a known PIN buys no further guesses. A guest typing wrong PINs must not
     lock the staff out during service: a manager lifts the lock under Verwaltung → Geräte ("PIN-Sperre aufheben",
@@ -418,7 +442,24 @@ session ends.
 - **One answer for every failure:** a wrong PIN, an unknown, archived or foreign profile, one of another station, a
   removed member: `400 PIN_INVALID` "The PIN is wrong" (the PIN is compared against a random hash then, so the timing
   tells nothing). Only locks are told: `429 PROFILE_LOCKED` or `429 DEVICE_PIN_LOCKED` with `Retry-After` and
-  `issues.retryAfterSeconds`.
+  `issues.retryAfterSeconds` (a hard lock without both, see above).
+
+#### Why these PIN limits
+
+- **A profile gives at most 15 guesses until a manager looks at it.** 5 wrong PINs lock it for 5 minutes, 5 more for
+  15, the 15th for good. Simulated on one tablet (one guess every 2 seconds, always the next unlocked profile, device
+  locks waited out; `pinGuessing.integration.test.ts`), 30 and 90 days give the same result: 15 guesses per profile,
+  then every profile stays locked. For uniformly chosen PINs that is a chance of 0.15 % to find a 4-digit PIN of one
+  profile and 1.49 % to find one of 10 profiles; for the 6-digit PIN of a MANAGER 0.0015 % and 0.015 %. Before the hard
+  lock, one tablet compared about 130 guesses per profile and day (10 profiles: 11.8 % per day for 4 digits).
+- **An unlock does not reset the escalation.** If a manager unlocks a profile every day without asking why, each day
+  adds 15 guesses (the timed locks then last 60 and 240 minutes): 450 in 30 days, 1350 in 90, i.e. 4.5 % and 13.5 %
+  for one 4-digit PIN and 0.045 % and 0.135 % for a 6-digit one. The hard locks are in the audit log and the profiles
+  page, so repeated unlocks stand out.
+- **Real PINs are not uniform** (1234, birthdays): the numbers are a lower bound. A MANAGER, whose profile reaches the
+  bar's content, therefore needs 6 digits; staff profiles stay at the bar view with bar rights.
+- **Parallel tablets do not add guesses.** The profile's count is taken under its own lock, so 5 tablets guessing at
+  once still compare 5 PINs before the first lock.
 
 ### Operator sessions
 
@@ -427,7 +468,7 @@ are same-origin only:
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/device/profiles` | The picker: profiles of the device (name, colour, `lockedForSeconds`) and `deviceLockedForSeconds` |
+| `GET /api/device/profiles` | The picker: profiles of the device (name, colour, `lockedForSeconds`, `hardLocked`) and `deviceLockedForSeconds` |
 | `POST /api/device/operator` `{ profileId, pin }` | PIN entry (above); signs the profile in, ends the previous operator of the device (`SWITCH`) and sets `cm-operator`; answers like `GET /api/device`. Stays possible while the bar is `READ_ONLY` |
 | `DELETE /api/device/operator` | "Sperren": ends the session (`LOCK`) and clears the cookie |
 | `POST /api/device/operator/activity` | The client reports interaction; answers the operator with `lockInSeconds`, or `null` |
@@ -440,7 +481,9 @@ are same-origin only:
   (`MAX_AGE`); the profile archived (`REVOKED`); `pinVersion` changed (`PIN_CHANGED`); the member gone
   (`MEMBER_REMOVED`); the device revoked or expired (the device itself is refused, its session ends with the
   revocation). A request whose operator is over runs as the device alone: its answer clears the cookie and carries
-  `X-CM-Operator: ended`, and the client reloads the device.
+  `X-CM-Operator: ended`, and the client reloads the device. Every answer made for an active operator (v1 requests,
+  `GET /api/device`, the sign-in) carries `X-CM-Operator: active`, so the service worker never stores it
+  ([Client](#client-device-mode), "Offline").
 - **Activity:** writes of the operator and the client's activity signal (touch, keys, scrolling, at most every 30 seconds)
   move `lastActivityAt`, which is written at most every 30 seconds. Reads, the event stream and `GET /api/device` are no
   activity, so an open bar view locks.
@@ -455,9 +498,13 @@ are same-origin only:
   (`cm.operatorChanged`), also when the stream is not available.
 - **What is kept of a session** (see [Attribution and privacy](#attribution-and-privacy)): without attribution a session
   is deleted as soon as it ends, so only active sessions exist; with attribution ended sessions keep their time and
-  reason (`endReason`) and are deleted 90 days after they started. The retention sweep runs opportunistically after a
-  sign-in and at most once per hour per process (`lib/devices/operatorRetention.ts`); for bars without attribution it
-  also removes what is left over (sessions ended before the switch, sessions over without a request that noticed it).
+  reason (`endReason`) and are deleted 90 days after they started. The retention sweep (`lib/devices/operatorRetention.ts`)
+  runs at most once a minute per process: 30 seconds after the app starts, after a sign-in and from the 60-second
+  re-check of every open event stream, so also while nobody signs in. An instance without operator sessions and last
+  sign-ins costs it one query. For bars without attribution it also removes what is left over: sessions ended before the
+  switch, sessions over without a request that noticed it (12 hours after the PIN, or longer without activity than the
+  lock time of their device: its own `autoLockSeconds`, else the bar's), and last sign-ins written by a sign-in that
+  raced the switch.
 
 ### Device defaults of the bar
 
@@ -466,7 +513,10 @@ settings pages; workspace API keys with `WORKSPACE_UPDATE` and the master key ma
 a section of the devices page (Verwaltung → Geräte), not a settings page. When one
 of them changes (`PUT settings` or a backup import), the same transaction notifies every device of the bar (`operator`
 topic), so the tablets apply the new attribution, lock time and "own" queue entries at once; switching the attribution
-off deletes the bar's ended operator sessions and clears the last sign-ins of its profiles.
+off deletes the bar's ended operator sessions and clears the last sign-ins of its profiles. Every end of an operator
+session and every change of the defaults take the advisory lock `operator-sessions` of the bar before they read the
+setting or delete, so a session ending while the attribution is switched off is deleted as well (taken after the rows a
+transaction changes before, so the order is fixed).
 
 | Key | Values | Default |
 | --- | --- | --- |
@@ -497,8 +547,16 @@ next to the switch.
 > why, and involve the works council if there is one. With the attribution off, the bar does not record who did what: a
 > sign-in on a device is deleted as soon as it ends. With it on, who was signed in on which device and when is kept for
 > 90 days (as a history it is not shown anywhere in the app). Switching it off deletes those sign-ins and the profiles'
-> "Zuletzt angemeldet"; bookings and history entries already stored keep their profile. PIN locks and unlocks and
-> content changes of members stay in the audit log in both cases, as security and accountability records.
+> "Zuletzt angemeldet"; bookings and history entries already stored keep their profile.
+>
+> Two things the setting does not cover:
+>
+> - **It governs profiles only.** People who sign in personally (on the tablet or their own phone) are always
+>   attributed, as before devices existed: their queue entries (`createdByUserId`), "in progress by"
+>   (`inProgressByUserId`) and bookings (`userId`) name them, whatever the setting.
+> - **PIN locks and their unlocking are always kept** in the audit log, with the profile, the device and the time; an
+>   unlock also names the manager. They are security records, and they tell who tried to sign in, or was locked, and
+>   when. Content changes of members stay in the audit log as well, as accountability records.
 
 | Stored for writes on a device | Attribution off (default) | Attribution on |
 | --- | --- | --- |
@@ -616,7 +674,12 @@ backup either, so their device and profile references never leave the instance.
 - **Kiosk comfort:** the screen stays on (`navigator.wakeLock`, device setting `keepAwake`, default on); after
   10 minutes without interaction the bar view closes dialogs and returns to the active card.
 - **Offline:** the bar data cache of the service worker is allowed for devices (`GET /api/device` is cached like the
-  session lookup). Unpairing and revocation clear it.
+  session lookup). Unpairing and revocation clear it. Operator data never stays offline (`lib/offline/operatorCache.ts`):
+  the worker stores no answer marked `X-CM-Operator: active` (e.g. the manage pages of a MANAGER operator), and stores
+  `GET /api/device` only with `operator: null`. When an operator session ends (lock, timeout, switch, `event: operator`,
+  another tab), the client drops the cached answers of the bar's v1 reads and of `/api/device/…`, and a lock asks
+  `GET /api/device` again. An offline reload after "Sperren" therefore shows the device without an operator and no
+  manage page.
 - **Pairing UI:** "Als Bar-Gerät anmelden" on the start page, `/geraet` (also `/geraet#code=…` from the QR code; a
   signed-in person is signed out after pairing), and "Dieses Gerät einrichten" on the devices page (Verwaltung →
   Geräte).
@@ -654,12 +717,17 @@ device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln"
 ## Security notes
 
 - A device sees no member emails or ids, no audit log, no settings beyond the five it needs, and none of the person
-  routes. Tenant isolation is tested with a device caller and with a MANAGER operator over every operation they may
+  routes. Queue origins and "in progress by" of members reach a device (`GET queue`, the event stream, the answers of
+  its queue writes) with an opaque key per bar instead of the user id: an HMAC of the user id keyed with
+  `BETTER_AUTH_SECRET` and the domain separator `device-member-key:v1` (`m_…`, `lib/queue/deviceView.ts`), stable so the
+  device still groups by origin; name and colour stay. The device view has its own ETag (`…-d"`). Persons receive the
+  user ids as before. Tenant isolation is tested with a device caller and with a MANAGER operator over every operation they may
   reach; a profile of another bar can neither sign in nor act on a device.
 - Tokens (device and operator) are stored as SHA-256, pairing codes as keyed HMAC, PINs as bcrypt. Rotating
   `BETTER_AUTH_SECRET` invalidates open pairing codes; paired devices keep working.
-- CSRF: `SameSite=Lax` plus the same-origin check of `pair`, `unpair` and the operator routes; the other device requests
-  are the app's own JSON requests.
+- CSRF: `SameSite=Lax` plus the same-origin check (`Sec-Fetch-Site`, `Origin`) of `pair`, `unpair`, the operator routes
+  and every v1 write of a device (`403 FORBIDDEN` "Cross-origin requests are not allowed"; devices are browsers only).
+  Requests without both headers come from non-browser clients and pass, as for the other routes.
 - The unsigned session fallback of the middleware never applies to devices; the device cookie is the only device
   credential, the operator cookie counts only with it.
 
@@ -672,9 +740,14 @@ device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln"
   load path of `AuthBoundary` with and without the hint, with operators and when device mode ends, leaving device mode
   (the operator signed out first, the pause in every tab, nothing of the bar loaded while paused, the start page card
   only for a paused active device, resuming, a revoked device clearing the pause, a personal sign-in and sign-out
-  keeping it), the client's
+  keeping it), an ended operator dropping the cached answers of the bar and a lock asking the device again), the client's
   auto-lock, "Heutige Buchungen" with the delete action of MANAGER operators), `lib/__tests__/alertService.test.ts`
-  (dropped errors of a device found late), `lib/profiles/__tests__/` (PIN rules, lockout escalation, device defaults),
+  (dropped errors of a device found late), `lib/profiles/__tests__/` (PIN rules with the 6 digits of MANAGER members,
+  lockout escalation and the hard lock, device defaults), `lib/offline/__tests__/operatorCache.test.ts` (what the
+  service worker stores for devices, what an ended operator drops), `lib/queue/__tests__/deviceView.test.ts` (no user
+  ids for devices), `lib/events/__tests__/hub.test.ts` (stream limits, the device view of a state),
+  `lib/http/__tests__/rateLimit.test.ts` (refunds, IPv6 /64), `lib/queue/__tests__/liveConnection.test.ts` (polling
+  after a refused stream),
   `lib/queue/__tests__/view.test.ts` ("Meine Station", own entries of a device, entries for a device in both, rows per
   target, rows without unknown origins), `lib/queue/__tests__/queuePanelOrigins.test.tsx` (no badge for unknown
   origins, "Unbekannt" only as a section, the target of a row), `lib/queue/__tests__/target.test.ts` (default,
@@ -702,4 +775,10 @@ device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln"
   `authMatrix.integration.test.ts` (pinned tier list; tiers ask for no more than their role; every operation without a
   tier refuses devices and operators without reading their cookies; lower tiers; other workspaces; revoked, expired and
   unknown devices; routes for persons) and `tenantIsolation.integration.test.ts` (also the targets of queueing and their
-  list), and the device part of `entitlements.integration.test.ts` (`ENTITLEMENTS_MODE=off`).
+  list), the device part of `entitlements.integration.test.ts` (`ENTITLEMENTS_MODE=off`),
+  `deviceSecurity.integration.test.ts` (person streams ending with their session or a suspended bar; stream limits per
+  principal and process; no ended session after a lock racing "Personen zuordnen"; the sweep by the lock time of each
+  device and from open streams; no user ids for devices in the queue, its stream, the targets and write answers; the
+  profile count under parallel attempts from several tablets; a pairing burst of one client and IPv6 /64; cross-site
+  device writes; the 6 digits of MANAGER members, also after a promotion) and `pinGuessing.integration.test.ts` (the
+  guessing simulation of [Why these PIN limits](#why-these-pin-limits)).
