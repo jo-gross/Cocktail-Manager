@@ -191,23 +191,25 @@ const OverviewPage: NextPageWithPullToRefresh = () => {
     return () => setQueueStationId(null);
   }, [firstStationId, setQueueStationId]);
 
-  // Prefetch complete card data and cocktails for offline use
+  // Prefetch complete card data and cocktails for offline use. Stopped when the bar view is left (e.g. "Gerätemodus
+  // verlassen", a sign-out): nothing of the bar is stored after its offline data was cleared.
   useEffect(() => {
-    if (workspaceId && isOnline && cocktailCards.length > 0) {
-      // Prefetch all cards in background without blocking UI
-      cocktailCards.forEach((cardSummary) => {
-        fetchCard(
-          workspaceId as string,
-          cardSummary.id,
-          (fullCard) => {
-            prefetchCardData(workspaceId as string, fullCard).catch(console.error);
-          },
-          () => {}, // ignore loading state for background fetch
-        );
-      });
-      // Also prefetch all cocktails for search
-      prefetchAllCocktails(workspaceId as string).catch(console.error);
-    }
+    if (!(workspaceId && isOnline && cocktailCards.length > 0)) return;
+    const prefetch = new AbortController();
+    // Prefetch all cards in background without blocking UI
+    cocktailCards.forEach((cardSummary) => {
+      fetchCard(
+        workspaceId as string,
+        cardSummary.id,
+        (fullCard) => {
+          if (!prefetch.signal.aborted) prefetchCardData(workspaceId as string, fullCard, undefined, prefetch.signal).catch(console.error);
+        },
+        () => {}, // ignore loading state for background fetch
+      );
+    });
+    // Also prefetch all cocktails for search
+    prefetchAllCocktails(workspaceId as string, undefined, prefetch.signal).catch(console.error);
+    return () => prefetch.abort();
   }, [cocktailCards, workspaceId, isOnline]);
 
   const sortCards = useCallback((a: CardSummaryDto, b: CardSummaryDto) => compareCardsForBarDay(a, b, logicalToday), [logicalToday]);

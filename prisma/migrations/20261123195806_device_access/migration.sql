@@ -1,6 +1,7 @@
 -- Bar devices (docs/plans/DEVICE-ACCESS-PLAN.md §14, docs/DEVICES.md): stations and the stations of card groups, the
--- origin and "in progress by" of queue entries, paired devices with their stations, pairing codes and the failure
--- budget of pairing, staff profiles with PIN and operator sessions. One migration for the whole feature (merged from
+-- origin, "in progress by" and target (station or bar device, "Für") of queue entries, paired devices with their
+-- stations, pairing codes and the failure budget of pairing, staff profiles with PIN (its length for the 6-digit rule of
+-- MANAGER members, escalating and hard locks) and operator sessions. One migration for the whole feature (merged from
 -- its stages before anything was deployed). Additive only: new enums and tables, nullable columns (`SET NULL` when a
 -- user, device, profile or station is deleted; existing rows keep NULL, e.g. queue entries of unknown origin), columns
 -- with defaults and new enum values. No statement uses a value added here: Postgres refuses a new enum value in the
@@ -40,7 +41,8 @@ ADD COLUMN     "inProgressAt" TIMESTAMP(3),
 ADD COLUMN     "inProgressByDeviceId" TEXT,
 ADD COLUMN     "inProgressByProfileId" TEXT,
 ADD COLUMN     "inProgressByUserId" TEXT,
-ADD COLUMN     "stationId" TEXT;
+ADD COLUMN     "stationId" TEXT,
+ADD COLUMN     "targetDeviceId" TEXT;
 
 -- AlterTable
 ALTER TABLE "AuditLog" ADD COLUMN     "deviceId" TEXT,
@@ -135,11 +137,14 @@ CREATE TABLE "WorkspaceProfile" (
     "color" TEXT NOT NULL,
     "pinHash" TEXT NOT NULL,
     "pinVersion" INTEGER NOT NULL DEFAULT 1,
+    "pinLength" INTEGER,
     "isMemberProfile" BOOLEAN NOT NULL DEFAULT false,
     "linkedUserId" TEXT,
     "archivedAt" TIMESTAMP(3),
     "failedAttempts" INTEGER NOT NULL DEFAULT 0,
     "lockedUntil" TIMESTAMP(3),
+    "pinLockLevel" INTEGER NOT NULL DEFAULT 0,
+    "pinHardLockedAt" TIMESTAMP(3),
     "lastUsedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -215,6 +220,9 @@ CREATE INDEX "DeviceOperatorSession_profileId_idx" ON "DeviceOperatorSession"("p
 -- CreateIndex
 CREATE INDEX "DeviceOperatorSession_startedAt_idx" ON "DeviceOperatorSession"("startedAt");
 
+-- CreateIndex
+CREATE INDEX "CocktailQueue_targetDeviceId_idx" ON "CocktailQueue"("targetDeviceId");
+
 -- AddForeignKey
 ALTER TABLE "BarStation" ADD CONSTRAINT "BarStation_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -244,6 +252,9 @@ ALTER TABLE "CocktailQueue" ADD CONSTRAINT "CocktailQueue_inProgressByDeviceId_f
 
 -- AddForeignKey
 ALTER TABLE "CocktailQueue" ADD CONSTRAINT "CocktailQueue_stationId_fkey" FOREIGN KEY ("stationId") REFERENCES "BarStation"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "CocktailQueue" ADD CONSTRAINT "CocktailQueue_targetDeviceId_fkey" FOREIGN KEY ("targetDeviceId") REFERENCES "WorkspaceDevice"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "CocktailQueue" ADD CONSTRAINT "CocktailQueue_createdByProfileId_fkey" FOREIGN KEY ("createdByProfileId") REFERENCES "WorkspaceProfile"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -292,3 +303,4 @@ ALTER TABLE "DeviceOperatorSession" ADD CONSTRAINT "DeviceOperatorSession_device
 
 -- AddForeignKey
 ALTER TABLE "DeviceOperatorSession" ADD CONSTRAINT "DeviceOperatorSession_profileId_fkey" FOREIGN KEY ("profileId") REFERENCES "WorkspaceProfile"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+

@@ -58,6 +58,7 @@ import {
   Skeleton,
   Tooltip as UiTooltip,
 } from '@components/ui';
+import { useHydrated } from '@components/ui/useHydrated';
 
 type Tab = 'overview' | 'cocktails' | 'comparisons' | 'analysis';
 
@@ -197,6 +198,8 @@ const StatisticsAdvancedPage = () => {
   const userContext = useContext(UserContext);
   const { t, i18n } = useTranslation(['manage', 'common', 'nav', 'cocktail', 'statistics', 'errors']);
   const intlLocale = toIntlLocale(i18n.language);
+  // The subtitle shows the range of the moment of rendering; the prerendered page holds the build day.
+  const hydrated = useHydrated();
 
   // Initialize timeRange with defaults
   // Note: dayStartTime will be loaded asynchronously, so initial calculation may not include it
@@ -1212,7 +1215,7 @@ const StatisticsAdvancedPage = () => {
     <ManageEntityLayout
       backLink={`/workspaces/${workspaceId}/manage`}
       title={t('nav:advancedStatistics')}
-      subtitle={formatTimeRangeWithTime(timeRange)}
+      subtitle={hydrated ? formatTimeRangeWithTime(timeRange) : undefined}
       actions={
         <div className="flex items-center gap-2">
           <TimeRangePicker value={timeRange} onChange={handleTimeRangeChange} compact dayStartTime={dayStartTime} />

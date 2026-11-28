@@ -95,9 +95,15 @@ export async function fetchCard(
 }
 
 /**
- * Prefetch all data for a card (cocktails, images, etc.) for offline use
+ * Prefetch all data for a card (cocktails, images, etc.) for offline use. `signal` stops it: the bar view aborts it
+ * when it is left, so nothing of the bar is stored after that (e.g. after leaving device mode cleared the offline data).
  */
-export async function prefetchCardData(workspaceId: string, card: CardDto, onProgress?: (current: number, total: number) => void): Promise<void> {
+export async function prefetchCardData(
+  workspaceId: string,
+  card: CardDto,
+  onProgress?: (current: number, total: number) => void,
+  signal?: AbortSignal,
+): Promise<void> {
   const { cacheService } = await import('../offline/CacheService');
 
   const cocktailIds: string[] = [];
@@ -115,8 +121,10 @@ export async function prefetchCardData(workspaceId: string, card: CardDto, onPro
   let current = 0;
 
   for (const cocktailId of cocktailIds) {
+    if (signal?.aborted) return;
     try {
-      const cocktail = await apiV1Fetch<CocktailDto>(`/api/v1/workspaces/${workspaceId}/cocktails/${cocktailId}`);
+      const cocktail = await apiV1Fetch<CocktailDto>(`/api/v1/workspaces/${workspaceId}/cocktails/${cocktailId}`, { signal });
+      if (signal?.aborted) return;
       await cacheService.set('cocktails', workspaceId, `${cocktailId}-full`, cocktail);
 
       if (cocktail.hasImage && cocktail.imageUrl) {
@@ -133,6 +141,7 @@ export async function prefetchCardData(workspaceId: string, card: CardDto, onPro
         }
       });
     } catch (error) {
+      if (signal?.aborted) return;
       console.error(`Failed to prefetch cocktail ${cocktailId}:`, error);
     }
 
@@ -140,5 +149,6 @@ export async function prefetchCardData(workspaceId: string, card: CardDto, onPro
     onProgress?.(current, total);
   }
 
-  await Promise.allSettled(imageUrls.map((url) => prefetchImage(workspaceId, url)));
+  if (signal?.aborted) return;
+  await Promise.allSettled(imageUrls.map((url) => prefetchImage(workspaceId, url, signal)));
 }

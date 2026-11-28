@@ -118,14 +118,14 @@ export async function fetchCocktails(
 }
 
 /**
- * Prefetch all cocktails for offline search
+ * Prefetch all cocktails for offline search; `signal` stops it (see `prefetchCardData`).
  */
-export async function prefetchAllCocktails(workspaceId: string, onProgress?: (loaded: number, total: number) => void): Promise<void> {
+export async function prefetchAllCocktails(workspaceId: string, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<void> {
   try {
     // First, fetch the list of all cocktails (slim summaries — enough for offline search)
-    const cocktails = await apiV1Fetch<CocktailSummaryDto[]>(`/api/v1/workspaces/${workspaceId}/cocktails?search=`);
+    const cocktails = await apiV1Fetch<CocktailSummaryDto[]>(`/api/v1/workspaces/${workspaceId}/cocktails?search=`, { signal });
 
-    if (!cocktails || cocktails.length === 0) return;
+    if (!cocktails || cocktails.length === 0 || signal?.aborted) return;
 
     // Cache the full list for empty search
     const { cacheService } = await import('../offline/CacheService');
@@ -137,6 +137,7 @@ export async function prefetchAllCocktails(workspaceId: string, onProgress?: (lo
 
     onProgress?.(cocktails.length, cocktails.length);
   } catch (error) {
+    if (signal?.aborted) return;
     console.error('Failed to prefetch cocktails:', error);
   }
 }

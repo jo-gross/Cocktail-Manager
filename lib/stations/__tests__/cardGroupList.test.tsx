@@ -6,6 +6,9 @@ import { I18nextProvider } from 'react-i18next';
 import enManage from '../../../locales/en/manage.json';
 import enCommon from '../../../locales/en/common.json';
 import enEntity from '../../../locales/en/entity.json';
+import deManage from '../../../locales/de/manage.json';
+import deCommon from '../../../locales/de/common.json';
+import deEntity from '../../../locales/de/entity.json';
 import type { CardDto } from '@lib/schemas/cards';
 import type { StationDto } from '@lib/schemas/stations';
 import type { StationDisplayInput } from '@lib/stations/groupDisplay';
@@ -67,9 +70,12 @@ function Harness(props: { card: CardDto; stations: StationDto[]; input: StationD
   );
 }
 
-async function render(input: StationDisplayInput, options: { stations?: StationDto[]; extras?: boolean; card?: CardDto } = {}) {
+async function render(input: StationDisplayInput, options: { stations?: StationDto[]; extras?: boolean; card?: CardDto; lng?: 'en' | 'de' } = {}) {
   const i18n = createInstance();
-  await i18n.init({ lng: 'en', resources: { en: { manage: enManage, common: enCommon, entity: enEntity } } });
+  await i18n.init({
+    lng: options.lng ?? 'en',
+    resources: { en: { manage: enManage, common: enCommon, entity: enEntity }, de: { manage: deManage, common: deCommon, entity: deEntity } },
+  });
   return renderToStaticMarkup(
     <I18nextProvider i18n={i18n}>
       <Harness card={options.card ?? CARD} stations={options.stations ?? STATIONS} input={input} extras={options.extras ?? true} />
@@ -163,6 +169,12 @@ describe('CardGroupList', () => {
     expect(html).toContain('No group on this card belongs to the chosen station.');
     expect(html).not.toContain('<button');
     expect(html).not.toContain('Only on guest menu');
+  });
+
+  it('formats the group price in the language of the page', async () => {
+    const card = { ...CARD, groups: [{ ...group('a', 0, []), groupPrice: 8.5 }] };
+    expect(await render(input('ALL', []), { card, lng: 'de', extras: false })).toContain('Group a - Sonderpreis: 8,50 €');
+    expect(await render(input('ALL', []), { card, lng: 'en', extras: false })).toContain('Group a - Special price: 8.50 €');
   });
 
   it('keeps the empty-card message', async () => {

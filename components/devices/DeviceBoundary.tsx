@@ -53,14 +53,20 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
     if (decision === 'barView') void router.replace(barHref);
   }, [decision, barHref, router]);
 
-  // The picker opens when the operator ends, and on load of a device that requires an operator.
+  // The picker opens when the operator ends, and on load of a device that requires an operator. An end asked for with
+  // "Anonym weiter" closes it instead: the picker's own close comes in the same render and would be overridden.
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [leavingAnonymously, setLeavingAnonymously] = useState(false);
   const [observedOperator, setObservedOperator] = useState<string | null | undefined>(undefined);
   const currentOperator = session ? (session.operator?.profileId ?? null) : undefined;
   if (currentOperator !== observedOperator) {
     setObservedOperator(currentOperator);
     if (currentOperator === undefined || currentOperator !== null) setPickerOpen(false);
-    else if (session!.profilesAvailable && (observedOperator === undefined ? session!.device.requireOperator : observedOperator !== null)) setPickerOpen(true);
+    else if (leavingAnonymously) {
+      setPickerOpen(false);
+      setLeavingAnonymously(false);
+    } else if (session!.profilesAvailable && (observedOperator === undefined ? session!.device.requireOperator : observedOperator !== null))
+      setPickerOpen(true);
   }
 
   const autoLock = useOperatorAutoLock(session, userContext.refreshDevice);
@@ -89,7 +95,7 @@ export function DeviceBoundary({ children }: { children: React.ReactNode }) {
   const header = (
     <>
       <DeviceModeBar onOpenPicker={() => setPickerOpen(true)} />
-      {pickerOpen ? <ProfilePicker session={session} onClose={() => setPickerOpen(false)} /> : null}
+      {pickerOpen ? <ProfilePicker session={session} onClose={() => setPickerOpen(false)} onLeavingAnonymously={setLeavingAnonymously} /> : null}
       {autoLock.secondsLeft !== null && !pickerOpen ? (
         <AutoLockWarning secondsLeft={autoLock.secondsLeft} onKeepWorking={() => void autoLock.keepWorking()} />
       ) : null}

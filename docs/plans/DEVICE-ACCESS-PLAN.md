@@ -315,18 +315,21 @@ SSE ist normales HTTP und läuft durch dieselben Proxys wie heute.
 Vor „Zur Warteschlange hinzufügen“ wählt das Personal, wohin eine Bestellung geht. Beispiel: Ein Tablet nimmt am
 Service-Tresen Bestellungen auf, sie erscheinen auf den Tablets der Bar.
 
-- **Auswahl:** Feld „Für“ vor dem Hinzufügen-Knopf in der Bestellansicht und im Dialog „mit Notiz“ (eine gemeinsame
-  Komponente); die Schnellknöpfe „Liste“ auf den Cocktailkarten senden dieselbe Wahl.
+- **Auswahl:** Chips „Für“ (Radio-Chips) vor dem Hinzufügen-Knopf in der Bestellansicht und im Dialog „mit Notiz“
+  (eine gemeinsame Komponente); die Schnellknöpfe „Liste“ auf den Cocktailkarten senden dieselbe Wahl.
   - Gruppen „Stationen“ (alle Stationen der Bar) und „Geräte“ (alle aktiven Geräte: nicht widerrufen, nicht abgelaufen;
     das eigene mit „(dieses Gerät)“), dazu „Alle“ (kein Ziel).
   - Nur sichtbar, wenn die Bar Stationen oder aktive Geräte hat. Sonst ändert sich nichts, und die Anfrage trägt kein
     Ziel.
+- **„Wie Karte“** (nur Bestellansicht, wenn die gewählte Karte Gruppen mit Stationen hat): jeder Cocktail geht an die
+  erste Station der Kartengruppe, aus der er gewählt wurde; ein anderer Chip überstimmt das für die ganze Bestellung.
+  Ein Farbpunkt je Cocktail in der Bestellübersicht zeigt, wohin er geht, und folgt der Wahl.
 - **Vorgabe:** die eigene Station (beim Gerät seine erste, bei der Person ihre erste gewählte), sonst „Alle“. Der
   Browser bzw. das Gerät merkt sich die letzte Wahl je Bar in `localStorage`; gibt es das gemerkte Ziel nicht mehr,
   gilt wieder die Vorgabe.
 - **Daten:** Ziel-Station in `CocktailQueue.stationId`, Ziel-Gerät in der neuen Spalte `targetDeviceId` (FK auf
-  `WorkspaceDevice`, `ON DELETE SET NULL`, mit Index). Ein Eintrag hat höchstens ein Ziel. Eigene, kleine Migration
-  `20261124105112_queue_target_device`; `device_access` bleibt unverändert.
+  `WorkspaceDevice`, `ON DELETE SET NULL`, mit Index). Ein Eintrag hat höchstens ein Ziel. Teil der einen Migration
+  `20261123195806_device_access`.
 - **API** (additiv, alte Clients unverändert):
   - `POST queue/add`: `stationId` darf `null` sein (kein Ziel), neu `targetDeviceId` (optional, `null` erlaubt). Beide
     gesetzt: 400; fremde Ids: 400 `INVALID_REFERENCE`; widerrufenes oder abgelaufenes Zielgerät: 400
@@ -485,6 +488,11 @@ Service-Tresen Bestellungen auf, sie erscheinen auf den Tablets der Bar.
   - Der Master-Key listet in `GET /api/v1/me` auch die neuen Rechte.
   - Löschen von Buchungen wird jetzt immer im Audit vermerkt (`CocktailStatisticItem`, `DELETE`), auch durch
     Personen, API-Keys und den Master-Key.
+  - Fremde Seiten dürfen die App nicht einbetten: Alle Routen außer `/m/*` und `/signage` senden
+    `X-Frame-Options: SAMEORIGIN` und `Content-Security-Policy: frame-ancestors 'self'` (vorher nur `X-Frame-Options`
+    auf `/`, `/workspaces/*` und `/api/*`). Antworten mit eigener CSP (Bilder, Druckvorschau) behalten ihre.
+  - Wo sich ein Antwortkörper durch eine dieser Ausnahmen ändert, ändert sich auch das ETag, das Next.js daraus
+    berechnet.
 
   Das Bestellziel (§8.3) ist keine Ausnahme: Ohne Stationen und Geräte zeigt die App kein „Für“ und sendet kein Ziel, und
   Queue-Einträge tragen `targetDevice` (wie `stationId`) nur, wenn es gesetzt ist.
@@ -559,10 +567,13 @@ model WorkspaceProfile {
   color          String
   pinHash        String
   pinVersion     Int       @default(1)
+  pinLength      Int?      // Länge der aktuellen PIN (6-Ziffern-Regel für MANAGER-Mitglieder)
   linkedUserId   String?   // Mitglied, SetNull; @@unique([workspaceId, linkedUserId])
   archivedAt     DateTime?
   failedAttempts Int       @default(0)
   lockedUntil    DateTime?
+  pinLockLevel   Int       @default(0) // Eskalation 5/15/60/240 Minuten
+  pinHardLockedAt DateTime? // nach 15 Fehlversuchen, bis ein MANAGER entsperrt
   lastUsedAt     DateTime?
 }
 
@@ -581,7 +592,7 @@ model DeviceOperatorSession {
 // Bestehende Modelle, nur optionale Spalten:
 // CocktailQueue: createdByUserId, createdByProfileId, createdByDeviceId, stationId,
 //                inProgressByUserId, inProgressByProfileId, inProgressByDeviceId, inProgressAt,
-//                targetDeviceId (Bestellziel „Für“, §8.3; eigene Migration)
+//                targetDeviceId (Bestellziel „Für“, §8.3)
 // CocktailStatisticItem: profileId, deviceId
 // AuditLog: profileId, deviceId
 // WorkspaceSetting-Schlüssel: attributeProfiles, minPinLength, deviceAutoLockSeconds
@@ -662,7 +673,8 @@ model DeviceOperatorSession {
 
 Ein Branch, ein PR (`feat/device-access`, zuerst gegen `feat/instance-api`, nach dessen Merge gegen `main`). Ein
 Commit je Stufe, jede Stufe für sich lauffähig. Subagenten setzen um, jede Stufe wird geprüft, bevor die nächste darauf
-aufbaut. Die Migrationen aller Stufen werden vor dem Merge zu einer zusammengefasst, solange nichts ausgerollt ist.
+aufbaut. Die Migrationen aller Stufen werden vor dem Merge zu einer zusammengefasst, solange nichts ausgerollt ist:
+`20261123195806_device_access` enthält auch das Bestellziel und die PIN-Regeln der späteren Nachträge.
 
 | Stufe | Inhalt | Abhängig von | Parallel zu |
 | --- | --- | --- | --- |

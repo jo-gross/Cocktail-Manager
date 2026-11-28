@@ -25,7 +25,7 @@ import { loadDeviceProfiles } from './deviceProfiles';
 import { loadDeviceSession, operatorDto } from './handlers';
 import { clearOperatorCookie, OPERATOR_COOKIE, OPERATOR_ENDED_HEADER, serializeOperatorCookie } from './operatorCookie';
 import { pruneOperatorSessionsPeriodically } from './operatorRetention';
-import { authenticateOperator, recordOperatorActivity } from './operatorSession';
+import { authenticateOperator, clearsOperatorCookie, recordOperatorActivity } from './operatorSession';
 import { attemptPin } from './pinAttempt';
 
 /** The device of the request, or an answer was sent (401; the renewed device cookie is passed on). */
@@ -142,7 +142,7 @@ async function activity(req: NextApiRequest, res: NextApiResponse) {
   const authenticated = await requireDevice(req, res);
   if (!authenticated) return;
   const lookup = await authenticateOperator(req, authenticated.device);
-  if (lookup.kind === 'ended') appendSetCookie(res, clearOperatorCookie(isSecureRequest(req)));
+  if (clearsOperatorCookie(lookup)) appendSetCookie(res, clearOperatorCookie(isSecureRequest(req)));
   if (lookup.kind !== 'active') return sendOk(res, { operator: null });
   await recordOperatorActivity(lookup.active);
   return sendOk(res, { operator: operatorDto(lookup.active) });

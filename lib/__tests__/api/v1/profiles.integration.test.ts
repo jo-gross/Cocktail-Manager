@@ -163,6 +163,35 @@ describe('signing in on a device', () => {
     expect(dataOf<DeviceSessionDto>(await sessionOf(device.token, benToken)).operator?.name).toBe('Ben');
   });
 
+  it("an answer to a request sent before a switch keeps the new operator's cookie; without an operator it clears it", async () => {
+    // The switch notifies the device's streams before the sign-in answers: the reload they start still carries the
+    // previous operator's cookie. Its answer arrives after the sign-in, and clearing the cookie there deleted the new one.
+    const { a } = await seedTenantPair();
+    const workspaceId = a.workspace.id;
+    const device = await seedDevice(workspaceId);
+    const anna = await seedProfile(workspaceId, { name: 'Anna' });
+    const ben = await seedProfile(workspaceId, { name: 'Ben' });
+    const annaToken = await signedIn(device, anna.id);
+    const benToken = await signedIn(device, ben.id);
+
+    const staleSession = await sessionOf(device.token, annaToken);
+    expectStatus(staleSession, 200);
+    expect(dataOf<DeviceSessionDto>(staleSession).operator).toBeNull();
+    expect(operatorCookieOf(staleSession)).toBeUndefined();
+    const staleRead = await callAs(operatorOf(device, annaToken), queueHandler, { method: 'GET', query: { workspaceId } });
+    expectStatus(staleRead, 200);
+    expect(staleRead.headers[OPERATOR_ENDED_HEADER]).toBe('ended');
+    expect(operatorCookieOf(staleRead)).toBeUndefined();
+    const staleActivity = await activity(device.token, annaToken);
+    expect(dataOf<{ operator: unknown }>(staleActivity).operator).toBeNull();
+    expect(operatorCookieOf(staleActivity)).toBeUndefined();
+    expect(dataOf<DeviceSessionDto>(await sessionOf(device.token, benToken)).operator?.name).toBe('Ben');
+
+    // Once the device has no operator, an ended cookie is cleared as before.
+    expectStatus(await lock(device.token, benToken), 200);
+    expect(operatorCookieOf(await sessionOf(device.token, annaToken))).toMatchObject({ token: '', maxAge: 0 });
+  });
+
   it('answers every failure as "PIN falsch": wrong PIN, unknown, archived, other bar, other station; all count for the device', async () => {
     const { a, b } = await seedTenantPair();
     const workspaceId = a.workspace.id;

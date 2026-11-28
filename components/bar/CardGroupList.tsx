@@ -10,6 +10,7 @@ import type { GuestMenuExtrasDto } from '@lib/schemas/guestMenus';
 import type { StationDto } from '@lib/schemas/stations';
 import { tintedSurface } from '@lib/stations/palette';
 import type { CardGroupDisplayState } from './useCardGroupDisplay';
+import '@lib/NumberUtils';
 
 /** Display options of the cocktail tiles (user settings of the bartender view). */
 export interface CardGroupItemOptions {
@@ -40,7 +41,7 @@ interface CardGroupListProps {
  * as before stations existed.
  */
 export function CardGroupList({ card, guestMenuExtras, stations, state, lessItems, itemOptions, itemRefs }: CardGroupListProps) {
-  const { t } = useTranslation(['common', 'manage', 'entity']);
+  const { t, i18n } = useTranslation(['common', 'manage', 'entity']);
   const { display, collapsedGroupIds, toggleGroup, setShowAll } = state;
 
   const gridClassName = `grid ${lessItems ? '2xl:grid-cols-5' : '2xl:grid-cols-6'} ${lessItems ? 'xl:grid-cols-3' : 'xl:grid-cols-4'} ${lessItems ? 'md:grid-cols-2' : 'md:grid-cols-3'} ${lessItems ? 'xs:grid-cols-1' : 'xs:grid-cols-2'} grid-cols-1 gap-3 p-0`;
@@ -50,7 +51,7 @@ export function CardGroupList({ card, guestMenuExtras, stations, state, lessItem
     const title = (
       <>
         {group.name}
-        {group.groupPrice != undefined ? t('common:groupPriceSuffix', { price: group.groupPrice }) : ''}
+        {group.groupPrice != undefined ? t('common:groupPriceSuffix', { price: group.groupPrice.formatPrice({ locale: i18n.language }) }) : ''}
       </>
     );
     return (

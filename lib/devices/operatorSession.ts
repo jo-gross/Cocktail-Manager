@@ -37,9 +37,30 @@ export interface ActiveOperator {
  * - `none`: the request carries no `cm-operator` cookie.
  * - `active`: an operator is signed in on the device.
  * - `ended`: the cookie belongs to no active session of this device (ended now or before, unknown, another device);
- *   the answer clears it and the request runs as the device without an operator.
+ *   the request runs as the device without an operator, and the answer clears the cookie unless it was `replaced`
+ *   (see {@link clearsOperatorCookie}).
  */
-export type OperatorLookup = { kind: 'none' } | { kind: 'active'; active: ActiveOperator } | { kind: 'ended' };
+export type OperatorLookup = { kind: 'none' } | { kind: 'active'; active: ActiveOperator } | { kind: 'ended'; replaced: boolean };
+
+/**
+ * Whether the answer clears the `cm-operator` cookie. Not when the device has another active operator session: the
+ * cookie of that session went to this browser (only it holds the device cookie), so the request was sent before the
+ * browser stored it, e.g. a reload that the `operator` event of an operator switch started while the sign-in was still
+ * on its way. Clearing would delete the new operator's cookie, because the browser applies the answers in the order
+ * they arrive.
+ */
+export function clearsOperatorCookie(lookup: OperatorLookup): boolean {
+  return lookup.kind === 'ended' && !lookup.replaced;
+}
+
+/** An ended lookup; `replaced` when the device has an active operator session other than the cookie's. */
+async function endedLookup(device: Pick<ActiveDevice, 'id'>, tokenHash: string): Promise<OperatorLookup> {
+  const other = await prisma.deviceOperatorSession.findFirst({
+    where: { deviceId: device.id, endedAt: null, tokenHash: { not: tokenHash } },
+    select: { id: true },
+  });
+  return { kind: 'ended', replaced: other !== null };
+}
 
 /** When the session ends without further activity. */
 export function activeOperatorLocksAt(active: Pick<ActiveOperator, 'startedAt' | 'lastActivityAt' | 'autoLockSeconds'>): Date {
@@ -50,9 +71,11 @@ export function activeOperatorLocksAt(active: Pick<ActiveOperator, 'startedAt' |
 export async function authenticateOperator(req: { headers: { cookie?: string } }, device: ActiveDevice, now = new Date()): Promise<OperatorLookup> {
   const token = readOperatorToken(req);
   if (!token) return { kind: 'none' };
-  if (!isDeviceTokenShape(token)) return { kind: 'ended' };
-  const session = await prisma.deviceOperatorSession.findUnique({ where: { tokenHash: hashDeviceToken(token) }, include: sessionInclude(device.workspaceId) });
-  if (!session || session.endedAt || session.deviceId !== device.id || session.profile.workspaceId !== device.workspaceId) return { kind: 'ended' };
+  if (!isDeviceTokenShape(token)) return { kind: 'ended', replaced: false };
+  const tokenHash = hashDeviceToken(token);
+  const session = await prisma.deviceOperatorSession.findUnique({ where: { tokenHash }, include: sessionInclude(device.workspaceId) });
+  if (!session || session.endedAt || session.deviceId !== device.id || session.profile.workspaceId !== device.workspaceId)
+    return endedLookup(device, tokenHash);
 
   const { profile } = session;
   const defaults = await loadDeviceDefaults(device.workspaceId);
@@ -66,7 +89,8 @@ export async function authenticateOperator(req: { headers: { cookie?: string } }
       if (reason === 'MEMBER_REMOVED') await archiveProfile(tx, profile, { userId: null, deviceId: device.id }, 'member removed', now);
       await endOperatorSession(tx, device.workspaceId, session.id, reason, now);
     });
-    return { kind: 'ended' };
+    // The device's only active session ended just now: nothing replaced it.
+    return { kind: 'ended', replaced: false };
   }
 
   const linkedUser = profile.isMemberProfile ? profile.linkedUser : null;

@@ -14,6 +14,11 @@ import { MANAGER_MIN_PIN_LENGTH } from '@lib/profiles/pin';
 interface ProfilePickerProps {
   session: DeviceSessionDto;
   onClose: () => void;
+  /**
+   * "Anonym weiter" is about to end the signed-in operator (`true`), or could not (`false`). The device shell opens the
+   * picker whenever an operator ends; this end was asked for here and closes it instead.
+   */
+  onLeavingAnonymously?: (leaving: boolean) => void;
 }
 
 /** A lock as the picker counts it down: until when, in this browser's clock. */
@@ -41,7 +46,7 @@ function requiredLength(error: ApiV1RequestError): number {
  * manager unlocks it without one), and a profile that needs a new PIN first. Without a required
  * operator the device can go on anonymously; with one it can still be looked at ("Nur ansehen").
  */
-export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
+export function ProfilePicker({ session, onClose, onLeavingAnonymously }: ProfilePickerProps) {
   const { t } = useTranslation(['devices']);
   const userContext = useContext(UserContext);
   const [list, setList] = useState<DeviceProfilesDto | null>(null);
@@ -72,6 +77,9 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
         ),
       );
       setHardLocks(Object.fromEntries(result.profiles.flatMap((profile) => (profile.hardLocked ? [[profile.id, true] as const] : []))));
+      // A profile may have a new PIN by now (its member set one under "Mein Bar-Profil"); if not, the next attempt is
+      // refused with the same hint again, without counting.
+      setPinUpdates({});
     } catch (error) {
       console.error('ProfilePicker -> fetchDeviceProfiles', error);
       setFailed(true);
@@ -118,11 +126,13 @@ export function ProfilePicker({ session, onClose }: ProfilePickerProps) {
   const leaveAnonymously = async () => {
     if (!session.operator) return onClose();
     setLeaving(true);
+    onLeavingAnonymously?.(true);
     try {
       await userContext.lockOperator();
       onClose();
     } catch (error) {
       console.error('ProfilePicker -> lockOperator', error);
+      onLeavingAnonymously?.(false);
       setFailed(true);
     } finally {
       setLeaving(false);

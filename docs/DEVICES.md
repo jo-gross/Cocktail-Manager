@@ -74,16 +74,23 @@ Code: `lib/stations/`, `lib/api/controllers/stations.ts`, `components/stations/`
 Before "Zur Warteschlange hinzufügen" staff choose where an order goes: a station, one bar device, or "Alle". Example:
 one tablet takes orders at the service counter, and they appear on the tablets of the bar.
 
-- **Where:** the select "Für" before the add button of the order view and of the add dialog ("mit Notiz"); both use
-  `QueueTargetSelect`. The quick add buttons ("Liste" on the cocktail cards) send the same choice. Groups: "Stationen" (every
-  station of the bar) and "Geräte" (every active device: neither revoked nor expired; the own one marked "(dieses
-  Gerät)"), plus "Alle" (no target).
-- **Only with targets:** the select shows only when the bar has stations or active devices. Otherwise nothing changes:
-  no select, and the requests carry no target.
+- **Where:** the chips "Für" (radio chips, exactly one chosen; arrow keys move the choice) before the add button of the
+  order view and of the add dialog ("mit Notiz"); both use `QueueTargetSelect`. The quick add buttons ("Liste" on the
+  cocktail cards) send the same choice. Chips: "Alle" (no target), every station of the bar (with its colour) and
+  every active device (neither revoked nor expired; the own one marked "(dieses Gerät)").
+- **"Wie Karte"** (order view only, when the chosen card has groups with stations): a chip before "Alle" that sends each
+  cocktail to the first station of the card group it was picked from; cocktails from groups without a station go to
+  the default target. It is the default for such a card; choosing another chip overrides it for the whole order. The
+  browser remembers per bar whether the order view follows the card (`localStorage`
+  `cm.queueTargetFollowsCard.<workspaceId>`).
+- **Where each cocktail goes:** the order summary shows a dot per cocktail, the colour of its station (or the tablet
+  icon of a device, nothing for "Alle"); the dots follow the choice, so an override moves them all.
+- **Only with targets:** the chips show only when the bar has stations or active devices. Otherwise nothing changes:
+  no chips, and the requests carry no target.
 - **Default:** the own station (the first station of a device, the first station a person chose in the bar view), else
   "Alle". The browser remembers the last choice per bar (`localStorage` `cm.queueTarget.<workspaceId>`: `none`,
   `station:<id>` or `device:<id>`); a remembered station or device that no longer exists falls back to the default.
-  The select loads the targets again whenever it opens.
+  The targets are loaded again whenever the order view or the dialog opens.
 - **Stored:** a station in `CocktailQueue.stationId`, a device in `CocktailQueue.targetDeviceId` (FK to
   `WorkspaceDevice`, `ON DELETE SET NULL`, indexed). An entry has at most one target.
 - **API** (additive; older clients send what they sent before):
@@ -481,7 +488,9 @@ are same-origin only:
   (`MAX_AGE`); the profile archived (`REVOKED`); `pinVersion` changed (`PIN_CHANGED`); the member gone
   (`MEMBER_REMOVED`); the device revoked or expired (the device itself is refused, its session ends with the
   revocation). A request whose operator is over runs as the device alone: its answer clears the cookie and carries
-  `X-CM-Operator: ended`, and the client reloads the device. Every answer made for an active operator (v1 requests,
+  `X-CM-Operator: ended`, and the client reloads the device. The cookie stays when the device already has another
+  active operator: that request left the browser before the cookie of the new operator arrived (the `operator` event
+  of a switch reaches the tablet before the answer of the sign-in), and clearing it would delete the new one. Every answer made for an active operator (v1 requests,
   `GET /api/device`, the sign-in) carries `X-CM-Operator: active`, so the service worker never stores it
   ([Client](#client-device-mode), "Offline").
 - **Activity:** writes of the operator and the client's activity signal (touch, keys, scrolling, at most every 30 seconds)
@@ -605,7 +614,9 @@ next to the switch.
   pairing (under the guard lock). A snapshot without `limits.devices` (older control planes) means unlimited, like the
   control plane's resolver. Over the limit after a downgrade, existing devices keep working.
 - **Status:** `READ_ONLY` and `SUSPENDED` apply to devices like to persons (the status view `GET entitlement` stays
-  open); open streams of a device end with the status code. The device shows the suspended state and stays paired.
+  open); open streams of a device end with the status code. The device shows the suspended state ("Bar gesperrt", from
+  its device session) and stays paired. When the plan of the app shell learns of the suspension first (a refused read),
+  the device reloads its session instead of showing the members' status view with export and leave.
 - **Plan card:** "x von y Geräten" in managed mode; the management page shows the usage next to the list.
 - **Instance API:** `usage.devices` (see [Instance API](INSTANCE-API.md#usage-counts)).
 
@@ -694,7 +705,8 @@ device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln"
    device mode with the message "Der Gerätemodus konnte nicht verlassen werden.".
 2. **Pause marker:** the browser stores the id of the device in `localStorage` (`cm.devicePaused`, next to the hint).
    The server knows nothing of it: the cookie stays, nothing is revoked or audited.
-3. **Start page:** the offline bar data is cleared (as when device mode ends), every tab of the browser follows the
+3. **Start page:** the offline bar data is cleared (as when device mode ends; the offline prefetch of the bar view
+   stops when the view is left, so nothing of the bar is stored afterwards), every tab of the browser follows the
    marker, workspace pages stay covered and leave for the start page, with the toast "Gerätemodus verlassen. Das Gerät
    bleibt gekoppelt …".
 4. **While paused** (and no person is signed in) `AuthBoundary` does not enter device mode: no bar, no event stream,
@@ -753,8 +765,14 @@ device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln"
   origins, "Unbekannt" only as a section, the target of a row), `lib/queue/__tests__/target.test.ts` (default,
   remembered choice and its fallback, request fields), `lib/queue/__tests__/useQueueTarget.test.tsx` (default per
   caller, one choice and one request for every add button), `lib/queue/__tests__/queueTargetSelect.test.tsx` (the
-  "Für" select), `lib/entitlements/__tests__/snapshot.test.ts` (optional `devices` limit),
-  `lib/workspace/__tests__/manageOverview.test.tsx` (the group "Bar-Betrieb" per role and on a device).
+  "Für" chips and "Wie Karte"), `lib/entitlements/__tests__/snapshot.test.ts` (optional `devices` limit),
+  `lib/entitlements/__tests__/planShell.test.tsx` (a suspended bar on a device: no members' status view),
+  `lib/workspace/__tests__/manageOverview.test.tsx` (the group "Bar-Betrieb" per role and on a device),
+  `lib/devices/__tests__/deviceBoundaryPicker.test.tsx` ("Anonym weiter" closes the picker, an operator ending
+  elsewhere opens it), `lib/devices/__tests__/profilePickerPinUpdate.test.tsx` (the keys of a profile that needs a new
+  PIN work again once the device reloads its profiles), `lib/__tests__/prefetchCardData.test.ts` (the offline prefetch
+  of the bar view stops when the view is left) and `lib/stations/__tests__/cardGroupList.test.tsx` (the group price in
+  the language of the page).
 - Integration: `lib/__tests__/api/v1/devices.integration.test.ts` (pairing: single use, multi-use, expired, wrong
   code, uniform failures, cross-site, failures per IP, successful pairings using no allowance, the global budget at
   its boundary, plan; the device's own routes; lifetime and cap;
@@ -762,7 +780,8 @@ device stays paired. Unpairing stays with MANAGER operators ("Gerät entkoppeln"
   reset, audit, notification, role and permission); master key; plan rules; bars without devices and profiles answer
   as before and read no device or profile table, also when a client names no target explicitly),
   `lib/__tests__/api/v1/profiles.integration.test.ts` (PIN: correct, wrong, uniform failures, profile and device
-  lockouts, parallel attempts; reset ends sessions; auto-lock with the bar default and the device's value; 12-hour
+  lockouts, parallel attempts; the cookie of a new operator kept when a request of the previous one answers after the
+switch; reset ends sessions; auto-lock with the bar default and the device's value; 12-hour
   maximum; member removed or leaving; archived profiles; revoked devices; effective roles and `manage`; writes of member
   operators attributed to the member with device and profile in the audit; booking deletions of MANAGER operators audited
   the same way, those of persons without the device; attribution off and on for queue, bookings,

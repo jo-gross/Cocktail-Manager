@@ -135,6 +135,7 @@ export function SuspendedWorkspaceView({ workspaceId, entitlement = null }: { wo
 function PlanGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const modalContext = useContext(ModalContext);
+  const { device, refreshDevice } = useContext(UserContext);
   const { workspaceId, entitlement, refresh } = usePlan();
 
   // Every 402 of a plan guard reloads the plan (usage, status may have changed) and opens the dialog. Reads refused
@@ -161,12 +162,27 @@ function PlanGate({ children }: { children: React.ReactNode }) {
 
   const managed = workspaceId !== null && entitlement?.mode === 'managed';
   const suspended = managed && entitlement.plan?.status === 'SUSPENDED' && !SUSPENDED_PAGES.includes(router.pathname);
+  // A bar device has its own view of a suspended bar ("Bar gesperrt", DeviceBoundary), from its device session. When the
+  // plan learns of the suspension first (a refused read), the device session is reloaded instead of showing the
+  // members' export and leave options on the tablet.
+  const deviceSuspended = suspended && device !== undefined;
+  useEffect(() => {
+    if (deviceSuspended) void refreshDevice();
+  }, [deviceSuspended, refreshDevice]);
   // One tree for every state (banner slot, page slot), so the page is not remounted when the plan loads or the
   // workspace changes; only the status view of a suspended workspace replaces it.
   return (
     <>
       {managed && !suspended ? <PlanStatusBanner entitlement={entitlement} workspaceId={workspaceId} className="px-2 pt-2" /> : null}
-      {suspended ? <SuspendedWorkspaceView workspaceId={workspaceId} entitlement={entitlement} /> : children}
+      {deviceSuspended ? (
+        <PageCenter>
+          <Loading />
+        </PageCenter>
+      ) : suspended ? (
+        <SuspendedWorkspaceView workspaceId={workspaceId} entitlement={entitlement} />
+      ) : (
+        children
+      )}
     </>
   );
 }

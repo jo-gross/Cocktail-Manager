@@ -16,7 +16,7 @@ import { runWithAuditAttribution } from '@lib/devices/auditAttribution';
 import { hasDeviceCookie } from '@lib/devices/cookie';
 import { authenticateDevice, deviceActorUser, devicePrincipal } from '@lib/devices/deviceAuth';
 import { clearOperatorCookie, OPERATOR_ENDED_HEADER } from '@lib/devices/operatorCookie';
-import { authenticateOperator, recordOperatorActivity } from '@lib/devices/operatorSession';
+import { authenticateOperator, clearsOperatorCookie, recordOperatorActivity } from '@lib/devices/operatorSession';
 
 type WorkspaceHandler = (req: NextApiRequest, res: NextApiResponse, user: User, workspace: Workspace) => void;
 
@@ -164,7 +164,7 @@ async function withDevice(req: NextApiRequest, res: NextApiResponse, workspaceId
   // An ended operator does not refuse the request: it runs as the device alone, and the client learns about it.
   const lookup = await authenticateOperator(req, device);
   if (lookup.kind === 'ended') {
-    appendSetCookie(res, clearOperatorCookie(isSecureRequest(req)));
+    if (clearsOperatorCookie(lookup)) appendSetCookie(res, clearOperatorCookie(isSecureRequest(req)));
     res.setHeader(OPERATOR_ENDED_HEADER, 'ended');
   }
   const active = lookup.kind === 'active' ? lookup.active : null;

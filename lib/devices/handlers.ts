@@ -28,7 +28,7 @@ import { authenticateDevice, devicePrincipal, type ActiveDevice } from './device
 import { loadDeviceProfiles } from './deviceProfiles';
 import { secondsUntil } from './lifetime';
 import { clearOperatorCookie, OPERATOR_ENDED_HEADER, readOperatorToken } from './operatorCookie';
-import { activeOperatorLocksAt, authenticateOperator, type ActiveOperator } from './operatorSession';
+import { activeOperatorLocksAt, authenticateOperator, clearsOperatorCookie, type ActiveOperator } from './operatorSession';
 import { pairWithCode, PAIRING_FAILURE_WINDOW_MS } from './pairing';
 
 /**
@@ -172,7 +172,7 @@ async function session(req: NextApiRequest, res: NextApiResponse) {
   }
   if (authenticated.renewedCookie) appendSetCookie(res, authenticated.renewedCookie);
   const lookup = await authenticateOperator(req, authenticated.device);
-  if (lookup.kind === 'ended') appendSetCookie(res, clearOperatorCookie(secure));
+  if (clearsOperatorCookie(lookup)) appendSetCookie(res, clearOperatorCookie(secure));
   if (lookup.kind === 'active') res.setHeader(OPERATOR_ENDED_HEADER, 'active');
   return sendOk(res, await loadDeviceSession(authenticated.device, lookup.kind === 'active' ? lookup.active : null));
 }
@@ -190,7 +190,7 @@ async function unpair(req: NextApiRequest, res: NextApiResponse) {
   // Only a MANAGER operator unpairs; anybody else at the bar could otherwise take the device out of service.
   const { device } = authenticated;
   const lookup = await authenticateOperator(req, device);
-  if (lookup.kind === 'ended') appendSetCookie(res, clearOperatorCookie(secure));
+  if (clearsOperatorCookie(lookup)) appendSetCookie(res, clearOperatorCookie(secure));
   const operator = lookup.kind === 'active' ? lookup.active.operator : null;
   if (operator?.role !== 'MANAGER') {
     return sendFail(res, 403, 'OPERATOR_REQUIRED', 'Unpairing the device needs an operator with the role MANAGER, or a personal sign-in');

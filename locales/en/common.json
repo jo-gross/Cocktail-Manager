@@ -207,7 +207,7 @@
   "timesPrice": "1 × {{price}}",
   "unitTimesPrice": "{{amount}} {{unit}} × {{price}} €/{{unit}}",
   "quantity": "Amount",
-  "groupPriceSuffix": " - Special price: {{price}}€",
+  "groupPriceSuffix": " - Special price: {{price}} €",
   "cocktailImageAlt": "Cocktail image",
   "glassImageAlt": "Glass image",
   "garnishImageAlt": "Garnish image",
