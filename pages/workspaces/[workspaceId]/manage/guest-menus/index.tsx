@@ -21,11 +21,8 @@ import { alertApiV1Error } from '@lib/network/apiV1';
 import { deleteGuestMenu, duplicateGuestMenu, getGuestMenuQrUrl, getGuestMenus, reorderGuestMenus, updateGuestMenu } from '@lib/network/guestMenus';
 import { fetchWorkspaceSettingsSafe } from '@lib/network/workspaces';
 import { getWorkspaceTimezone } from '@lib/workspace/workspaceLocaleSettings';
+import { useWindowOrigin } from '@lib/navigation/useWindowOrigin';
 import type { GuestMenuSummaryDto, GuestMenuUpdateInput } from '@lib/schemas/guestMenus';
-
-function origin(): string {
-  return typeof window === 'undefined' ? '' : window.location.origin;
-}
 
 async function copy(text: string, message: string) {
   try {
@@ -43,6 +40,7 @@ function GuestMenusPage() {
   const userContext = useContext(UserContext);
   const modalContext = useContext(ModalContext);
   const weekdayNames = useWeekdayNames();
+  const origin = useWindowOrigin();
 
   const [menus, setMenus] = useState<GuestMenuSummaryDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -184,9 +182,9 @@ function GuestMenusPage() {
             <FaLink className="text-base-content/60" />
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="text-sm font-semibold">{t('guestMenu:list.barLink')}</span>
-              <span className="truncate font-mono text-xs text-base-content/70">{`${origin()}${barPath}`}</span>
+              <span className="truncate font-mono text-xs text-base-content/70">{`${origin}${barPath}`}</span>
             </div>
-            <Button type="button" size="sm" variant="outline" onClick={() => copy(`${origin()}${barPath}`, t('guestMenu:linkCopied'))}>
+            <Button type="button" size="sm" variant="outline" onClick={() => copy(`${origin}${barPath}`, t('guestMenu:linkCopied'))}>
               <FaCopy /> {t('guestMenu:copyLink')}
             </Button>
             {menus[0] && (
@@ -228,7 +226,7 @@ function GuestMenusPage() {
               renderItem={(menu, handle) => {
                 const index = menus.findIndex((entry) => entry.id === menu.id);
                 const schedule = scheduleSummary(menu);
-                const menuUrl = `${origin()}${menu.publicPath}`;
+                const menuUrl = `${origin}${menu.publicPath}`;
                 return (
                   <div className={cn('flex items-center gap-2 rounded-xl border border-base-300 bg-base-100 p-2 md:p-3', !menu.enabled && 'opacity-70')}>
                     <DragHandle {...handle} label={t('guestMenu:reorder')} />
