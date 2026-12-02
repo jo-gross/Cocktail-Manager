@@ -61,7 +61,7 @@
     "@prisma/client": "7.10.1",
     "@serwist/next": "^9.6.0",
     "bcrypt": "^6.0.0",
-    "better-auth": "^1.7.27",
+    "better-auth": "^1.7.29",
     "browser-image-compression": "^2.0.2",
     "chart.js": "4.6.2",
     "chartjs-plugin-datalabels": "^2.2.0",
