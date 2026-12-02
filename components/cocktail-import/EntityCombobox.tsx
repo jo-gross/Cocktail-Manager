@@ -1,13 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { FaCheck, FaChevronDown, FaSearch } from 'react-icons/fa';
 import { Button, Input, Loading, Menu, MenuItem } from '@components/ui';
+import { useFloatingPopover } from '@components/ui/useFloatingPopover';
 
 interface ComboboxOption {
   id: string;
   name: string;
   [key: string]: unknown;
 }
+
+/** Search field + list (`max-h-60`) + borders; below the trigger it needs room for the search field and ~3 options. */
+const POPOVER_SIZE = { preferred: 320, min: 200 };
 
 interface EntityComboboxProps {
   value: string | null;
@@ -35,6 +40,8 @@ export function EntityCombobox({ value, onChange, fetchOptions, getOptionLabel, 
   const getOptionLabelRef = useRef(getOptionLabel);
   const hasLoadedInitialRef = useRef(false);
   const lastSearchRef = useRef<string>('');
+  // The popover leaves the mapping cards (`overflow-hidden`) and the scrollable dialog body, see useFloatingPopover.
+  const { popoverRef, portalTarget, position } = useFloatingPopover(containerRef, isOpen && !disabled, POPOVER_SIZE);
 
   // Keep refs updated
   useEffect(() => {
@@ -143,7 +150,8 @@ export function EntityCombobox({ value, onChange, fetchOptions, getOptionLabel, 
   // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (containerRef.current && !containerRef.current.contains(target) && !popoverRef.current?.contains(target)) {
         setIsOpen(false);
       }
     };
@@ -152,7 +160,7 @@ export function EntityCombobox({ value, onChange, fetchOptions, getOptionLabel, 
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, []);
+  }, [popoverRef]);
 
   // Focus input when dropdown opens
   useEffect(() => {
@@ -176,6 +184,63 @@ export function EntityCombobox({ value, onChange, fetchOptions, getOptionLabel, 
     setSearch('');
   };
 
+  const popover = (
+    <div
+      ref={popoverRef}
+      data-combobox-popover=""
+      className="z-[100] flex flex-col rounded-lg border border-base-300 bg-base-100 shadow-lg"
+      // Until it is positioned: transparent, but focusable (the search field gets the focus on opening).
+      style={position?.style ?? { position: 'fixed', opacity: 0, pointerEvents: 'none' }}
+    >
+      {/* Search Input */}
+      <div className="shrink-0 border-b border-base-300 p-2">
+        <div className="flex items-center gap-2 rounded-field border border-base-content/20 bg-base-100 px-3 py-1">
+          <FaSearch className="opacity-50" />
+          <Input
+            ref={inputRef}
+            type="text"
+            bordered={false}
+            placeholder={t('common:search')}
+            className="h-8 min-h-8 flex-1 border-0 px-0 focus:ring-0"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      </div>
+
+      {/* Options List */}
+      <div className="max-h-60 min-h-0 overflow-y-auto p-2">
+        {loading ? (
+          <div className="flex items-center justify-center py-4">
+            <Loading size="sm" />
+          </div>
+        ) : options.length === 0 ? (
+          <div className="py-4 text-center text-sm text-base-content/50">{t('import:noResults')}</div>
+        ) : (
+          <Menu size="sm" className="gap-1 p-0">
+            {options.map((option, index) => {
+              const optionValue = getOptionValue(option);
+              const isSelected = value === optionValue;
+              return (
+                <MenuItem key={index}>
+                  <button
+                    type="button"
+                    className={`flex w-full items-center justify-between rounded-field px-3 py-2 text-left hover:bg-base-200 ${isSelected ? 'bg-base-200 font-medium' : ''}`}
+                    onClick={() => handleSelect(option)}
+                  >
+                    <span>{getOptionLabel(option)}</span>
+                    {isSelected && <FaCheck className="text-primary" />}
+                  </button>
+                </MenuItem>
+              );
+            })}
+          </Menu>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div ref={containerRef} className="relative w-full">
       {/* Trigger Button */}
@@ -184,57 +249,7 @@ export function EntityCombobox({ value, onChange, fetchOptions, getOptionLabel, 
         <FaChevronDown className={`ml-2 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </Button>
 
-      {/* Dropdown */}
-      {isOpen && !disabled && (
-        <div className="absolute z-[100] mt-2 w-full rounded-lg border border-base-300 bg-base-100 shadow-lg">
-          {/* Search Input */}
-          <div className="border-b border-base-300 p-2">
-            <div className="flex items-center gap-2 rounded-field border border-base-content/20 bg-base-100 px-3 py-1">
-              <FaSearch className="opacity-50" />
-              <Input
-                ref={inputRef}
-                type="text"
-                bordered={false}
-                placeholder={t('common:search')}
-                className="h-8 min-h-8 flex-1 border-0 px-0 focus:ring-0"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onClick={(e) => e.stopPropagation()}
-              />
-            </div>
-          </div>
-
-          {/* Options List */}
-          <div className="max-h-60 overflow-y-auto p-2">
-            {loading ? (
-              <div className="flex items-center justify-center py-4">
-                <Loading size="sm" />
-              </div>
-            ) : options.length === 0 ? (
-              <div className="py-4 text-center text-sm text-base-content/50">{t('import:noResults')}</div>
-            ) : (
-              <Menu size="sm" className="gap-1 p-0">
-                {options.map((option, index) => {
-                  const optionValue = getOptionValue(option);
-                  const isSelected = value === optionValue;
-                  return (
-                    <MenuItem key={index}>
-                      <button
-                        type="button"
-                        className={`flex w-full items-center justify-between rounded-field px-3 py-2 text-left hover:bg-base-200 ${isSelected ? 'bg-base-200 font-medium' : ''}`}
-                        onClick={() => handleSelect(option)}
-                      >
-                        <span>{getOptionLabel(option)}</span>
-                        {isSelected && <FaCheck className="text-primary" />}
-                      </button>
-                    </MenuItem>
-                  );
-                })}
-              </Menu>
-            )}
-          </div>
-        </div>
-      )}
+      {isOpen && !disabled && (portalTarget ? createPortal(popover, portalTarget) : popover)}
     </div>
   );
 }
