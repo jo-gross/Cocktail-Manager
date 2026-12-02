@@ -80,6 +80,12 @@ Vorschau: `?preview={previewToken}` zeigt Entwurf, ignoriert Zeitplan.
 - React-Shell (Sprache, Suche, Filter, Abschnittsnavigation, Detail-Sheet) – fix.
 - Liquid-Slots (liquidjs): `menu_header, section_header, item, item_detail, footer`. Auch eingebaute Vorlagen sind Liquid + CSS (in `lib/guest-menu/templates/*`).
 - Theme-Tokens → CSS-Variablen (`--gm-bg, --gm-surface, --gm-text, --gm-muted, --gm-accent, --gm-accent-contrast, --gm-font-heading, --gm-font-body, --gm-radius, --gm-density`).
+- Cocktailbilder (beim Hochladen auf 9:16 zugeschnitten, aus Vorlagen/Importen auch andere Formate): Vorschauen in der
+  Liste schneiden mit `object-fit: cover` auf ein festes Format zu (`--gm-image-ratio`, Web 3:4, Monitor und Druck 1:1;
+  Thumbnails quadratisch) und halten den unteren Mittelteil, wo meist das Glas steht (`--gm-image-focus: 50% 60%`). Das
+  Detail-Sheet zeigt das ganze Bild (`object-fit: contain`, eigenes Seitenverhältnis, bis zum Laden 9:16) auf einer
+  ruhigen Fläche aus den Theme-Farben, höchstens `min(60dvh, 36rem)` hoch. Beide Variablen lassen sich im eigenen CSS
+  überschreiben.
 - Eigenes CSS: postcss, gescoped auf `.gm-root`, `@import`/externe `url()` entfernt.
 - Liquid-Ausgabe mit DOMPurify sanitisiert. Liquid-Kontext = nur Resolver-Output.
 - Bildnachweise: `credit` der Bildtabellen (z. B. CC BY/BY-SA aus Vorlagen) → `item.imageCredit` (Partial

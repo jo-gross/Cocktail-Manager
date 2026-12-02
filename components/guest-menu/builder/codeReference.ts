@@ -139,6 +139,8 @@ export const CSS_REFERENCE: ReferenceEntry[] = [
   '--gm-radius',
   '--gm-density',
   '--gm-space',
+  '--gm-image-ratio',
+  '--gm-image-focus',
 ]
   .map((name) => ({ label: name, snippet: `var(${name})` }))
   .concat(
