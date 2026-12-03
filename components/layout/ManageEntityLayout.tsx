@@ -77,10 +77,11 @@ export function ManageEntityLayout(props: ManageEntityLayoutProps) {
           <>{typeof props.title === 'string' ? <title>{`${t('appName')} • ${props.title}`}</title> : <title>{t('appName')}</title>}</>
         </Head>
         <div className={props.fullHeight ? 'flex h-dvh flex-col' : undefined}>
+          {/* z-[25]: above the sticky table headers (z-20), so the action menus of the header are not covered. */}
           <div
             ref={headerRef}
             className={
-              'sticky top-0 z-20 grid w-full grid-cols-3 items-center justify-center justify-items-center bg-base-100 p-2 md:p-3 print:grid-cols-1 print:p-2'
+              'sticky top-0 z-[25] grid w-full grid-cols-3 items-center justify-center justify-items-center bg-base-100 p-2 md:p-3 print:grid-cols-1 print:p-2'
             }
           >
             <div className={'col-span-1 justify-self-start print:hidden'}>

@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import ReactSelect from 'react-select';
 import { useTranslation } from 'react-i18next';
 import { Button, cn } from '@components/ui';
+import { useSelectMenuPortal } from '@components/ui/useSelectMenuPortal';
 
 interface AdditionalContentLanguagesProps {
   inputId: string;
@@ -15,14 +16,8 @@ interface AdditionalContentLanguagesProps {
 /** Search to add a language; selected languages remain in a separate, removable list. */
 export function AdditionalContentLanguages({ inputId, options, primary, value, languageName, onChange }: AdditionalContentLanguagesProps) {
   const { t, i18n } = useTranslation(['settings', 'common']);
-  const containerRef = useRef<HTMLDivElement>(null);
-  // The menu is portalled out of the surrounding cards (they clip with `overflow-hidden`): into the open
-  // dialog when used inside one (top layer), otherwise into the body.
-  const [menuPortalTarget, setMenuPortalTarget] = useState<HTMLElement | null>(null);
-
-  useEffect(() => {
-    setMenuPortalTarget(containerRef.current?.closest('dialog') ?? document.body);
-  }, []);
+  // The menu leaves the surrounding cards (`overflow-hidden`), see useSelectMenuPortal.
+  const { ref: containerRef, menuProps } = useSelectMenuPortal();
   const available = options
     .filter((locale) => locale !== primary && !value.includes(locale))
     .map((locale) => ({ value: locale, label: `${languageName(locale)} (${locale})` }))
@@ -31,6 +26,7 @@ export function AdditionalContentLanguages({ inputId, options, primary, value, l
   return (
     <div ref={containerRef} className="space-y-3">
       <ReactSelect
+        {...menuProps}
         inputId={inputId}
         instanceId={inputId}
         options={available}
@@ -44,10 +40,6 @@ export function AdditionalContentLanguages({ inputId, options, primary, value, l
         noOptionsMessage={() => t('settings:noMoreContentLanguages')}
         screenReaderStatus={({ count }) => t('settings:contentLanguagesAvailable', { count })}
         unstyled
-        menuPortalTarget={menuPortalTarget}
-        menuPosition="fixed"
-        menuPlacement="auto"
-        styles={{ menuPortal: (base) => ({ ...base, zIndex: 50 }) }}
         classNames={{
           control: ({ isFocused }) =>
             cn(

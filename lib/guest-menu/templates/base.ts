@@ -35,12 +35,18 @@ export const BASE_CSS = `
   container-type: inline-size;
   container-name: gm;
   --gm-space: calc(1rem * var(--gm-density, 1));
+  /* Cocktail images are cropped to 9:16 on upload. Previews use a portrait box (3:4 shows 75 % of the height)
+     and keep the lower middle, where the glass usually stands; other formats are cropped the same way. */
+  --gm-image-ratio: 3 / 4;
+  --gm-image-focus: 50% 60%;
   background: var(--gm-bg);
   color: var(--gm-text);
   font-family: var(--gm-font-body);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
+/* Screens and paper: square previews keep cards compact. */
+:root[data-output="monitor"], :root[data-output="print"] { --gm-image-ratio: 1 / 1; }
 *, *::before, *::after { box-sizing: border-box; }
 h1, h2, h3, h4 { font-family: var(--gm-font-heading); margin: 0; line-height: 1.2; }
 p { margin: 0; }
@@ -103,7 +109,7 @@ a { color: var(--gm-accent); }
 .is-unavailable .gm-item-name { text-decoration: line-through; text-decoration-thickness: 1px; }
 .is-on-request { opacity: 0.85; }
 
-.gm-thumb { width: 64px; height: 64px; border-radius: var(--gm-radius); object-fit: cover; flex: none; background: var(--gm-surface); }
+.gm-thumb { width: 64px; height: 64px; border-radius: var(--gm-radius); object-fit: cover; object-position: var(--gm-image-focus); flex: none; background: var(--gm-surface); }
 
 .gm-block--text, .gm-block--notice, .gm-block--image { padding: var(--gm-space); }
 .gm-block--notice .gm-notice {
@@ -129,7 +135,11 @@ div.gm-image-credits .gm-image-credits-list li + li::before { content: " · "; }
 .gm-image-credit-full { display: block; margin-top: 0.2rem; }
 
 .gm-detail { display: grid; gap: 0.7rem; }
-.gm-detail-image { width: 100%; max-height: 50vh; object-fit: cover; border-radius: var(--gm-radius); }
+/* The whole image: its own aspect ratio (9:16 until it has loaded), centred on a calm panel when the height is capped. */
+.gm-detail-image {
+  width: 100%; height: auto; aspect-ratio: auto 9 / 16; max-height: min(60vh, 36rem); max-height: min(60dvh, 36rem);
+  object-fit: contain; border-radius: var(--gm-radius); background: color-mix(in srgb, var(--gm-text) 6%, var(--gm-bg));
+}
 .gm-detail-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
 .gm-detail-name { font-size: 1.6rem; }
 .gm-detail-original { color: var(--gm-muted); font-style: italic; }
@@ -152,7 +162,8 @@ div.gm-image-credits .gm-image-credits-list li + li::before { content: " · "; }
 :is(.gm-items[data-layout="tiles"], .gm-items[data-layout="gallery"]) > .gm-item-wrap :is(.gm-body, .gm-min-body, .gm-card-body) { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
 :is(.gm-items[data-layout="tiles"], .gm-items[data-layout="gallery"]) > .gm-item-wrap .gm-item:not(.gm-card) .gm-thumb,
 :is(.gm-items[data-layout="tiles"], .gm-items[data-layout="gallery"]) > .gm-item-wrap .gm-item:not(.gm-card):not(:has(.gm-thumb))::before {
-  display: block; width: calc(100% + 2 * var(--gm-tile-pad)); max-width: none; height: auto; aspect-ratio: 4 / 3; object-fit: cover;
+  display: block; width: calc(100% + 2 * var(--gm-tile-pad)); max-width: none; height: auto; aspect-ratio: var(--gm-image-ratio);
+  object-fit: cover; object-position: var(--gm-image-focus);
   margin: calc(-1 * var(--gm-tile-pad)) calc(-1 * var(--gm-tile-pad)) 0.35rem; border: 0; border-radius: 0; flex: none;
 }
 /* Keep the grid even when a cocktail has no image. */

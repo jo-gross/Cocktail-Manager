@@ -43,8 +43,8 @@ export const modernTemplate: BuiltInTemplate = {
   background: var(--gm-surface); border-radius: var(--gm-radius); overflow: hidden; height: 100%;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.05); display: flex; flex-direction: column;
 }
-.gm-card-media { position: relative; aspect-ratio: 4 / 3; background: color-mix(in srgb, var(--gm-accent) 12%, var(--gm-surface)); }
-.gm-card-media img { width: 100%; height: 100%; object-fit: cover; }
+.gm-card-media { position: relative; aspect-ratio: var(--gm-image-ratio); overflow: hidden; background: color-mix(in srgb, var(--gm-accent) 12%, var(--gm-surface)); }
+.gm-card-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--gm-image-focus); }
 .gm-card-initial {
   position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--gm-font-heading);
   font-size: 3rem; color: var(--gm-accent); opacity: 0.6;

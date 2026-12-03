@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Bar } from 'react-chartjs-2';
 import { BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Title, Tooltip, TooltipModel } from 'chart.js';
+import { useFloatingTooltip } from '@components/ui/useFloatingPopover';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 
@@ -143,6 +144,15 @@ export function StackedDistributionChart({
     },
   };
 
+  // Fixed at the hovered point: the cards around the chart (`overflow-hidden`) must not cut the tooltip off.
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const tooltipStyle = useFloatingTooltip(
+    containerRef,
+    tooltipRef,
+    tooltipData?.show ? { x: tooltipData.x, y: tooltipData.y } : null,
+    tooltipData ? `${tooltipData.label}|${tooltipData.items.length}` : '',
+  );
+
   return (
     <div ref={containerRef} style={{ height: `${height}px`, position: 'relative' }}>
       {loading ? (
@@ -152,13 +162,16 @@ export function StackedDistributionChart({
           <Bar data={chartData} options={options} />
           {tooltipData && tooltipData.show && (
             <div
+              ref={tooltipRef}
               className="pointer-events-none absolute z-50 rounded-lg border border-base-300 bg-base-100 p-3 shadow-lg"
-              style={{
-                left: tooltipData.x,
-                top: tooltipData.y,
-                transform: 'translate(-50%, -100%)',
-                marginTop: '-10px',
-              }}
+              style={
+                tooltipStyle ?? {
+                  left: tooltipData.x,
+                  top: tooltipData.y,
+                  transform: 'translate(-50%, -100%)',
+                  marginTop: '-10px',
+                }
+              }
             >
               <p className="mb-2 text-sm font-semibold text-base-content">{tooltipData.label}</p>
               <div className="space-y-1">

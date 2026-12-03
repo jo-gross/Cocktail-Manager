@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import '../lib/ArrayUtils';
 import { useRouter } from 'next/router';
 import { Badge } from '@components/ui';
+import { useSelectMenuPortal } from '@components/ui/useSelectMenuPortal';
 import { apiV1Fetch } from '@lib/network/apiV1';
 
 interface TagOption {
@@ -51,10 +52,13 @@ export function TagInput(props: TagInputProps) {
   }, [workspaceId]);
 
   const [menuIsOpen, setMenuIsOpen] = useState(false);
+  // The menu leaves the form cards (`overflow-hidden`), see useSelectMenuPortal.
+  const { ref: menuAnchorRef, menuProps } = useSelectMenuPortal();
 
   return (
-    <div className="w-full">
+    <div ref={menuAnchorRef} className="w-full">
       <CreatableSelect
+        {...menuProps}
         isMulti
         value={formatTags(props.value)}
         options={[...tagSuggestions, ...props.value]
@@ -77,7 +81,7 @@ export function TagInput(props: TagInputProps) {
         classNames={{
           control: () => inputControlClasses,
           indicatorsContainer: () => classNames('invisible'),
-          menu: () => classNames('absolute z-50 mt-1 w-full'),
+          menu: ({ placement }) => classNames('w-full', placement === 'top' ? 'mb-1' : 'mt-1'),
           menuList: () => classNames('w-full rounded-field border border-base-content/20 bg-base-100 shadow-lg'),
           multiValue: () => classNames('invisible', 'w-0'),
           option: ({ isDisabled, isFocused, isSelected }) =>
