@@ -1,4 +1,5 @@
 import { ApiV1RequestError, apiV1Fetch, apiV1FetchSafe, apiV1Mutate } from './apiV1';
+import { reportOperatorEnded } from '@lib/devices/accessEvents';
 import { i18n } from '@lib/i18n/client';
 import type { QueueItemDto, QueueAddInput, QueueRemoveInput, QueueTargetsDto, QueueUpdateInput } from '@lib/schemas/queue';
 
@@ -36,6 +37,7 @@ export async function fetchQueueIfChanged(workspaceId: string, etag: string | nu
     headers: etag ? { 'If-None-Match': etag } : undefined,
     signal,
   });
+  reportOperatorEnded(response.headers);
   if (response.status === 304) return null;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
