@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { getEndOfDay, getStartOfDay, getStartOfMonth, getStartOfWeek, getStartOfYear } from '@lib/dateHelpers';
 import { toIntlLocale } from '@lib/i18n/format';
 import { Button, Divider, Dropdown, DropdownContent, Input, Select } from '@components/ui';
+import { useHydrated } from '@components/ui/useHydrated';
 
 export type TimeRangePreset = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'thisYear' | 'allTime' | 'custom';
 
@@ -124,6 +125,8 @@ export function TimeRangePicker({
 }: TimeRangePickerProps) {
   const { t, i18n } = useTranslation('statistics');
   const intlLocale = toIntlLocale(i18n.language);
+  // The range is "today"/"this week" of the moment of rendering; the prerendered page holds the build day.
+  const hydrated = useHydrated();
   const [preset, setPreset] = useState<TimeRangePreset>(value.preset || 'thisWeek');
   const [isCustom, setIsCustom] = useState(value.preset === 'custom');
   const [customStart, setCustomStart] = useState(value.startDate.toISOString().split('T')[0]);
@@ -197,7 +200,7 @@ export function TimeRangePicker({
               d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
             />
           </svg>
-          <span className="hidden sm:inline">{formatDateRange(value.startDate, value.endDate, intlLocale)}</span>
+          <span className="hidden sm:inline">{hydrated && formatDateRange(value.startDate, value.endDate, intlLocale)}</span>
         </Button>
         <DropdownContent tabIndex={0} className="z-[1000] block w-[calc(100vw-2rem)] md:w-80">
           <div className="flex flex-col gap-3">
@@ -255,7 +258,7 @@ export function TimeRangePicker({
 
             <div className="text-xs text-base-content/70">
               <div className="mb-1 font-medium">{t('selectedRange')}</div>
-              <div>{formatDateTimeRange(value.startDate, value.endDate, intlLocale)}</div>
+              <div>{hydrated && formatDateTimeRange(value.startDate, value.endDate, intlLocale)}</div>
             </div>
 
             {dayStartTime && dayStartTime !== '00:00' && (

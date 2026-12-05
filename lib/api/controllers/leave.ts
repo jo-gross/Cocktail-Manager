@@ -8,6 +8,7 @@ import type { User, Workspace } from '@generated/prisma/client';
 import { ApiError } from '@lib/http/ApiError';
 import { runSerializable } from '@lib/api/controllers/workspaceUsers';
 import { createLog } from '@lib/auditLog';
+import { archiveMemberProfile } from '@lib/profiles/lifecycle';
 
 export async function leaveWorkspace(workspace: Workspace, user: User): Promise<{ ok: boolean }> {
   // Serializable: two owners leaving concurrently must not both pass the last-owner check.
@@ -29,6 +30,8 @@ export async function leaveWorkspace(workspace: Workspace, user: User): Promise<
       where: { workspaceId_userId: { workspaceId: workspace.id, userId: user.id } },
     });
     await createLog(tx, workspace.id, user.id, 'WorkspaceUser', user.id, 'DELETE', { userId: user.id, role: membership.role }, null);
+    // Their bar profile ends with the membership (operator sessions on devices included).
+    await archiveMemberProfile(tx, workspace.id, user.id, { userId: user.id, deviceId: null }, 'member left', new Date());
   });
   return { ok: true };
 }

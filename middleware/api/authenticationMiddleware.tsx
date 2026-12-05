@@ -5,26 +5,28 @@ import { Role, User, Workspace, Permission } from '@generated/prisma/client';
 import { constants as HttpStatus } from 'http2';
 import { auth } from '@lib/auth';
 import { fail } from '@lib/http/responses';
+import { appendSetCookie, isSecureRequest, readCookie } from '@lib/http/cookies';
+import { isSameOriginRequest } from '@lib/http/sameOrigin';
 import { authenticateApiKey, checkMasterApiKey } from './jwtApiKeyMiddleware';
 import { hasPermission } from '@lib/permissions/apiKeyPermissions';
-import { MASTER_API_KEY_USER_ID, setRequestApiKeyPermissions } from '@lib/http/requestAuth';
-import { workspaceAccessError } from '@lib/entitlements/guards';
+import { MASTER_API_KEY_USER_ID, setRequestApiKeyPermissions, setRequestDevice, setRequestSessionId } from '@lib/http/requestAuth';
+import { workspaceAccessError, type WorkspaceAccessVia } from '@lib/entitlements/guards';
+import { deviceTierAllows, effectiveDeviceRole, type DeviceTier } from '@lib/devices/access';
+import { runWithAuditAttribution } from '@lib/devices/auditAttribution';
+import { hasDeviceCookie } from '@lib/devices/cookie';
+import { authenticateDevice, deviceActorUser, devicePrincipal } from '@lib/devices/deviceAuth';
+import { clearOperatorCookie, OPERATOR_ENDED_HEADER } from '@lib/devices/operatorCookie';
+import { authenticateOperator, clearsOperatorCookie, recordOperatorActivity } from '@lib/devices/operatorSession';
 
-/** Value of cookie `name` from a Cookie header (values may contain `=`, e.g. signed tokens). */
-function readCookie(cookieHeader: string | undefined, name: string): string | undefined {
-  if (!cookieHeader) return undefined;
-  for (const part of cookieHeader.split(';')) {
-    const separator = part.indexOf('=');
-    if (separator === -1) continue;
-    if (part.slice(0, separator).trim() !== name) continue;
-    const value = part.slice(separator + 1).trim();
-    try {
-      return decodeURIComponent(value);
-    } catch {
-      return value;
-    }
-  }
-  return undefined;
+type WorkspaceHandler = (req: NextApiRequest, res: NextApiResponse, user: User, workspace: Workspace) => void;
+
+/** Options of the workspace middlewares. */
+export interface WorkspaceAuthOptions {
+  /**
+   * Lowest device tier the operation accepts (`RouteSpec.device`, docs/DEVICES.md). Without it the `cm-device` cookie
+   * is never read and bar devices get 401.
+   */
+  device?: DeviceTier;
 }
 
 /** v1 error envelope plus the historic top-level `message` for older clients. */
@@ -34,10 +36,10 @@ function authFail(res: NextApiResponse, status: number, code: string, message: s
 
 /**
  * Entitlement gate after authentication (docs/ENTITLEMENTS.md "Status"): a `READ_ONLY` or `SUSPENDED` workspace refuses
- * the request unless the route is exempt, and workspace API keys need the `api` feature. No-op with `ENTITLEMENTS_MODE=off`.
- * Answers and returns `true` when the request is refused.
+ * the request unless the route is exempt, workspace API keys need the `api` feature and bar devices the `devices`
+ * feature. No-op with `ENTITLEMENTS_MODE=off`. Answers and returns `true` when the request is refused.
  */
-async function refusedByEntitlements(req: NextApiRequest, res: NextApiResponse, workspaceId: string, via: 'session' | 'apiKey'): Promise<boolean> {
+async function refusedByEntitlements(req: NextApiRequest, res: NextApiResponse, workspaceId: string, via: WorkspaceAccessVia): Promise<boolean> {
   const error = await workspaceAccessError(req, workspaceId, via);
   if (!error) return false;
   authFail(res, error.status, error.code, error.message, error.issues);
@@ -102,43 +104,99 @@ async function getBetterAuthSession(req: NextApiRequest) {
   return null;
 }
 
+type SessionUserLookup = { kind: 'user'; user: User; sessionId: string } | { kind: 'none' } | { kind: 'unknownUser' };
+
+/** The user of a valid personal session (`none` without a session, `unknownUser` when its user row is gone). */
+async function lookupSessionUser(req: NextApiRequest): Promise<SessionUserLookup> {
+  const session = await getBetterAuthSession(req);
+  if (session == null || !session.user?.id) return { kind: 'none' };
+
+  const userResult = await prisma.user.findUnique({
+    where: {
+      id: session.user.id,
+    },
+  });
+  return userResult == null ? { kind: 'unknownUser' } : { kind: 'user', user: userResult, sessionId: session.session.id };
+}
+
+/** Personal sessions only. Never reads the device cookie: bar devices get 401 like anonymous callers. */
 export function withAuthentication(fn: (fnReq: NextApiRequest, fnRes: NextApiResponse, fnUser: User) => void) {
   return async (req: NextApiRequest, res: NextApiResponse) => {
-    const session = await getBetterAuthSession(req);
+    const lookup = await lookupSessionUser(req);
 
-    if (session == null || !session.user?.id) {
+    if (lookup.kind === 'none') {
       return authFail(res, HttpStatus.HTTP_STATUS_UNAUTHORIZED, 'UNAUTHENTICATED', 'not authenticated');
     }
-
-    const userResult = await prisma.user.findUnique({
-      where: {
-        id: session.user.id,
-      },
-    });
-    if (userResult == null) {
+    if (lookup.kind === 'unknownUser') {
       return authFail(res, HttpStatus.HTTP_STATUS_UNAUTHORIZED, 'UNAUTHENTICATED', 'user is not permitted');
     }
 
-    return fn(req, res, userResult);
+    return fn(req, res, lookup.user);
   };
+}
+
+/**
+ * Device branch (docs/DEVICES.md), reached only without a personal session and only for operations with a device
+ * tier: writes must be same-origin (else 403), the device must be active, paired with this workspace (else 403), and its operator (if one is signed in) is
+ * checked with every end condition. The effective tier and role of the device and its operator must reach the
+ * operation's tier and its session roles (else 403); the plan gate runs with `via: 'device'` (feature `devices`,
+ * workspace status).
+ *
+ * Handlers act as the member of a member profile (so foreign keys to the user and the audit work), else as the
+ * device's synthetic user. `requestActor` gives the attribution of queue entries and bookings, and audit entries
+ * written during the request also name the device (and the profile while the bar attributes profiles).
+ */
+async function withDevice(req: NextApiRequest, res: NextApiResponse, workspaceId: string, tier: DeviceTier, allowedRoles: Role[], fn: WorkspaceHandler) {
+  // Devices are browsers only: their writes must come from the app itself (CSRF defence beyond `SameSite=Lax`).
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !isSameOriginRequest(req)) {
+    return authFail(res, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'Cross-origin requests are not allowed');
+  }
+  const authenticated = await authenticateDevice(req);
+  if (!authenticated) {
+    return authFail(res, HttpStatus.HTTP_STATUS_UNAUTHORIZED, 'UNAUTHENTICATED', 'not authenticated');
+  }
+  if (authenticated.renewedCookie) appendSetCookie(res, authenticated.renewedCookie);
+
+  const { device } = authenticated;
+  if (device.workspaceId !== workspaceId) {
+    return authFail(res, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'The device is not paired with this workspace');
+  }
+  // An ended operator does not refuse the request: it runs as the device alone, and the client learns about it.
+  const lookup = await authenticateOperator(req, device);
+  if (lookup.kind === 'ended') {
+    if (clearsOperatorCookie(lookup)) appendSetCookie(res, clearOperatorCookie(isSecureRequest(req)));
+    res.setHeader(OPERATOR_ENDED_HEADER, 'ended');
+  }
+  const active = lookup.kind === 'active' ? lookup.active : null;
+  if (active) res.setHeader(OPERATOR_ENDED_HEADER, 'active');
+  const principal = devicePrincipal(device, active?.operator);
+  if (!deviceTierAllows(principal.access, tier) || !allowedRoles.includes(effectiveDeviceRole(principal.operator))) {
+    return authFail(res, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'The device access does not allow this operation');
+  }
+  if (await refusedByEntitlements(req, res, workspaceId, 'device')) return;
+
+  // Writes are real interaction; the client reports other interaction itself (`POST /api/device/operator/activity`).
+  if (active && req.method !== 'GET' && req.method !== 'HEAD') await recordOperatorActivity(active);
+  setRequestDevice(req, principal);
+  const attribution = { deviceId: device.id, profileId: principal.operator?.attributed ? principal.operator.profileId : null };
+  return runWithAuditAttribution(attribution, () => fn(req, res, active?.member ?? deviceActorUser(device), device.workspace));
 }
 
 // Overload for with API key permission
 export function withWorkspacePermission(
   permissions: Role[],
   apiKeyPermission: Permission | null,
-  fn: (req: NextApiRequest, res: NextApiResponse, user: User, workspace: Workspace) => void,
+  fn: WorkspaceHandler,
+  options?: WorkspaceAuthOptions,
 ): (req: NextApiRequest, res: NextApiResponse) => Promise<void>;
 // Overload for without API key permission (backward compatibility)
-export function withWorkspacePermission(
-  permissions: Role[],
-  fn: (req: NextApiRequest, res: NextApiResponse, user: User, workspace: Workspace) => void,
-): (req: NextApiRequest, res: NextApiResponse) => Promise<void>;
+export function withWorkspacePermission(permissions: Role[], fn: WorkspaceHandler): (req: NextApiRequest, res: NextApiResponse) => Promise<void>;
 // Implementation
 export function withWorkspacePermission(
   permissions: Role[],
-  apiKeyPermissionOrFn: Permission | null | ((req: NextApiRequest, res: NextApiResponse, user: User, workspace: Workspace) => void),
-  fn?: (req: NextApiRequest, res: NextApiResponse, user: User, workspace: Workspace) => void,
+  apiKeyPermissionOrFn: Permission | null | WorkspaceHandler,
+  fn?: WorkspaceHandler,
+  options: WorkspaceAuthOptions = {},
 ) {
   // Determine if apiKeyPermissionOrFn is actually the function (backward compatibility)
   const apiKeyPermission = typeof apiKeyPermissionOrFn === 'function' ? null : (apiKeyPermissionOrFn as Permission | null);
@@ -210,8 +268,8 @@ export function withWorkspacePermission(
       return handler(req, res, dummyUser, apiKeyAuth.workspace);
     }
 
-    // Fall back to a logged-in workspace-member session.
-    return withWorkspaceSession(permissions, handler)(req, res);
+    // Fall back to a logged-in workspace-member session, then to a bar device.
+    return withWorkspaceSession(permissions, handler, options)(req, res);
   };
 }
 
@@ -238,10 +296,14 @@ function escalateRoles(roles: Role[]): Role[] {
  * (role-hierarchy escalation + membership check). Unlike `withWorkspacePermission`, it does NOT accept
  * API keys or the instance master key — use it for operations that act on the caller's own identity or
  * write a real-user FK (leave, api-key create/delete, join-request self-cancel).
+ *
+ * With `options.device`, a request without a personal session may come from a bar device instead (the person always
+ * wins over the device cookie). Without it the device cookie is never read.
  */
 export function withWorkspaceSession(
   permissions: Role[],
-  fn: (req: NextApiRequest, res: NextApiResponse, user: User, workspace: Workspace) => void,
+  fn: WorkspaceHandler,
+  options: WorkspaceAuthOptions = {},
 ): (req: NextApiRequest, res: NextApiResponse) => Promise<void> {
   const allowedRoles = escalateRoles(permissions);
   return async (req: NextApiRequest, res: NextApiResponse) => {
@@ -250,19 +312,31 @@ export function withWorkspaceSession(
       return authFail(res, HttpStatus.HTTP_STATUS_BAD_REQUEST, 'VALIDATION_ERROR', 'workspaceId is required');
     }
 
-    return withAuthentication(async (sessionReq: NextApiRequest, sessionRes: NextApiResponse, user: User) => {
-      const workspaceResult = await prisma.workspace.findFirst({
-        where: {
-          id: workspaceId,
-          users: { some: { userId: user.id, role: { in: allowedRoles } } },
-        },
-      });
-      if (workspaceResult == null) {
-        return authFail(sessionRes, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'User is not permitted');
-      }
-      if (await refusedByEntitlements(sessionReq, sessionRes, workspaceResult.id, 'session')) return;
+    const lookup = await lookupSessionUser(req);
+    if (lookup.kind === 'none' && options.device && hasDeviceCookie(req)) {
+      return withDevice(req, res, workspaceId, options.device, allowedRoles, fn);
+    }
+    if (lookup.kind === 'none') {
+      return authFail(res, HttpStatus.HTTP_STATUS_UNAUTHORIZED, 'UNAUTHENTICATED', 'not authenticated');
+    }
+    if (lookup.kind === 'unknownUser') {
+      return authFail(res, HttpStatus.HTTP_STATUS_UNAUTHORIZED, 'UNAUTHENTICATED', 'user is not permitted');
+    }
 
-      return fn(sessionReq, sessionRes, user, asWorkspace(workspaceResult));
-    })(req, res);
+    const user = lookup.user;
+    const workspaceResult = await prisma.workspace.findFirst({
+      where: {
+        id: workspaceId,
+        users: { some: { userId: user.id, role: { in: allowedRoles } } },
+      },
+    });
+    if (workspaceResult == null) {
+      return authFail(res, HttpStatus.HTTP_STATUS_FORBIDDEN, 'FORBIDDEN', 'User is not permitted');
+    }
+    if (await refusedByEntitlements(req, res, workspaceResult.id, 'session')) return;
+
+    // Long-lived responses (the event stream) re-check this session later.
+    setRequestSessionId(req, lookup.sessionId);
+    return fn(req, res, user, asWorkspace(workspaceResult));
   };
 }

@@ -3,6 +3,7 @@
  * - `full`: `BASE` + the default `DEMO` template in the visitor's language (guest menus stay
  *   published) + sample activity (statistics, ratings, queue);
  * - `setup`: `BASE` only and the setup assistant still open, to try the assistant.
+ * The demo content is in the visitor's language, tags included (`localizeTemplateTags`).
  * The database decides which `DEMO` template is used (default `DEMO` template, else key `demo`);
  * built-in ones and the fallback (no template in the database) come from `templates/<key>/`.
  */
@@ -19,7 +20,7 @@ import { serializeContentLocales } from '@lib/workspace/workspaceLocaleSettings'
 import { loadBuiltInTemplate } from '@lib/templates/builtIn';
 import { ensureBuiltInTemplatesSafe, readTemplateContent, withoutContentLocales } from '@lib/templates/applyTemplate';
 import { createWorkspaceTx, loadBaseTemplate } from '@lib/templates/createWorkspace';
-import { pivotTemplateLocale } from '@lib/templates/transform';
+import { localizeTemplateTags, pivotTemplateLocale } from '@lib/templates/transform';
 import { getDemoTtlHours } from '@lib/demo/config';
 import { writeSampleActivityTx } from '@lib/demo/sampleActivity';
 
@@ -68,7 +69,7 @@ export async function loadDemoTemplate(locale: AppLocale): Promise<PreparedDemoT
         key: template.key,
         version: template.version,
         locales: withLocale(template.locales),
-        prepared: prepareBackupImport(pivotTemplateLocale(withoutContentLocales(data), from, locale)),
+        prepared: prepareBackupImport(localizeTemplateTags(pivotTemplateLocale(withoutContentLocales(data), from, locale), locale)),
       };
     }
   } catch (error) {
@@ -80,7 +81,7 @@ export async function loadDemoTemplate(locale: AppLocale): Promise<PreparedDemoT
     key: manifest.key,
     version: manifest.version,
     locales: withLocale(manifest.locales),
-    prepared: prepareBackupImport(pivotTemplateLocale(withoutContentLocales(data), manifest.locales[0]!, locale)),
+    prepared: prepareBackupImport(localizeTemplateTags(pivotTemplateLocale(withoutContentLocales(data), manifest.locales[0]!, locale), locale)),
   };
 }
 

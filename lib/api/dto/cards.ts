@@ -5,7 +5,7 @@
  * `cocktailId` + relation collapse to a slim `cocktail: { id, name }` ref, dates
  * serialize to ISO strings and `workspaceId` is dropped (implied by the path).
  */
-import type { CocktailCard, CocktailCardGroup, CocktailCardGroupItem, CocktailRecipe } from '@generated/prisma/client';
+import type { CocktailCard, CocktailCardGroup, CocktailCardGroupItem, CocktailCardGroupStation, CocktailRecipe } from '@generated/prisma/client';
 import type { CardDto, CardSummaryDto } from '@lib/schemas/cards';
 
 type ItemWithCocktail = Pick<CocktailCardGroupItem, 'itemNumber' | 'specialPrice'> & {
@@ -14,6 +14,7 @@ type ItemWithCocktail = Pick<CocktailCardGroupItem, 'itemNumber' | 'specialPrice
 
 type GroupWithItems = Pick<CocktailCardGroup, 'id' | 'name' | 'groupNumber' | 'groupPrice'> & {
   items: ItemWithCocktail[];
+  stations: Pick<CocktailCardGroupStation, 'stationId'>[];
 };
 
 type CardWithGroups = Pick<CocktailCard, 'id' | 'name' | 'date' | 'archived'> & {
@@ -54,6 +55,8 @@ export function toCardDto(card: CardWithGroups): CardDto {
       name: group.name,
       groupNumber: group.groupNumber,
       groupPrice: group.groupPrice,
+      // Only groups with stations name them, so cards of bars without stations keep their exact shape.
+      ...(group.stations.length > 0 ? { stationIds: group.stations.map((station) => station.stationId).sort() } : {}),
       items: group.items.map((item) => ({
         cocktail: { id: item.cocktail.id, name: item.cocktail.name },
         itemNumber: item.itemNumber,

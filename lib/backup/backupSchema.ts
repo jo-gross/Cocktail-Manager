@@ -20,6 +20,7 @@ import {
 } from '@generated/prisma/client';
 import { ImageDataUriSchema } from '@lib/images/imageSchema';
 import { IMAGE_CREDIT_MAX_LENGTH, normalizeImageCredit } from '@lib/images/imageCredit';
+import { MAX_STATION_NAME_LENGTH, MAX_STATIONS } from '@lib/stations/stationRules';
 
 export const BACKUP_LIMITS = {
   itemsPerCollection: 100_000,
@@ -216,6 +217,15 @@ const GuestMenuSchema = z.object({
   published: BoundedJson.nullish(),
 });
 
+/** Bar stations (missing in older backups). The colour is checked against the palette on import. */
+const BarStationSchema = z.object({
+  id: Id,
+  name: z.string().trim().min(1).max(MAX_STATION_NAME_LENGTH),
+  color: z.string().max(64).nullish(),
+  sortOrder: Int.nullish(),
+});
+const CardGroupStationSchema = z.object({ groupId: Id, stationId: Id });
+
 export const BackupImportSchema = z.object({
   units: list(UnitSchema),
   unitConversions: list(UnitConversionSchema),
@@ -250,6 +260,8 @@ export const BackupImportSchema = z.object({
   glassTranslations: optionalList(GlassTranslationSchema),
   guestMenus: optionalList(GuestMenuSchema),
   guestMenuTemplates: optionalList(GuestMenuTemplateSchema),
+  barStations: z.array(BarStationSchema).max(MAX_STATIONS).optional(),
+  cocktailCardGroupStations: optionalList(CardGroupStationSchema),
 });
 
 export type BackupImportData = z.infer<typeof BackupImportSchema>;
@@ -268,7 +280,7 @@ const MAX_REPORTED_ISSUES = 100;
  * backup itself (missing ones crashed the old import half-way). Optional references
  * (calculation group, tag category, guest menu source card, slide menu) fall back to
  * null, and child rows of missing parents (images, volumes, translations,
- * conversions) are dropped, as before.
+ * conversions, station assignments) are dropped, as before.
  */
 export function findBackupReferenceIssues(data: BackupImportData): BackupReferenceIssue[] {
   const issues: BackupReferenceIssue[] = [];
@@ -308,6 +320,7 @@ export function findBackupReferenceIssues(data: BackupImportData): BackupReferen
     ['tagCategories', data.tagCategories],
     ['guestMenus', data.guestMenus],
     ['guestMenuTemplates', data.guestMenuTemplates],
+    ['barStations', data.barStations],
   ];
   for (const [collection, rows] of keyed) unique(collection, rows);
 

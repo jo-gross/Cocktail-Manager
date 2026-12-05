@@ -1,6 +1,7 @@
-import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
+import type { PrecacheEntry, SerwistGlobalConfig, SerwistPlugin } from 'serwist';
 import { Serwist, NetworkFirst, NetworkOnly, StaleWhileRevalidate, ExpirationPlugin } from 'serwist';
 import { classifySwRequest, SW_CACHE_NAMES, SW_LEGACY_CACHE_NAMES } from '../lib/offline/swRouting';
+import { DEVICE_SESSION_PATH, operatorCacheWillUpdate } from '../lib/offline/operatorCache';
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -11,6 +12,10 @@ declare global {
 declare const self: ServiceWorkerGlobalScope;
 
 const FOURTEEN_DAYS = 14 * 24 * 60 * 60;
+
+// Operator data never stays offline (lib/offline/operatorCache.ts). Replaces the default `cacheWillUpdate` of
+// NetworkFirst, so it keeps its rule as well: only 200 answers are stored.
+const operatorCachePlugin: SerwistPlugin = { cacheWillUpdate: operatorCacheWillUpdate };
 
 // Routing rules live in lib/offline/swRouting.ts (unit-tested).
 // API data is network first: online reads always show the latest saved state, the cached copy
@@ -37,7 +42,7 @@ const serwist = new Serwist({
       matcher: ({ url, sameOrigin, request }) => classifySwRequest({ url, sameOrigin, mode: request.mode }) === 'api',
       handler: new NetworkFirst({
         cacheName: SW_CACHE_NAMES.api,
-        plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: FOURTEEN_DAYS })],
+        plugins: [operatorCachePlugin, new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: FOURTEEN_DAYS })],
       }),
       method: 'GET',
     },
@@ -49,9 +54,10 @@ const serwist = new Serwist({
       }),
       method: 'GET',
     },
-    // Remaining HTTP(S) GET requests (static files, fonts, external assets) → StaleWhileRevalidate
+    // Remaining HTTP(S) GET requests (static files, fonts, external assets) → StaleWhileRevalidate.
+    // `bypass` requests (event streams) match no route, so the worker leaves them to the browser.
     {
-      matcher: /^https?.*/,
+      matcher: ({ url, sameOrigin, request }) => url.protocol.startsWith('http') && classifySwRequest({ url, sameOrigin, mode: request.mode }) === 'static',
       handler: new StaleWhileRevalidate({
         cacheName: SW_CACHE_NAMES.static,
         plugins: [
@@ -66,9 +72,16 @@ const serwist = new Serwist({
   ],
 });
 
-// Drop caches of older SW versions (they hold stale, partly authenticated API responses).
+// Drop caches of older SW versions (they hold stale, partly authenticated API responses), and the device session an
+// older worker may have stored with its operator.
+async function dropStoredDeviceSessions(): Promise<void> {
+  const cache = await caches.open(SW_CACHE_NAMES.api);
+  const requests = await cache.keys();
+  await Promise.all(requests.filter((request) => new URL(request.url).pathname === DEVICE_SESSION_PATH).map((request) => cache.delete(request)));
+}
+
 self.addEventListener('activate', (event) => {
-  event.waitUntil(Promise.all(SW_LEGACY_CACHE_NAMES.map((name) => caches.delete(name))));
+  event.waitUntil(Promise.all([...SW_LEGACY_CACHE_NAMES.map((name) => caches.delete(name)), dropStoredDeviceSessions()]));
 });
 
 serwist.addEventListeners();

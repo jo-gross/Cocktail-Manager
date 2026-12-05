@@ -6,6 +6,7 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRouter } from 'next/router';
 import { UserContext } from '@lib/context/UserContextProvider';
+import { deviceCapabilities } from '@lib/devices/clientMode';
 import { Role } from '@generated/prisma/client';
 import type { RatingDto } from '@lib/schemas/ratings';
 import Image from 'next/image';
@@ -25,11 +26,12 @@ import StatisticActions from '../StatisticActions';
 import { toInteger } from 'lodash';
 import { FaArrowRotateLeft } from 'react-icons/fa6';
 import { alertService } from '@lib/alertService';
-import '../../lib/NumberUtils';
+import { numberLocale } from '../../lib/NumberUtils';
 import CocktailExportOptionsModal, { CocktailExportOptions } from './CocktailExportOptionsModal';
 import { AuditLogHistoryModal } from './AuditLogHistoryModal';
 import { alertApiV1Error, apiV1Mutate } from '@lib/network/apiV1';
 import { emitCocktailAvailabilityChanged, isCocktailUnavailable } from '@lib/cocktails/availability';
+import { GLASS_IMAGE_TILE_CLASS } from '@components/DefaultGlassIcon';
 
 interface CocktailDetailModalProps {
   cocktailId: string;
@@ -62,6 +64,10 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
   const [availabilitySaving, setAvailabilitySaving] = useState(false);
 
   const unavailable = isCocktailUnavailable(loadedCocktail?.unavailableUntil);
+  // Bar devices read and book; history (audit log), exports and new ratings need a personal sign-in.
+  const isDevice = userContext.device !== undefined;
+  // "Heute aus" is a bar write: persons, and devices that work the bar (with or without an operator).
+  const canSetAvailability = userContext.device ? deviceCapabilities(userContext.device.device.access).canWorkQueue : userContext.isUserPermitted(Role.USER);
   const toggleAvailability = useCallback(async () => {
     if (!workspaceId || !loadedCocktail) return;
     setAvailabilitySaving(true);
@@ -142,7 +148,8 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
     fetchCocktail(workspaceId, props.cocktailId, setLoadedCocktail, setLoading);
     fetchCocktailRatings(workspaceId, props.cocktailId, setCocktailRatings, setRatingsLoading, setRatingsError);
 
-    // Check if Chromium service is available
+    // Check if Chromium service is available (exports are not offered on bar devices)
+    if (isDevice) return;
     fetch('/api/chromium-status')
       .then((res) => res.json())
       .then((data) => {
@@ -152,7 +159,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
         console.error('Error checking Chromium status:', error);
         setChromiumAvailable(false);
       });
-  }, [props.cocktailId, workspaceId]);
+  }, [props.cocktailId, workspaceId, isDevice]);
 
   const [amountAdjustment, setAmountAdjustment] = useState<number>(100);
 
@@ -209,7 +216,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                 <FaFileDownload />
               </Button>
             )}
-            {userContext.isUserPermitted(Role.USER) && (
+            {canSetAvailability && (
               <Tooltip tip={unavailable ? t('cocktail:markAvailableTip') : t('cocktail:markUnavailableTodayTip')}>
                 <Button
                   variant={unavailable ? 'outline' : 'outline-error'}
@@ -223,17 +230,19 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                 </Button>
               </Tooltip>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              shape="square"
-              title={t('common:showHistory')}
-              onClick={() =>
-                modalContext.openModal(<AuditLogHistoryModal entityType={'CocktailRecipe'} entityId={loadedCocktail.id} entityName={loadedCocktail.name} />)
-              }
-            >
-              <FaHistory />
-            </Button>
+            {isDevice ? null : (
+              <Button
+                variant="outline"
+                size="sm"
+                shape="square"
+                title={t('common:showHistory')}
+                onClick={() =>
+                  modalContext.openModal(<AuditLogHistoryModal entityType={'CocktailRecipe'} entityId={loadedCocktail.id} entityName={loadedCocktail.name} />)
+                }
+              >
+                <FaHistory />
+              </Button>
+            )}
             <>
               {userContext.isUserPermitted(Role.MANAGER) && (
                 <Link href={`/workspaces/${workspaceId}/manage/cocktails/${loadedCocktail.id}`}>
@@ -296,6 +305,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                           modalContext.openModal(<ImageModal image={`/api/v1/workspaces/${workspaceId}/glasses/${loadedCocktail.glass?.id}/image`} />)
                         }
                         alt={t('cocktail:glassImageAlt', { name: loadedCocktail.glass?.name })}
+                        className={GLASS_IMAGE_TILE_CLASS}
                       />
                     </div>
                   </div>
@@ -309,7 +319,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                     {amountAdjustment != 100 && (
                       <Badge variant="secondary" outline size="sm">
                         {t('cocktail:amountBadge')}
-                        {amountAdjustment.toLocaleString(undefined, {
+                        {amountAdjustment.toLocaleString(numberLocale(), {
                           minimumFractionDigits: 0,
                           maximumFractionDigits: 0,
                         })}{' '}
@@ -332,7 +342,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                               className={`flex flex-row gap-2 pl-3 ${stepIngredient.optional ? 'italic' : ''}`}
                             >
                               <div className={'font-bold'}>
-                                {((stepIngredient.amount ?? 0) * (amountAdjustment / 100))?.toLocaleString(undefined, {
+                                {((stepIngredient.amount ?? 0) * (amountAdjustment / 100))?.toLocaleString(numberLocale(), {
                                   minimumFractionDigits: 0,
                                   maximumFractionDigits: 2,
                                 })}
@@ -401,7 +411,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                               return `${step.ingredients
                                 .sort((a, b) => a.ingredientNumber - b.ingredientNumber)
                                 .map((stepIngredient) => {
-                                  return `- ${((stepIngredient.amount ?? 0) * (amountAdjustment / 100))?.toLocaleString(undefined, {
+                                  return `- ${((stepIngredient.amount ?? 0) * (amountAdjustment / 100))?.toLocaleString(numberLocale(), {
                                     minimumFractionDigits: 0,
                                     maximumFractionDigits: 2,
                                   })} ${userContext.getTranslation(stepIngredient.unit?.name ?? '')} ${stepIngredient.ingredient?.shortName ?? stepIngredient.ingredient?.name}${stepIngredient.optional ? `(${t('common:optionalLower')})` : ''}`;
@@ -484,7 +494,7 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                       {ratingsLoading ? (
                         <Loading />
                       ) : (cocktailRatings ?? []).length > 0 ? (
-                        (cocktailRatings.reduce((acc, rating) => acc + rating.rating, 0) / cocktailRatings.length).toLocaleString(undefined, {
+                        (cocktailRatings.reduce((acc, rating) => acc + rating.rating, 0) / cocktailRatings.length).toLocaleString(numberLocale(), {
                           minimumFractionDigits: 1,
                           maximumFractionDigits: 1,
                         })
@@ -515,19 +525,21 @@ export function CocktailDetailModal(props: CocktailDetailModalProps) {
                         <></>
                       )}
                       <div className={'flex-grow'}></div>
-                      <Button
-                        type={'button'}
-                        variant="outline"
-                        size="sm"
-                        className="print:hidden"
-                        onClick={() =>
-                          modalContext.openModal(
-                            <AddCocktailRatingModal cocktailId={props.cocktailId} cocktailName={loadedCocktail.name} onCreated={refreshRatings} />,
-                          )
-                        }
-                      >
-                        <FaPlus /> {t('cocktail:addRating')}
-                      </Button>
+                      {isDevice ? null : (
+                        <Button
+                          type={'button'}
+                          variant="outline"
+                          size="sm"
+                          className="print:hidden"
+                          onClick={() =>
+                            modalContext.openModal(
+                              <AddCocktailRatingModal cocktailId={props.cocktailId} cocktailName={loadedCocktail.name} onCreated={refreshRatings} />,
+                            )
+                          }
+                        >
+                          <FaPlus /> {t('cocktail:addRating')}
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>

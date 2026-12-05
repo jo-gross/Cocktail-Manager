@@ -53,6 +53,9 @@ export const ApiTags = {
 
   cardsCore: 'Cards / Core',
   cardsLifecycle: 'Cards / Lifecycle',
+  stationsCore: 'Stations / Core',
+  devicesCore: 'Devices / Core',
+  devicesProfiles: 'Devices / Profiles',
 
   guestMenusCore: 'Guest Menus / Core',
   guestMenusContent: 'Guest Menus / Content',
@@ -66,6 +69,7 @@ export const ApiTags = {
   monitorSlides: 'Monitor / Slides',
 
   queueCore: 'Queue / Core',
+  eventsStream: 'Events / Stream',
   statisticsLogging: 'Statistics / Logging',
   statisticsAdvanced: 'Statistics / Advanced',
   ratingsCore: 'Ratings / Core',
@@ -143,6 +147,9 @@ export const OPENAPI_TAGS: OpenApiTagObject[] = [
 
   { name: ApiTags.cardsCore, ...subTag('Core', 'List, create, read, update and delete cocktail cards.', 1) },
   { name: ApiTags.cardsLifecycle, ...subTag('Lifecycle', 'Clone, archive and unarchive cards.', 2) },
+  { name: ApiTags.stationsCore, ...subTag('Core', 'Bar stations: work areas that card groups are assigned to.', 1) },
+  { name: ApiTags.devicesCore, ...subTag('Core', 'Paired bar devices and their pairing codes.', 1) },
+  { name: ApiTags.devicesProfiles, ...subTag('Profiles', 'Operator profiles: staff and members who sign in on bar devices with a PIN.', 2) },
 
   { name: ApiTags.guestMenusCore, ...subTag('Core', 'Guest menus: list, create, meta data, schedule, priorities.', 1) },
   { name: ApiTags.guestMenusContent, ...subTag('Content', 'Draft document, publishing, preview and QR codes.', 2) },
@@ -156,6 +163,7 @@ export const OPENAPI_TAGS: OpenApiTagObject[] = [
   { name: ApiTags.monitorSlides, ...subTag('Slides', 'Signage slide upload, schedule and images.', 2) },
 
   { name: ApiTags.queueCore, ...subTag('Core', 'Bar order queue.', 1) },
+  { name: ApiTags.eventsStream, ...subTag('Stream', 'Live workspace events (Server-Sent Events) for the bar view.', 1) },
   { name: ApiTags.statisticsLogging, ...subTag('Logging', 'Cocktail statistics and logs.', 1) },
   { name: ApiTags.statisticsAdvanced, ...subTag('Advanced', 'Advanced analytics, sets and comparisons.', 2) },
   { name: ApiTags.ratingsCore, ...subTag('Core', 'Cocktail ratings.', 1) },
@@ -227,6 +235,8 @@ export const OPENAPI_TAG_GROUPS: Array<{ name: string; tags: ApiTagName[] }> = [
   { name: 'Translations', tags: [ApiTags.contentTranslations] },
   { name: 'Units', tags: [ApiTags.unitsCore, ApiTags.unitsConversions] },
   { name: 'Cards', tags: [ApiTags.cardsCore, ApiTags.cardsLifecycle] },
+  { name: 'Stations', tags: [ApiTags.stationsCore] },
+  { name: 'Devices', tags: [ApiTags.devicesCore, ApiTags.devicesProfiles] },
   { name: 'Guest Menus', tags: [ApiTags.guestMenusCore, ApiTags.guestMenusContent, ApiTags.guestMenusTemplates] },
   {
     name: 'Calculations',
@@ -234,6 +244,7 @@ export const OPENAPI_TAG_GROUPS: Array<{ name: string; tags: ApiTagName[] }> = [
   },
   { name: 'Monitor', tags: [ApiTags.monitorConfiguration, ApiTags.monitorSlides] },
   { name: 'Queue', tags: [ApiTags.queueCore] },
+  { name: 'Events', tags: [ApiTags.eventsStream] },
   { name: 'Statistics', tags: [ApiTags.statisticsLogging, ApiTags.statisticsAdvanced] },
   { name: 'Ratings', tags: [ApiTags.ratingsCore] },
   { name: 'User', tags: [ApiTags.userSettings, ApiTags.userGuides, ApiTags.userAnnouncements] },

@@ -21,6 +21,11 @@ import {
 } from '@lib/backup/backupSecurity';
 import { BackupImportSchema, findBackupReferenceIssues, type BackupImportData } from '@lib/backup/backupSchema';
 import { parseTranslationCatalog } from '@lib/translations/workspaceTranslations';
+import { isStationColor } from '@lib/stations/palette';
+import { MAX_STATIONS, stationNameKey } from '@lib/stations/stationRules';
+import { STATIONS_LOCK } from '@lib/api/controllers/stations';
+import { loadDeviceDefaults } from '@lib/profiles/defaults.server';
+import { applyDeviceDefaultsChange } from '@lib/profiles/lifecycle';
 
 /** Long (large backups with images) but bounded; validation happens before the transaction. */
 const IMPORT_TRANSACTION_TIMEOUT_MS = 10 * 60 * 1000;
@@ -200,6 +205,7 @@ export type BackupImportCounts = {
   calculations: number;
   signageSlides: number;
   guestMenus: number;
+  stations: number;
   skipped: number;
 };
 
@@ -355,7 +361,10 @@ export async function executeBackupImport(
   await lockWorkspaceScope(tx, workspaceId, 'signage-slides');
   await lockWorkspaceScope(tx, workspaceId, 'tag-categories');
   await lockWorkspaceScope(tx, workspaceId, 'unit-conversions');
+  await lockWorkspaceScope(tx, workspaceId, STATIONS_LOCK);
 
+  // Device defaults in the backup take effect like `PUT settings` (devices follow, no record without attribution).
+  const deviceDefaultsBefore = await loadDeviceDefaults(workspaceId, tx);
   if (options.settings === 'merge') {
     await mergeSettings(tx, workspaceId, prepared.settings);
   } else {
@@ -367,6 +376,7 @@ export async function executeBackupImport(
       });
     }
   }
+  await applyDeviceDefaultsChange(tx, workspaceId, deviceDefaultsBefore, await loadDeviceDefaults(workspaceId, tx));
 
   const unitIdsByName = new Map<string, string>();
   const ensureUnit = async (name: string): Promise<string> => {
@@ -605,6 +615,37 @@ export async function executeBackupImport(
     });
   }
 
+  // Stations: a station of the same name (ignoring case) is reused, others are appended to the bar's list.
+  const stationMapping = new Map<string, string>();
+  let createdStations = 0;
+  if ((data.barStations?.length ?? 0) > 0) {
+    const existingStations = await tx.barStation.findMany({ where: { workspaceId }, select: { id: true, name: true, sortOrder: true } });
+    const stationIdsByKey = new Map(existingStations.map((station) => [stationNameKey(station.name), station.id]));
+    let nextSortOrder = existingStations.reduce((max, station) => Math.max(max, station.sortOrder + 1), 0);
+    for (const station of [...data.barStations!].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))) {
+      const key = stationNameKey(station.name);
+      let id = stationIdsByKey.get(key);
+      if (id == undefined) {
+        if (stationIdsByKey.size >= MAX_STATIONS) {
+          throw new ApiError(409, 'STATION_LIMIT_REACHED', `A workspace can have at most ${MAX_STATIONS} stations`);
+        }
+        id = randomUUID();
+        await tx.barStation.create({
+          data: { id, workspaceId, name: station.name, color: isStationColor(station.color) ? station.color : null, sortOrder: nextSortOrder++ },
+        });
+        stationIdsByKey.set(key, id);
+        createdStations++;
+      }
+      stationMapping.set(station.id, id);
+    }
+  }
+  const groupStations = (data.cocktailCardGroupStations ?? []).flatMap((row) => {
+    const groupId = ids.cardGroup.get(row.groupId);
+    const stationId = stationMapping.get(row.stationId);
+    return groupId != undefined && stationId != undefined ? [{ groupId, stationId }] : [];
+  });
+  if (groupStations.length > 0) await tx.cocktailCardGroupStation.createMany({ data: groupStations, skipDuplicates: true });
+
   const calculationGroupMapping = new Map<string, string>();
   for (const group of data.calculationGroups) {
     const existing = await tx.cocktailCalculationGroup.findFirst({ where: { workspaceId, name: group.name }, select: { id: true } });
@@ -840,6 +881,7 @@ export async function executeBackupImport(
     calculations: updatedByUserId != null ? data.calculation.length : 0,
     signageSlides: slides.length,
     guestMenus: guestMenuMapping.size,
+    stations: createdStations,
     skipped: prepared.report.skipped.length,
   };
   const audit = options.audit ?? { entityType: 'WorkspaceBackup', action: 'IMPORT' };

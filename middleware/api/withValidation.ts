@@ -13,6 +13,7 @@ import type { z } from 'zod';
 import type { HandlerCtx, RouteSpec } from '@lib/openapi/types';
 import { sendFail, sendOk } from '@lib/http/responses';
 import { prismaErrorToApiError } from '@lib/http/prismaErrors';
+import { getRequestDevice, requestActor } from '@lib/http/requestAuth';
 
 function parsePart(schema: z.ZodTypeAny | undefined, data: unknown) {
   if (!schema) return { ok: true as const, data: undefined };
@@ -39,6 +40,8 @@ export function withValidation<S extends RouteSpec>(spec: S, handler: (ctx: Hand
       req,
       res,
       user,
+      actor: requestActor(req, user),
+      device: getRequestDevice(req),
       workspace,
       params: parts[0][1].data,
       query: parts[1][1].data,

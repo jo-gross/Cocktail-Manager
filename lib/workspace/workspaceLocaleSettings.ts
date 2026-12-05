@@ -7,6 +7,7 @@
  */
 import { z } from 'zod';
 import { validateChecklistSkippedValue } from '@lib/onboarding/checklistItems';
+import { isDeviceDefaultSetting, validateDeviceDefaultSetting } from '@lib/profiles/defaults';
 
 export const DEFAULT_WORKSPACE_TIMEZONE = 'Europe/Berlin';
 export const DEFAULT_WORKSPACE_CURRENCY = 'EUR';
@@ -106,7 +107,7 @@ export function validateWorkspaceSettingValue(setting: string, value: string | n
     case 'onboardingChecklistSkipped':
       return validateChecklistSkippedValue(value);
     default:
-      return null;
+      return isDeviceDefaultSetting(setting) ? validateDeviceDefaultSetting(setting, value) : null;
   }
 }
 

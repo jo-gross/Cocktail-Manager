@@ -213,6 +213,15 @@ export async function writeSampleActivityTx(
 
   await tx.cocktailStatisticItem.createMany({ data: activity.statistics.map((item) => ({ ...item, workspaceId, userId })) });
   await tx.cocktailRating.createMany({ data: activity.ratings });
-  await tx.cocktailQueue.createMany({ data: activity.queue.map((item) => ({ ...item, workspaceId, updatedAt: item.createdAt })) });
+  // The demo user ordered the queue entries and makes the one in progress (without, the queue shows "Unknown").
+  await tx.cocktailQueue.createMany({
+    data: activity.queue.map((item) => ({
+      ...item,
+      workspaceId,
+      updatedAt: item.createdAt,
+      createdByUserId: userId,
+      ...(item.inProgress ? { inProgressByUserId: userId, inProgressAt: item.createdAt } : {}),
+    })),
+  });
   return activity;
 }

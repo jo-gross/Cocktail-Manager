@@ -4,6 +4,7 @@
  * - `ENTITLEMENTS_MODE=off`: no request beyond the mode itself (once per page load), none per workspace open, no polling
  * - the page stays mounted when the plan loads and when the workspace changes
  * - reads refused with `WORKSPACE_SUSPENDED` do not open the limit dialog over the status view; writes still do
+ * - a bar device never shows the members' status view; it reloads its device session (DeviceBoundary: "Bar gesperrt")
  */
 import React, { act, useEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -61,7 +62,7 @@ async function flush() {
   for (let i = 0; i < 5; i++) await act(async () => undefined);
 }
 
-async function renderShell(workspaceId: string) {
+async function renderShell(workspaceId: string, device?: { refreshDevice: () => Promise<boolean> }) {
   router.query = { workspaceId };
   const { PlanBoundary } = await import('@components/plan/PlanBoundary');
   const { AnnouncementBanner } = await import('@components/announcements/AnnouncementBanner');
@@ -72,6 +73,7 @@ async function renderShell(workspaceId: string) {
     workspace: { id: workspaceId, isExternallyManaged: false, members: [{ userId: 'u1', role: 'USER' }] },
     isUserPermitted: (role: string) => role === 'USER',
     uiLocale: 'de',
+    ...(device ? { user: undefined, device: { id: 'd1', workspace: { id: workspaceId } }, refreshDevice: device.refreshDevice } : {}),
   } as never;
   await act(async () =>
     root.render(
@@ -167,6 +169,21 @@ describe('plan UI in the app shell', () => {
 
     await act(async () => void (await apiV1Fetch('/api/v1/workspaces/ws1/cocktails', { method: 'POST', body: '{}' }).catch(() => undefined)));
     expect(modal.openModal).toHaveBeenCalledTimes(1);
+  });
+
+  it('managed, suspended on a bar device: no member status view, the device session is reloaded instead', async () => {
+    answer = (url) => {
+      if (url === '/api/config/entitlements') return json(200, { data: { mode: 'managed' } });
+      if (url.endsWith('/entitlement')) return json(200, { data: plan('SUSPENDED') });
+      if (url.endsWith('/announcements')) return json(200, { data: [] });
+      return json(402, { error: { code: 'WORKSPACE_SUSPENDED', message: 'Suspended' } });
+    };
+    const refreshDevice = vi.fn(async () => true);
+    await renderShell('ws1', { refreshDevice });
+    expect(container.querySelector('[data-testid="plan-suspended-view"]')).toBeNull();
+    expect(container.textContent).not.toContain('Workspace verlassen');
+    expect(container.textContent).not.toContain('page');
+    expect(refreshDevice).toHaveBeenCalled();
   });
 
   it('managed, suspended: a member leaves through the leave API', async () => {

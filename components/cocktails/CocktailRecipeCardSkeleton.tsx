@@ -30,7 +30,7 @@ export function CocktailRecipeCardSkeleton({ showImage = false }: CocktailRecipe
   return (
     <Card variant="elevated" className="h-full flex-row">
       <CardBody className="w-full">
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] gap-1">
           <Skeleton className="col-span-2 h-7 w-4/5" />
           <Skeleton className="col-span-1 h-7 w-16 justify-self-end" />
 

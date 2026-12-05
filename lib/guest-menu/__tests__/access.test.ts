@@ -170,6 +170,17 @@ describe('unlock helpers', () => {
     expect(takeUnlockAttempt(req, 'menu1', NOW + 12_000, limiter).allowed).toBe(true);
   });
 
+  it('counts IPv6 clients by their /64, so rotating addresses within it gets no fresh allowance', () => {
+    const limiter = createUnlockLimiter();
+    for (let i = 1; i <= 5; i++) expect(takeUnlockAttempt(request({}, `2001:db8:1:2::${i}`), 'menu1', NOW, limiter).allowed).toBe(true);
+    expect(takeUnlockAttempt(request({}, '2001:db8:1:2:abcd:ef01:2345:6789'), 'menu1', NOW, limiter).allowed).toBe(false);
+    // Trade-off: another client in the same /64 shares that allowance …
+    expect(takeUnlockAttempt(request({}, '2001:db8:1:2::ffff'), 'menu1', NOW, limiter).allowed).toBe(false);
+    // … while the next /64 and IPv4 clients are independent.
+    expect(takeUnlockAttempt(request({}, '2001:db8:1:3::1'), 'menu1', NOW, limiter).allowed).toBe(true);
+    expect(takeUnlockAttempt(request({}, '::ffff:5.6.7.8'), 'menu1', NOW, limiter).allowed).toBe(true);
+  });
+
   it('locks a menu after 30 failed attempts from any IP for a while', async () => {
     const hash = await fastHash('4711');
     const protectedMenu = { id: 'menu1', accessCodeHash: hash, accessCodeVersion: 1 };

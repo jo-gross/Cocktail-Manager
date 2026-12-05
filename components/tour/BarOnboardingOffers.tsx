@@ -36,7 +36,8 @@ export function BarOnboardingOffers() {
 
   const workspace = userContext.workspace;
   const isManager = userContext.isUserPermitted(Role.MANAGER);
-  const { status: onboarding, setStatus: setOnboarding } = useOnboardingStatus(workspace?.id, isManager);
+  // Only for persons: a MANAGER operator of a bar device has no tours and may not read the setup checklist.
+  const { status: onboarding, setStatus: setOnboarding } = useOnboardingStatus(workspace?.id, isManager && userContext.user !== undefined);
   const [skipping, setSkipping] = useState(false);
   // The setup wizard offers the tour at its end.
   const setupOpen = useSetupBannerVisible();

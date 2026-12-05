@@ -508,6 +508,7 @@ const ManageMonitorPage: NextPageWithPullToRefresh = () => {
   const router = useRouter();
   const { workspaceId } = router.query;
   const userContext = useContext(UserContext);
+  const isDevice = userContext.device !== undefined;
 
   const [signageLoading, setSignageLoading] = useState<boolean>(true);
   const [landscape, setLandscape] = useState<SignageFormatState>(defaultFormatState);
@@ -562,10 +563,13 @@ const ManageMonitorPage: NextPageWithPullToRefresh = () => {
     // the preview of protected guest menus: their access tokens come from the public monitor feed.
     Promise.all([
       getSignageSettings(workspaceId),
-      getSignageKey(workspaceId).catch((error) => {
-        console.error('ManageMonitorPage -> getSignageKey', error);
-        return null;
-      }),
+      // The key needs a personal sign-in: bar devices (MANAGER operators) keep the content only.
+      isDevice
+        ? null
+        : getSignageKey(workspaceId).catch((error) => {
+            console.error('ManageMonitorPage -> getSignageKey', error);
+            return null;
+          }),
     ])
       .then(async ([formats, keyDto]) => {
         setSignageKey(keyDto);
@@ -614,7 +618,7 @@ const ManageMonitorPage: NextPageWithPullToRefresh = () => {
       .finally(() => {
         setSignageLoading(false);
       });
-  }, [workspaceId, t]);
+  }, [workspaceId, t, isDevice]);
 
   useEffect(() => {
     fetchSignage();
@@ -740,23 +744,26 @@ const ManageMonitorPage: NextPageWithPullToRefresh = () => {
           <CardBody>
             <CardTitle className="w-full justify-between">
               <div>{t('manage:monitor.staticCard')}</div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  setCopyToClipboardLoading(true);
-                  await navigator.clipboard.writeText(`${window.location.origin}${signageKey?.monitorPath ?? `/signage?id=${workspaceId}`}`);
-                  setCopyToClipboardLoading(false);
-                  alertService.info(t('common:success.copied'));
-                }}
-                disabled={copyToClipboardLoading}
-              >
-                {copyToClipboardLoading ? <UiLoading size="sm" /> : null}
-                <FaShareAlt /> {t('common:copyLink')}
-              </Button>
+              {/* The monitor link carries the key, which needs a personal sign-in (not on bar devices). */}
+              {isDevice ? null : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    setCopyToClipboardLoading(true);
+                    await navigator.clipboard.writeText(`${window.location.origin}${signageKey?.monitorPath ?? `/signage?id=${workspaceId}`}`);
+                    setCopyToClipboardLoading(false);
+                    alertService.info(t('common:success.copied'));
+                  }}
+                  disabled={copyToClipboardLoading}
+                >
+                  {copyToClipboardLoading ? <UiLoading size="sm" /> : null}
+                  <FaShareAlt /> {t('common:copyLink')}
+                </Button>
+              )}
             </CardTitle>
-            {workspaceId ? (
+            {workspaceId && !isDevice ? (
               <SignageKeySection
                 workspaceId={workspaceId as string}
                 signageKey={signageKey}

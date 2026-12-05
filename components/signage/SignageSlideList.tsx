@@ -190,7 +190,8 @@ function SortableSlideItem({
             onClick={() => modalContext.openModal(<ImageModal image={slide.content} />)}
             title={t('manage:monitor.enlargeSlidePreview')}
           >
-            <Image src={slide.content} alt={t('manage:monitor.slidePreviewAlt')} fill className="object-contain" />
+            {/* `unoptimized`: the slide image route needs the sign-in, which the image optimizer does not forward. */}
+            <Image src={slide.content} alt={t('manage:monitor.slidePreviewAlt')} fill unoptimized className="object-contain" />
           </button>
         )}
         <div className="min-w-0 flex-1 text-xs text-base-content/70">

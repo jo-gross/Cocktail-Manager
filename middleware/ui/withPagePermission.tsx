@@ -40,7 +40,8 @@ export const withPagePermission = <P extends object>(roles: Role[], Component: R
 
     const decision = decidePagePermission(roles, {
       workspaceId: router.query.workspaceId,
-      userLoaded: userContext.user != undefined,
+      // A person once their user is loaded; a bar device (its operator's role counts) once it is known.
+      userLoaded: userContext.principal != undefined,
       workspaceRefreshing: userContext.workspaceRefreshing,
       loadedWorkspaceId: userContext.workspace?.id,
       isUserPermitted: userContext.isUserPermitted,

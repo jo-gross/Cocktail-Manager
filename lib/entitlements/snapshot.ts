@@ -8,11 +8,18 @@
 import { z } from '@lib/openapi/zod';
 import type { EntitlementsMode } from '@lib/instance/config';
 
-export const LIMIT_KEYS = ['cocktails', 'members', 'calculations', 'guestMenusPublished', 'signageScreens', 'apiKeys'] as const;
+export const LIMIT_KEYS = ['cocktails', 'members', 'calculations', 'guestMenusPublished', 'signageScreens', 'apiKeys', 'devices'] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 
+/**
+ * Limit keys that came after the first contract and are optional on the wire: older control planes do not send them
+ * (and leave out the matching feature, so the plan offers nothing they would limit). A missing key is unlimited, like
+ * `null`, and never counts as an invalid field.
+ */
+export const OPTIONAL_LIMIT_KEYS: readonly LimitKey[] = ['devices'];
+
 /** Feature keys the app checks. The snapshot may carry more (`templates:<key>`, `beta:<flag>`); they are stored as is. */
-export const FEATURE_KEYS = ['statistics.advanced', 'signage', 'api', 'branding.remove'] as const;
+export const FEATURE_KEYS = ['statistics.advanced', 'signage', 'api', 'branding.remove', 'devices'] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 /** Instance-wide limit from the default; not part of the wire snapshot (see docs/ENTITLEMENTS.md). */
@@ -35,6 +42,9 @@ export const SnapshotLimitsSchema = z
     guestMenusPublished: LimitValue.openapi({ description: 'Guest menus with a published version.' }),
     signageScreens: LimitValue.openapi({ description: 'Configured monitor formats.' }),
     apiKeys: LimitValue.openapi({ description: 'Workspace API keys that are neither revoked nor expired.' }),
+    devices: LimitValue.optional().openapi({
+      description: 'Paired bar devices that are neither revoked nor expired. Optional: older control planes do not send it (unlimited).',
+    }),
   })
   .openapi('EntitlementLimits', { description: 'Complete limit set; `null` means unlimited.' });
 
@@ -85,8 +95,8 @@ export interface EffectiveSnapshot {
 }
 
 /**
- * The snapshot that applies to a workspace: its own, otherwise the instance default. `null` means nothing is
- * checked: always with `ENTITLEMENTS_MODE=off`, and in `managed` mode until the control plane pushed a snapshot.
+ * The snapshot that applies to a workspace: its own, otherwise the instance default. `null` means no snapshot
+ * applies: always with `ENTITLEMENTS_MODE=off`, and in `managed` mode until the control plane pushed a snapshot.
  */
 export function effectiveSnapshot(mode: EntitlementsMode, workspace: SnapshotWire | null, instanceDefault: SnapshotWire | null): EffectiveSnapshot | null {
   if (mode !== 'managed') return null;
@@ -113,8 +123,8 @@ export interface StoredSnapshot {
 /**
  * Lenient read of a stored snapshot (rows are validated on write, but a newer app may validate stricter). Every valid
  * known field is kept; a field that does not parse counts as unrestricted (limit `null`, status `ACTIVE`, the known
- * features, `billing: contact`), like a workspace before its first push. A paid workspace therefore never drops to the
- * free default because one field is unreadable. `null` only for a value that is not an object.
+ * features, `billing: contact`). Devices require an explicit feature and get no new slots from an unreadable limit.
+ * A paid workspace never drops to the free default because one field is unreadable. `null` only for a non-object.
  */
 export function readStoredSnapshot(value: unknown, columns: { version?: number; hash?: string } = {}): StoredSnapshot | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -136,12 +146,14 @@ export function readStoredSnapshot(value: unknown, columns: { version?: number; 
   const planKey = field('planKey', shape.planKey, '');
   const planName = field('planName', shape.planName, { de: planKey || '–', en: planKey || '–' });
   const status = field('status', shape.status, 'ACTIVE');
-  const rawLimits = record.limits && typeof record.limits === 'object' && !Array.isArray(record.limits) ? (record.limits as Record<string, unknown>) : {};
+  const rawLimits = record.limits && typeof record.limits === 'object' && !Array.isArray(record.limits) ? (record.limits as Record<string, unknown>) : null;
   const limits = Object.fromEntries(
-    LIMIT_KEYS.map((key) => {
-      const parsed = LimitValue.safeParse(rawLimits[key]);
+    LIMIT_KEYS.flatMap((key) => {
+      if (OPTIONAL_LIMIT_KEYS.includes(key) && rawLimits?.[key] === undefined && (rawLimits || key !== 'devices')) return [];
+      const parsed = LimitValue.safeParse(rawLimits?.[key]);
       if (!parsed.success) invalidFields.push(`limits.${key}`);
-      return [key, parsed.success ? parsed.data : null];
+      // An explicitly invalid device limit must not grant extra slots; an absent limit still supports older snapshots.
+      return [[key, parsed.success ? parsed.data : key === 'devices' ? 0 : null]];
     }),
   ) as SnapshotLimits;
   const features = Array.isArray(record.features)
@@ -150,7 +162,11 @@ export function readStoredSnapshot(value: unknown, columns: { version?: number; 
         if (!ok && !invalidFields.includes('features')) invalidFields.push('features');
         return ok;
       })
-    : field('features', shape.features, [...FEATURE_KEYS]);
+    : field(
+        'features',
+        shape.features,
+        FEATURE_KEYS.filter((feature) => feature !== 'devices'),
+      );
   const billing = field('billing', shape.billing, 'contact');
   const nextChangeAt = field('nextChangeAt', shape.nextChangeAt, null);
   const scheduledEnd = field('scheduledEnd', shape.scheduledEnd, null) ?? null;

@@ -47,6 +47,8 @@ export const PLAN_GUARDED_OPERATIONS: Partial<Record<OperationKey, { limits?: re
   [`PUT ${W}/statistics/advanced/sets`]: ADVANCED,
   [`DELETE ${W}/statistics/advanced/sets`]: ADVANCED,
   [`GET ${W}/statistics/advanced/sets/{setId}`]: ADVANCED,
+  [`POST ${W}/devices/pairing-codes`]: { features: ['devices'], limits: ['devices'] },
+  [`POST ${W}/devices/pair-browser`]: { features: ['devices'], limits: ['devices'] },
 };
 
 const BOTH: readonly RestrictedStatus[] = ['READ_ONLY', 'SUSPENDED'];
@@ -74,7 +76,7 @@ export const STATUS_EXEMPT_OPERATIONS: Partial<Record<OperationKey, readonly Res
 const list = (values: string[]) => values.map((value) => `\`${value}\``).join(', ');
 
 /** Description of the 402 response of a workspace operation, `null` for operations without workspace auth. */
-export function planErrorDescription(method: HttpVerb, basePath: string, spec: Pick<RouteSpec, 'auth' | 'sessionOnly'>): string | null {
+export function planErrorDescription(method: HttpVerb, basePath: string, spec: Pick<RouteSpec, 'auth' | 'sessionOnly' | 'device'>): string | null {
   if (spec.auth === 'master' || spec.auth === 'user') return null;
   const key: OperationKey = `${method} ${basePath}`;
   const parts: string[] = [];
@@ -82,6 +84,7 @@ export function planErrorDescription(method: HttpVerb, basePath: string, spec: P
   if (guard?.limits?.length) parts.push(`\`PLAN_LIMIT_REACHED\` (${list([...guard.limits])})`);
   if (guard?.features?.length) parts.push(`\`PLAN_FEATURE_MISSING\` (${list([...guard.features])})`);
   if (!spec.sessionOnly) parts.push('`PLAN_FEATURE_MISSING` (`api`) for workspace API keys');
+  if (spec.device) parts.push('`PLAN_FEATURE_MISSING` (`devices`) for bar devices');
   const exempt = STATUS_EXEMPT_OPERATIONS[key] ?? [];
   if (method !== 'GET' && !exempt.includes('READ_ONLY')) parts.push('`WORKSPACE_READ_ONLY`');
   if (!exempt.includes('SUSPENDED')) parts.push('`WORKSPACE_SUSPENDED`');

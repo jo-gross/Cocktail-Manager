@@ -160,9 +160,9 @@ export async function prefetchForOffline<T>(
 /**
  * Prefetch and cache an image for offline use
  */
-export async function prefetchImage(workspaceId: string, imageUrl: string): Promise<boolean> {
+export async function prefetchImage(workspaceId: string, imageUrl: string, signal?: AbortSignal): Promise<boolean> {
   try {
-    await cacheService.cacheImage(workspaceId, imageUrl);
+    await cacheService.cacheImage(workspaceId, imageUrl, signal);
     return true;
   } catch {
     return false;

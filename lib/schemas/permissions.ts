@@ -83,6 +83,15 @@ export const PERMISSION_DESCRIPTIONS = {
 
   BACKUPS_EXPORT: 'Export a full workspace backup (all workspace data; access codes, preview tokens and keys are never included)',
   BACKUPS_IMPORT: 'Import a workspace backup into the workspace (creates all contained data)',
+
+  STATIONS_READ: 'Read bar stations',
+  STATIONS_UPDATE: 'Create, update, and delete bar stations',
+
+  DEVICES_READ: 'Read paired bar devices and open device pairing codes',
+  DEVICES_UPDATE: 'Create device pairing codes, configure and revoke bar devices',
+
+  PROFILES_READ: 'Read the operator profiles of bar devices (never PINs)',
+  PROFILES_UPDATE: 'Create, edit, archive and unlock operator profiles and reset their PINs',
 } satisfies Record<Permission, string>;
 
 export type PermissionName = keyof typeof PERMISSION_DESCRIPTIONS;

@@ -60,13 +60,18 @@ const QR_SIZE = 180;
 const QR_MARGIN = 24;
 const FOOTER_ID = '__footer';
 
+// Each column is its own inline-size container: `cqi` in template CSS (e.g. the menu title) then sizes against the
+// column, not the whole stage, so a large title never runs into the next column. Named `@container gm` queries
+// still see the stage. Headings keep their words whole (`fitHeadings` shrinks them); other words wider than a
+// column break instead of overflowing.
 const MONITOR_CSS = `
 .gm-monitor-stage { box-sizing: border-box; overflow: hidden; display: flex; align-items: flex-start; }
 .gm-monitor-stage .gm-items { grid-template-columns: minmax(0, 1fr) !important; }
 .gm-monitor-stage .gm-section { scroll-margin-top: 0; }
 .gm-monitor-stage .gm-section[data-continued="true"]:not([data-show-header="true"]) { padding-top: 0; }
 .gm-root.gm-monitor-stage .is-unavailable { opacity: 0.4; filter: grayscale(1); }
-.gm-monitor-column { flex: none; min-width: 0; }
+.gm-monitor-column { flex: none; min-width: 0; container-type: inline-size; overflow-wrap: break-word; }
+.gm-monitor-column :is(h1, h2, h3) { overflow-wrap: normal; }
 .gm-monitor-page { animation: gm-monitor-fade 600ms ease-out; }
 @keyframes gm-monitor-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .gm-monitor-page { animation: none; } }
@@ -85,6 +90,33 @@ interface FitResult extends FitCandidate {
 function rootProps(rendered: RenderedMenu) {
   const { class: className, ...rest } = rendered.rootAttributes;
   return { className: [className || 'gm-root', 'gm-monitor-stage'].join(' '), ...rest };
+}
+
+/** Smallest size a heading is shrunk to (share of its template size); beyond that its words break. */
+const MIN_HEADING_FIT = 0.5;
+
+/**
+ * Shrinks headings whose longest word is wider than the column (e.g. a large single-word menu title in one of four
+ * columns), so they neither run into the next column nor break mid-word. Runs on the measure column (before reading
+ * the heights) and on every rendered column of the same width, so both agree.
+ */
+function fitHeadings(column: HTMLElement) {
+  const headings = Array.from(column.querySelectorAll<HTMLElement>('h1, h2, h3'));
+  for (const heading of headings) {
+    heading.style.removeProperty('font-size');
+    heading.style.removeProperty('overflow-wrap');
+  }
+  const box = column.getBoundingClientRect();
+  for (const heading of headings) {
+    const rect = heading.getBoundingClientRect();
+    if (box.width <= 0 || rect.width <= 0 || heading.clientWidth <= 0) continue;
+    // Text wider than the heading's box, or the box (e.g. a flex item) wider than the column.
+    const overflow = Math.max(heading.scrollWidth / heading.clientWidth, rect.width / box.width);
+    if (overflow <= 1.01) continue;
+    const size = parseFloat(getComputedStyle(heading).fontSize);
+    heading.style.fontSize = `${size * Math.max(MIN_HEADING_FIT, 0.98 / overflow)}px`;
+    if (heading.scrollWidth > heading.clientWidth + 1 || heading.getBoundingClientRect().width > box.width + 1) heading.style.overflowWrap = 'break-word';
+  }
 }
 
 /** Reads unit heights from the measure column (distance from a unit's top to the next unit's top). */
@@ -131,6 +163,7 @@ export function GuestMenuMonitorView({ dto, rendered, format, pageIndex = 0, onP
   const viewportRef = useRef<HTMLDivElement>(null);
   const measureRootRef = useRef<HTMLDivElement>(null);
   const measureColumnRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const [viewportScale, setViewportScale] = useState(0);
   const [fit, setFit] = useState<FitResult | null>(null);
   const [measureTick, setMeasureTick] = useState(0);
@@ -191,6 +224,7 @@ export function GuestMenuMonitorView({ dto, rendered, format, pageIndex = 0, onP
       for (const columnCount of columnOptions) {
         const columnWidth = (stageWidth - 2 * STAGE_PADDING - (columnCount - 1) * COLUMN_GAP) / columnCount;
         column.style.width = `${columnWidth}px`;
+        fitHeadings(column);
         const units = readUnits(column, columnWidth);
         const input = { units, pageHeight, columns: columnCount, lastColumnReserve: reserve };
         const pages = paginateMonitorUnits(input);
@@ -224,6 +258,11 @@ export function GuestMenuMonitorView({ dto, rendered, format, pageIndex = 0, onP
   }, [qrEnabled, qrUrl, dto.menu.publicPath]);
 
   const page: MonitorPage | null = fit && fit.pages.length > 0 ? fit.pages[((pageIndex % fit.pages.length) + fit.pages.length) % fit.pages.length] : null;
+
+  // Same heading fit as in the measure column (the page's columns have the measured width).
+  useIsomorphicLayoutEffect(() => {
+    pageRef.current?.querySelectorAll<HTMLElement>(':scope > .gm-monitor-column').forEach(fitHeadings);
+  }, [fit, page]);
 
   const renderFragment = (fragment: MonitorFragment, key: string): ReactNode => {
     if (fragment.kind === 'section') {
@@ -261,6 +300,7 @@ export function GuestMenuMonitorView({ dto, rendered, format, pageIndex = 0, onP
       >
         {fit && page && (
           <div
+            ref={pageRef}
             key={`${pageIndex % fit.pages.length}-${dto.locale}`}
             {...stageProps}
             className={`${stageProps.className} gm-monitor-page`}

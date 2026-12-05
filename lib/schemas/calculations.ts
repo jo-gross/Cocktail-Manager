@@ -360,6 +360,7 @@ export const calculationsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'CALCULATIONS_READ',
+      device: 'manage',
       tags: [ApiTags.calculationsCore],
       summary: 'List calculations',
       description:
@@ -370,6 +371,7 @@ export const calculationsCollectionApiDoc = {
     POST: {
       roles: ['USER'],
       permission: 'CALCULATIONS_CREATE',
+      device: 'manage',
       tags: [ApiTags.calculationsCore],
       summary: 'Create calculation',
       description: 'Not available to the instance master key (calculations record the updating user).',
@@ -390,6 +392,7 @@ export const calculationsItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'CALCULATIONS_READ',
+      device: 'manage',
       tags: [ApiTags.calculationsCore],
       summary: 'Get calculation',
       description: 'Returns the full calculation including fully-hydrated cocktail items and ingredient shopping units.',
@@ -400,6 +403,7 @@ export const calculationsItemApiDoc = {
     PUT: {
       roles: ['USER'],
       permission: 'CALCULATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.calculationsCore],
       summary: 'Update calculation',
       description:
@@ -431,6 +435,7 @@ export const calculationGroupsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'CALCULATIONS_READ',
+      device: 'manage',
       tags: [ApiTags.calculationsGroups],
       summary: 'List calculation groups',
       description: 'List all calculation groups of a workspace, ordered by name.',
@@ -440,6 +445,7 @@ export const calculationGroupsCollectionApiDoc = {
     POST: {
       roles: ['USER'],
       permission: 'CALCULATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.calculationsGroups],
       summary: 'Create calculation group',
       params: WorkspaceIdParam,
@@ -456,6 +462,7 @@ export const calculationGroupsItemApiDoc = {
     PUT: {
       roles: ['USER'],
       permission: 'CALCULATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.calculationsGroups],
       summary: 'Update calculation group',
       params: CalculationGroupItemParams,
@@ -466,6 +473,7 @@ export const calculationGroupsItemApiDoc = {
     DELETE: {
       roles: ['USER'],
       permission: 'CALCULATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.calculationsGroups],
       summary: 'Delete calculation group',
       description: 'Deletes the group; its calculations are unassigned (group set to null).',
@@ -482,6 +490,7 @@ export const calculationGroupsAssignApiDoc = {
     POST: {
       roles: ['USER'],
       permission: 'CALCULATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.calculationsGroups],
       summary: 'Assign calculations to a group',
       description: 'Assigns the given calculations to a group, or removes their group assignment when groupId is null.',

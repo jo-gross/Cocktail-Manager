@@ -41,6 +41,7 @@ export const ratingsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'RATINGS_READ',
+      device: 'read',
       tags: [ApiTags.ratingsCore],
       summary: 'List ratings',
       description: 'List all ratings of a cocktail (newest first).',

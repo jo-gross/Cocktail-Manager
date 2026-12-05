@@ -19,8 +19,8 @@ export interface StoredDefault {
 let warnedInvalidStoredSnapshot = false;
 
 /**
- * Stored JSON → snapshot, read leniently (`readStoredSnapshot`): valid fields are kept, unreadable ones count as
- * unrestricted. Logged once per process, with the field names only.
+ * Stored JSON → snapshot, read leniently (`readStoredSnapshot`): valid fields are kept and unreadable ones use
+ * field-specific fallbacks. Logged once per process, with the field names only.
  */
 function readSnapshot(value: Prisma.JsonValue | undefined | null, columns?: { version: number; hash: string }): StoredSnapshot | null {
   if (value === undefined || value === null) return null;
@@ -29,7 +29,7 @@ function readSnapshot(value: Prisma.JsonValue | undefined | null, columns?: { ve
     warnedInvalidStoredSnapshot = true;
     const fields = stored ? stored.invalidFields.join(', ') : 'all';
     console.error(
-      `[entitlements] A stored entitlement snapshot has invalid fields (${fields}); they count as unrestricted until the control plane pushes a new snapshot.`,
+      `[entitlements] A stored entitlement snapshot has invalid fields (${fields}); fallback values apply until the control plane pushes a new snapshot.`,
     );
   }
   return stored;

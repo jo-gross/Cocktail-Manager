@@ -41,6 +41,9 @@ const isMenuSlide = (slide: SignageDisplaySlide) => slide.type === 'GUEST_MENU';
  * Rotates the slides. Image slides stay `slideDurationSeconds`; guest menu
  * slides stay until all their pages were shown (see GuestMenuSlide) and are
  * skipped while their menu cannot be shown.
+ *
+ * Images are `unoptimized`: the admin preview passes the slide image route, which needs the sign-in that the image
+ * optimizer does not forward; the public /signage page passes data URLs, which are never optimized anyway.
  */
 export function SignageSlideDisplay({
   slides,
@@ -113,7 +116,7 @@ export function SignageSlideDisplay({
                 slide.id === currentSlide?.id ? 'opacity-100' : 'opacity-0',
               )}
             >
-              <Image src={slide.content} alt="" fill className="scale-110 object-cover blur-2xl" />
+              <Image src={slide.content} alt="" fill unoptimized className="scale-110 object-cover blur-2xl" />
             </div>
           ))}
         </div>
@@ -130,7 +133,7 @@ export function SignageSlideDisplay({
             aria-hidden={slide.id !== currentSlide?.id}
           >
             <div className="relative h-full w-full">
-              <Image src={slide.content} alt={slide.id === currentSlide?.id ? resolvedAlt : ''} fill className="object-contain" />
+              <Image src={slide.content} alt={slide.id === currentSlide?.id ? resolvedAlt : ''} fill unoptimized className="object-contain" />
             </div>
           </div>
         ))}

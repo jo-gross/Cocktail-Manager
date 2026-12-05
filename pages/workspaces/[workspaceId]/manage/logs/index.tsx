@@ -4,8 +4,10 @@ import React, { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CocktailStatisticItemDto } from '@lib/schemas/statistics';
 import { alertService } from '@lib/alertService';
-import { FaSyncAlt, FaTrashAlt } from 'react-icons/fa';
+import { FaIdBadge, FaSyncAlt, FaTabletAlt, FaTrashAlt } from 'react-icons/fa';
 import { UserContext } from '@lib/context/UserContextProvider';
+import { ModalContext } from '@lib/context/ModalContextProvider';
+import { DeleteConfirmationModal } from '@components/modals/DeleteConfirmationModal';
 import ListSearchField from '../../../../../components/ListSearchField';
 import { NextPageWithPullToRefresh } from '../../../../../types/next';
 import { TimeRange, TimeRangePicker } from '@components/statistics/TimeRangePicker';
@@ -38,9 +40,10 @@ import type { SortDirection } from '@components/ui';
 
 const LogsPage: NextPageWithPullToRefresh = () => {
   const router = useRouter();
-  const { t } = useTranslation(['manage', 'common', 'nav', 'entity', 'errors']);
+  const { t } = useTranslation(['manage', 'common', 'nav', 'entity', 'errors', 'devices']);
   const { workspaceId } = router.query;
   const userContext = useContext(UserContext);
+  const modalContext = useContext(ModalContext);
 
   const getInitialTimeRange = useCallback((dayStartTimeParam?: string): TimeRange => {
     const now = new Date();
@@ -79,7 +82,6 @@ const LogsPage: NextPageWithPullToRefresh = () => {
   const [cocktailStatisticItems, setCocktailStatisticItems] = useState<CocktailStatisticItemDto[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta | null>(null);
   const [loading, setLoading] = useState(false);
-  const [itemDeleting, setItemDeleting] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
 
   const handleSort = useCallback(
@@ -100,7 +102,7 @@ const LogsPage: NextPageWithPullToRefresh = () => {
       case 'card':
         return item.cocktailCard?.name ?? '';
       case 'user':
-        return item.user?.name ?? '';
+        return item.profile?.name ?? item.user?.name ?? item.device?.name ?? '';
       default:
         return null;
     }
@@ -143,6 +145,29 @@ const LogsPage: NextPageWithPullToRefresh = () => {
   const handlePageChange = async (newPage: number) => {
     setCurrentPage(newPage);
   };
+
+  const bookingName = (item: CocktailStatisticItemDto) => item.cocktail?.name || t('entity:deletedCocktail');
+
+  // Asks first, like "Heutige Buchungen" on a bar device (components/devices/OwnBookingsModal.tsx).
+  const confirmDelete = (item: CocktailStatisticItemDto) =>
+    modalContext.openModal(
+      <DeleteConfirmationModal
+        spelling="DELETE"
+        entityName={`${bookingName(item)} (${formatDateTime(new Date(item.date))})`}
+        onApprove={async () => {
+          if (!workspaceId) return;
+          try {
+            await deleteStatisticLog(workspaceId, item.id);
+            alertService.success(t('entity:logDeleted'));
+          } catch (error) {
+            console.error('LogsPage -> deleteLogItem', error);
+            alertApiV1Error(error, t('errors:deleteLog'));
+          }
+          // Also after a failure (e.g. deleted elsewhere meanwhile): the list shows what the bar has now.
+          loadLogs();
+        }}
+      />,
+    );
 
   return (
     <ManageEntityLayout
@@ -198,31 +223,35 @@ const LogsPage: NextPageWithPullToRefresh = () => {
                         <TableCell>{formatDateTime(new Date(item.date))}</TableCell>
                         <TableCell>{item.cocktail?.name || t('entity:deletedCocktail')}</TableCell>
                         <TableCell>{item.cocktailCard?.name || '-'}</TableCell>
-                        <TableCell>{item.user?.name || '-'}</TableCell>
+                        <TableCell>
+                          {item.profile ? (
+                            // Bookings of an operator while the bar attributes profiles: the profile on its device.
+                            <span className="inline-flex flex-wrap items-center gap-1">
+                              <FaIdBadge aria-hidden className="shrink-0 text-base-content/60" />
+                              {item.profile.name}
+                              {item.device ? <span className="text-xs text-base-content/60">· {item.device.name}</span> : null}
+                            </span>
+                          ) : item.device ? (
+                            // Bookings of a bar device carry the device instead of a person.
+                            <span className="inline-flex items-center gap-1" title={t('devices:mode.label')}>
+                              <FaTabletAlt aria-hidden className="shrink-0 text-base-content/60" />
+                              {item.device.name}
+                            </span>
+                          ) : (
+                            item.user?.name || '-'
+                          )}
+                        </TableCell>
                         <TableCell className={'flex items-center justify-end space-x-2'}>
                           <Button
                             type="button"
                             disabled={!userContext.isUserPermitted('MANAGER')}
                             variant="error"
                             size="sm"
-                            shape={itemDeleting[item.id] ? 'default' : 'square'}
-                            onClick={async () => {
-                              if (!workspaceId) return;
-                              setItemDeleting({ ...itemDeleting, [item.id]: true });
-                              try {
-                                await deleteStatisticLog(workspaceId, item.id);
-                                alertService.success(t('entity:logDeleted'));
-                                loadLogs();
-                              } catch (error) {
-                                console.error('LogsPage -> deleteLogItem', error);
-                                alertApiV1Error(error, t('errors:deleteLog'));
-                              } finally {
-                                setItemDeleting({ ...itemDeleting, [item.id]: false });
-                              }
-                            }}
+                            shape="square"
+                            aria-label={t('devices:bookings.delete', { name: bookingName(item), time: formatDateTime(new Date(item.date)) })}
+                            onClick={() => confirmDelete(item)}
                           >
-                            <FaTrashAlt />
-                            {itemDeleting[item.id] ? <UiLoading size="sm" /> : null}
+                            <FaTrashAlt aria-hidden />
                           </Button>
                         </TableCell>
                       </TableRow>

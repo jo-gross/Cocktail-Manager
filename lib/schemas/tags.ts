@@ -21,6 +21,7 @@ export const tagsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'manage',
       tags: [ApiTags.tagsCore],
       summary: 'List tags',
       description: 'List all distinct tags used across cocktails and ingredients of a workspace.',
@@ -133,6 +134,7 @@ export const tagCategoriesCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'TAGS_READ',
+      device: 'manage',
       tags: [ApiTags.tagsMetadata],
       summary: 'List tag categories',
       description: 'List the tag categories of a workspace, ordered by `order`.',
@@ -142,6 +144,7 @@ export const tagCategoriesCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'TAGS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.tagsMetadata],
       summary: 'Create tag category',
       params: WorkspaceIdParam,
@@ -151,6 +154,7 @@ export const tagCategoriesCollectionApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'TAGS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.tagsMetadata],
       summary: 'Bulk upsert tag categories',
       description: 'Creates or updates the given categories (e.g. after reordering) and returns the full list.',
@@ -168,6 +172,7 @@ export const tagCategoriesItemApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'TAGS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.tagsMetadata],
       summary: 'Update tag category',
       params: TagCategoryItemParams,
@@ -178,6 +183,7 @@ export const tagCategoriesItemApiDoc = {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'TAGS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.tagsMetadata],
       summary: 'Delete tag category',
       description: 'Deletes the category; assigned tag definitions keep existing without a category.',
@@ -194,6 +200,7 @@ export const tagCategoriesDefaultsApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'TAGS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.tagsMetadata],
       summary: 'Create default tag categories',
       description: 'Creates the default categories (Flavor, Spirit, Style, Properties, Season) that do not exist yet and returns the full list.',
@@ -209,6 +216,7 @@ export const tagDefinitionsApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'TAGS_READ',
+      device: 'manage',
       tags: [ApiTags.tagsMetadata],
       summary: 'List tag definitions',
       description:
@@ -219,6 +227,7 @@ export const tagDefinitionsApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'TAGS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.tagsMetadata],
       summary: 'Bulk upsert tag definitions',
       description: 'Creates or updates tag definitions keyed by tag and returns the full list.',

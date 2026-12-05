@@ -225,7 +225,10 @@ export function ManageColumn(props: ManageColumnProps) {
   const canDuplicate =
     (props.entity === 'cocktails' || props.entity === 'ingredients' || props.entity === 'glasses' || props.entity === 'garnishes') &&
     userContext.isUserPermitted(Role.MANAGER);
-  const hasExportActions = Boolean(props.onExportJson || props.onExportPdf);
+  // Exports need a personal sign-in: bar devices (also with a MANAGER operator) do not reach them.
+  const onExportJson = userContext.device ? undefined : props.onExportJson;
+  const onExportPdf = userContext.device ? undefined : props.onExportPdf;
+  const hasExportActions = Boolean(onExportJson || onExportPdf);
   const _hasCustomActions = Boolean(props.customActions && props.customActions.length > 0);
   const hasDuplicateOrExportActions = canDuplicate || hasExportActions;
 
@@ -275,14 +278,14 @@ export function ManageColumn(props: ManageColumnProps) {
                 </li>
               ))}
               {hasDuplicateOrExportActions && <Divider size="sm" className="my-1" />}
-              {props.onExportJson && (
+              {onExportJson && (
                 <li>
                   <button
                     type="button"
                     className="flex items-center gap-2"
                     onClick={() => {
                       setIsDropdownOpen(false);
-                      props.onExportJson?.(props.id);
+                      onExportJson(props.id);
                     }}
                     disabled={props.exportingJson}
                   >
@@ -291,14 +294,14 @@ export function ManageColumn(props: ManageColumnProps) {
                   </button>
                 </li>
               )}
-              {props.onExportPdf && (
+              {onExportPdf && (
                 <li>
                   <button
                     type="button"
                     className="flex items-center gap-2"
                     onClick={() => {
                       setIsDropdownOpen(false);
-                      props.onExportPdf?.(props.id);
+                      onExportPdf(props.id);
                     }}
                     disabled={props.exportingPdf}
                   >
@@ -323,36 +326,41 @@ export function ManageColumn(props: ManageColumnProps) {
                   </button>
                 </li>
               )}
-              <Divider size="sm" className="my-1" />
-              <li>
-                <button
-                  type="button"
-                  className="flex items-center gap-2"
-                  onClick={() => {
-                    setIsDropdownOpen(false);
-                    modalContext.openModal(
-                      <AuditLogHistoryModal
-                        entityType={
-                          props.entity === 'cocktails'
-                            ? 'CocktailRecipe'
-                            : props.entity === 'ingredients'
-                              ? 'Ingredient'
-                              : props.entity === 'glasses'
-                                ? 'Glass'
-                                : props.entity === 'garnishes'
-                                  ? 'Garnish'
-                                  : 'CocktailCalculation'
-                        }
-                        entityId={props.id}
-                        entityName={props.name}
-                      />,
-                    );
-                  }}
-                >
-                  <FaHistory />
-                  {t('common:showHistory')}
-                </button>
-              </li>
+              {/* The history reads the audit log: a personal sign-in only (never on bar devices). */}
+              {userContext.device ? null : (
+                <>
+                  <Divider size="sm" className="my-1" />
+                  <li>
+                    <button
+                      type="button"
+                      className="flex items-center gap-2"
+                      onClick={() => {
+                        setIsDropdownOpen(false);
+                        modalContext.openModal(
+                          <AuditLogHistoryModal
+                            entityType={
+                              props.entity === 'cocktails'
+                                ? 'CocktailRecipe'
+                                : props.entity === 'ingredients'
+                                  ? 'Ingredient'
+                                  : props.entity === 'glasses'
+                                    ? 'Glass'
+                                    : props.entity === 'garnishes'
+                                      ? 'Garnish'
+                                      : 'CocktailCalculation'
+                            }
+                            entityId={props.id}
+                            entityName={props.name}
+                          />,
+                        );
+                      }}
+                    >
+                      <FaHistory />
+                      {t('common:showHistory')}
+                    </button>
+                  </li>
+                </>
+              )}
               {canDelete && <Divider size="sm" className="my-1" />}
               {canDelete && (
                 <li>
@@ -379,8 +387,16 @@ export function ManageColumn(props: ManageColumnProps) {
   return (
     <td>
       <div className={'flex items-center justify-end'}>
-        <Button ref={buttonRef} type="button" variant="ghost" size="sm" onClick={handleToggleDropdown}>
-          <FaEllipsisV />
+        <Button
+          ref={buttonRef}
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={handleToggleDropdown}
+          aria-label={t('common:moreActionsFor', { name: props.name })}
+          aria-expanded={isDropdownOpen}
+        >
+          <FaEllipsisV aria-hidden />
         </Button>
         {dropdownMenu}
       </div>

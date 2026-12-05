@@ -47,10 +47,12 @@ export function defineApiHandlers<D extends ApiDoc>(doc: D, handlers: Handlers<D
         return validated(req, res, MASTER_USER, noWorkspace);
       };
     } else {
-      // sessionOnly ops reject API keys (workspace + instance master) — session-member auth only.
+      // sessionOnly ops reject API keys (workspace + instance master) — session-member auth only. Bar devices are
+      // accepted only by operations with a `device` tier.
+      const options = { device: spec.device };
       methodMap[method as unknown as HTTPMethod] = spec.sessionOnly
-        ? withWorkspaceSession(spec.roles, validated)
-        : withWorkspacePermission(spec.roles, spec.permission, validated);
+        ? withWorkspaceSession(spec.roles, validated, options)
+        : withWorkspacePermission(spec.roles, spec.permission, validated, options);
     }
   }
 

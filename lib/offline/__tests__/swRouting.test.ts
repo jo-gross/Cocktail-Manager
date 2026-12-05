@@ -25,11 +25,25 @@ describe('classifySwRequest', () => {
 
   it('keeps live data and guest menus out of every cache', () => {
     expect(classify('/api/v1/workspaces/ws1/queue')).toBe('network-only');
+    expect(classify('/api/v1/workspaces/ws1/queue/targets')).toBe('network-only');
     expect(classify('/api/v1/workspaces/ws1/cocktails/c1/ratings')).toBe('network-only');
     expect(classify('/m/my-bar/menu')).toBe('network-only');
     expect(classify('/api/public/menus/my-bar/menu')).toBe('network-only');
     expect(classify('/_next/data/build123/m/my-bar/menu.json')).toBe('network-only');
     expect(classify('/api/public/images/my-bar/cocktail/c1')).toBe('network-only');
+  });
+
+  it('never keeps the device pairing page (older QR codes carry the code in the query)', () => {
+    expect(classify('/geraet', { mode: 'navigate' })).toBe('network-only');
+    expect(classify('/geraet?code=K7Q2-M9XD', { mode: 'navigate' })).toBe('network-only');
+    expect(classify('/geraet/other', { mode: 'navigate' })).toBe('page');
+    expect(classify('/geraet', { sameOrigin: false, origin: 'https://other.example.com', mode: 'navigate' })).toBe('page');
+  });
+
+  it('leaves the live event stream to the browser (never intercepted)', () => {
+    expect(classify('/api/v1/workspaces/ws1/events')).toBe('bypass');
+    expect(classify('/api/v1/workspaces/ws1/events?x=1')).toBe('bypass');
+    expect(classify('/api/v1/workspaces/ws1/events/other')).toBe('api');
   });
 
   it('never caches auth flows but keeps the session lookup available offline', () => {

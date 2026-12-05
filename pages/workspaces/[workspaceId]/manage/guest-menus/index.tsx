@@ -20,7 +20,7 @@ import { alertService } from '@lib/alertService';
 import { alertApiV1Error } from '@lib/network/apiV1';
 import { deleteGuestMenu, duplicateGuestMenu, getGuestMenuQrUrl, getGuestMenus, reorderGuestMenus, updateGuestMenu } from '@lib/network/guestMenus';
 import { fetchWorkspaceSettingsSafe } from '@lib/network/workspaces';
-import { getWorkspaceTimezone } from '@lib/workspace/workspaceLocaleSettings';
+import { getWorkspaceTimezone, type RawWorkspaceSettings } from '@lib/workspace/workspaceLocaleSettings';
 import { useWindowOrigin } from '@lib/navigation/useWindowOrigin';
 import type { GuestMenuSummaryDto, GuestMenuUpdateInput } from '@lib/schemas/guestMenus';
 
@@ -35,7 +35,7 @@ async function copy(text: string, message: string) {
 
 function GuestMenusPage() {
   const router = useRouter();
-  const { t, i18n } = useTranslation(['guestMenu', 'nav']);
+  const { t, i18n } = useTranslation(['guestMenu', 'nav', 'common']);
   const workspaceId = router.query.workspaceId as string | undefined;
   const userContext = useContext(UserContext);
   const modalContext = useContext(ModalContext);
@@ -57,12 +57,16 @@ function GuestMenusPage() {
   }, [workspaceId, t]);
 
   useEffect(load, [load]);
+  const deviceSettings = userContext.device?.workspace.settings;
   useEffect(() => {
-    fetchWorkspaceSettingsSafe(workspaceId, (settings) => {
+    const apply = (settings: RawWorkspaceSettings) => {
       setTimezone(getWorkspaceTimezone(settings));
       setDayStartTime(settings.statisticDayStartTime ?? null);
-    });
-  }, [workspaceId]);
+    };
+    // A device (with a MANAGER operator) reads the settings of its bar with its configuration (it may not read GET /settings).
+    if (deviceSettings) apply(deviceSettings);
+    else fetchWorkspaceSettingsSafe(workspaceId, apply);
+  }, [workspaceId, deviceSettings]);
 
   const publicSlug = userContext.workspace?.publicSlug ?? null;
   const barPath = `/m/${encodeURIComponent(publicSlug ?? workspaceId ?? '')}`;
@@ -301,7 +305,7 @@ function GuestMenusPage() {
                       </Button>
                     </Link>
                     <Dropdown align="end">
-                      <Button type="button" size="sm" variant="ghost" shape="square" aria-label={t('guestMenu:list.more')}>
+                      <Button type="button" size="sm" variant="ghost" shape="square" aria-label={t('common:moreActionsFor', { name: menu.name })}>
                         <FaEllipsisV />
                       </Button>
                       <DropdownContent className="w-60">

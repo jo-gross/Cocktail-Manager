@@ -11,7 +11,9 @@ Content (German primary, English translations for all glasses, garnishes, ingred
   confirmed on all ingredients
 - 2 cards: **Classics** (Highballs, Sours, Stirred) and **Summer Specials** (Spritz & Highballs, Zero Proof); card and
   group names are English bar terms because cards have no translations
-- tag definitions (flavor, spirit, style, properties, season) matching the `BASE` tag categories
+- tag definitions (flavor, spirit, style, properties, season) matching the `BASE` tag categories; the tags are
+  language-neutral keys (`fresh`) with a label per language, and a demo renames them to the label in the visitor's
+  language (`frisch`, see `localizeTemplateTags`), since staff screens show tags as stored
 - guest menu "Cocktailkarte" (`/m/{workspaceId}`, slug `cocktails`): Speakeasy design, source card Classics plus a
   manual summer section; stays enabled, published and default after cloning (`keepGuestMenuState`)
 - signage: a landscape guest menu slide

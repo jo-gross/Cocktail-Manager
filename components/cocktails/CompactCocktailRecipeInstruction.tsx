@@ -10,7 +10,8 @@ import StarsComponent from '../StarsComponent';
 import type { RatingDto } from '@lib/schemas/ratings';
 import { Badge, Skeleton } from '@components/ui';
 import { isCocktailUnavailable } from '@lib/cocktails/availability';
-import '../../lib/NumberUtils';
+import { numberLocale } from '../../lib/NumberUtils';
+import { GLASS_IMAGE_TILE_CLASS } from '@components/DefaultGlassIcon';
 
 interface CompactCocktailRecipeInstructionProps {
   cocktailRecipe: CocktailDto;
@@ -57,8 +58,9 @@ export function CompactCocktailRecipeInstruction(props: CompactCocktailRecipeIns
   const workspaceId = router.query.workspaceId as string;
 
   return (
-    <div className={'grid grid-cols-4 gap-1'}>
-      <div className={`${props.showPrice ? 'col-span-2' : 'col-span-3'} text-xl font-bold`}>
+    // Price and glass columns take their content's width, so the price stays on one line next to the glass.
+    <div className={'grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] gap-1'}>
+      <div className={`${props.showPrice ? 'col-span-2' : 'col-span-3'} min-w-0 text-xl font-bold break-words hyphens-auto`}>
         {props.cocktailRecipe.name == '' ? '<Name>' : props.cocktailRecipe.name}
         {isCocktailUnavailable(props.cocktailRecipe.unavailableUntil) ? (
           <Badge variant="error" size="sm" className="ml-2 align-middle" title={t('cocktail:unavailableTodayTip')}>
@@ -67,9 +69,9 @@ export function CompactCocktailRecipeInstruction(props: CompactCocktailRecipeIns
         ) : null}
       </div>
       {props.showPrice == true ? (
-        <div className={'col-span-1 text-right text-xl font-bold'}>
+        <div className={'col-span-1 text-right text-xl font-bold whitespace-nowrap'}>
           {(props.specialPrice ?? props.cocktailRecipe.price) != undefined
-            ? `${(props.specialPrice ?? props.cocktailRecipe.price)!.formatPriceEfficent()} €`
+            ? `${(props.specialPrice ?? props.cocktailRecipe.price)!.formatPriceEfficent()}\u00a0€`
             : ''}
         </div>
       ) : (
@@ -78,7 +80,7 @@ export function CompactCocktailRecipeInstruction(props: CompactCocktailRecipeIns
       {props.cocktailRecipe.glass && props.cocktailRecipe.glass.hasImage && (
         <div className={`${props.showRating ? 'row-span-3' : 'row-span-2'} flex h-full items-center justify-center`}>
           <ImageWithSkeleton
-            className="h-16 w-fit object-contain"
+            className={`h-16 w-fit rounded-lg object-contain p-1 ${GLASS_IMAGE_TILE_CLASS}`}
             skeletonClassName="h-16 w-12 rounded-lg"
             src={`/api/v1/workspaces/${workspaceId}/glasses/${props.cocktailRecipe.glass?.id}/image`}
             alt={props.cocktailRecipe.glass?.name ?? t('cocktail:cocktailGlassAlt')}
@@ -112,7 +114,7 @@ export function CompactCocktailRecipeInstruction(props: CompactCocktailRecipeIns
                   {(props.showRating.ratings.length > 0
                     ? props.showRating.ratings.reduce((acc, rating) => acc + rating.rating, 0) / props.showRating.ratings.length
                     : 0
-                  ).toLocaleString(undefined, {
+                  ).toLocaleString(numberLocale(), {
                     minimumFractionDigits: 1,
                     maximumFractionDigits: 1,
                   })}
@@ -154,7 +156,7 @@ export function CompactCocktailRecipeInstruction(props: CompactCocktailRecipeIns
                     >
                       <div className={'flex flex-row gap-1'}>
                         <div>
-                          {stepIngredient.amount?.toLocaleString(undefined, {
+                          {stepIngredient.amount?.toLocaleString(numberLocale(), {
                             minimumFractionDigits: 0,
                             maximumFractionDigits: 2,
                           }) ?? ''}

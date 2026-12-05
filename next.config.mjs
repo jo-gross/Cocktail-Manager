@@ -21,14 +21,27 @@ const nextConfig = {
       { key: 'X-Content-Type-Options', value: 'nosniff' },
       { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
     ];
-    // App and API must not be framed by other sites (clickjacking). Public guest
-    // menus (/m/*) and signage set their own frame policy and stay embeddable.
-    const noForeignFraming = [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }];
+    // No other site may frame the app (clickjacking): the default for every route. Only what is meant to be embedded
+    // elsewhere stays framable: public guest menus (/m/*, bars put them on their website; the page sends
+    // `frame-ancestors *` itself) and the monitor view (/signage, shown by signage players, often in a frame).
+    // Responses that set their own Content-Security-Policy (images, the menu print preview) replace this one and keep
+    // X-Frame-Options.
+    const noForeignFraming = [
+      { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+    ];
     return [
       { source: '/:path*', headers: base },
       { source: '/', headers: noForeignFraming },
-      { source: '/workspaces/:path*', headers: noForeignFraming },
-      { source: '/api/:path*', headers: noForeignFraming },
+      { source: '/:path((?!m/|signage(?:/|$)).+)', headers: noForeignFraming },
+      // Device pairing: older QR codes carry the code in the query; keep it out of `Referer` headers and caches.
+      {
+        source: '/geraet',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'no-store' },
+        ],
+      },
     ];
   },
   env: {

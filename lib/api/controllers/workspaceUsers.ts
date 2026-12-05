@@ -14,6 +14,8 @@ import prisma from '../../../prisma/prisma';
 import { ApiError } from '@lib/http/ApiError';
 import { runTx, type Tx } from '@lib/db/tx';
 import { createLog } from '@lib/auditLog';
+import { actorUserId } from '@lib/http/requestAuth';
+import { archiveMemberProfile, notifyMemberProfileDevices } from '@lib/profiles/lifecycle';
 import { toWorkspaceUserDto } from '@lib/api/dto/workspaceUsers';
 import type { WorkspaceUserDto, WorkspaceUserUpdateInput } from '@lib/schemas/workspaceUsers';
 
@@ -81,6 +83,8 @@ export async function updateWorkspaceUser(
     });
     if (existing.role !== input.role) {
       await createLog(tx, workspace.id, actor.user.id, 'WorkspaceUser', userId, 'UPDATE', { userId, role: existing.role }, { userId, role: input.role });
+      // The member's operator on a bar device acts with the new role from its next request; its devices reload it now.
+      await notifyMemberProfileDevices(tx, workspace.id, userId);
     }
     return result;
   });
@@ -110,6 +114,7 @@ export async function deleteWorkspaceUser(workspace: Workspace, actor: Membershi
       where: { workspaceId_userId: { userId, workspaceId: workspace.id } },
     });
     await createLog(tx, workspace.id, actor.user.id, 'WorkspaceUser', userId, 'DELETE', { userId, role: existing.role }, null);
+    await archiveMemberProfile(tx, workspace.id, userId, { userId: actorUserId(actor.user.id), deviceId: null }, 'member removed', new Date());
   });
 
   return { count: 1 };

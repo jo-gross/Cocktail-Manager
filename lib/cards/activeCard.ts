@@ -132,6 +132,16 @@ export function getNextBarDayStart(now: Date, options: BarDayOptions = {}): Date
   return zonedTimeToUtc(addDaysToDateKey(date, 1), parseDayStartMinutes(options.dayStartTime), options.timezone);
 }
 
+/** The current bar day as `[start, end)` instants (e.g. a device's own bookings of today). */
+export function getBarDayRange(now: Date, options: BarDayOptions = {}): { start: Date; end: Date } {
+  const { date } = getBarDayNow(now, options.timezone, options.dayStartTime);
+  const startMinutes = parseDayStartMinutes(options.dayStartTime);
+  return {
+    start: zonedTimeToUtc(date, startMinutes, options.timezone),
+    end: zonedTimeToUtc(addDaysToDateKey(date, 1), startMinutes, options.timezone),
+  };
+}
+
 /** Card dates are stored as UTC midnight, so compare on the UTC date part. */
 export function getCardDateKey(date: Date | string): string {
   return new Date(date).toISOString().split('T')[0];

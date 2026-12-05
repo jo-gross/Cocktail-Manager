@@ -4,11 +4,14 @@ import { FaCheck } from 'react-icons/fa';
 import React, { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ModalContext } from '@lib/context/ModalContextProvider';
+import { UserContext } from '@lib/context/UserContextProvider';
+import { deviceCapabilities } from '@lib/devices/clientMode';
 import AddCocktailToQueueModal from './modals/AddCocktailToQueueModal';
 import SelectSpecifyCocktailForStatisticModal from './modals/SelectSpecifyCocktailForStatisticModal';
 import { useOffline } from '@lib/context/OfflineContextProvider';
 import { Button, Loading, Tooltip } from '@components/ui';
 import { tourTarget } from '@lib/tours/targets';
+import { useQueueTarget } from '@components/queue/useQueueTarget';
 
 interface StatisticActionsProps {
   workspaceId: string;
@@ -41,14 +44,20 @@ export default function StatisticActions({
   const [submittingStatistic, setSubmittingStatistic] = useState(false);
 
   const modalContext = useContext(ModalContext);
+  const userContext = useContext(UserContext);
   const { isOnline, isOfflineMode } = useOffline();
 
   const isOffline = !isOnline || isOfflineMode;
   const offlineTip = isOffline ? t('common:offlineUnavailable') : undefined;
+  // A bar device offers what its access allows: queueing from `ORDER`, booking from `BAR`.
+  const { canQueue, canWorkQueue } = userContext.device ? deviceCapabilities(userContext.device.device.access) : { canQueue: true, canWorkQueue: true };
+  // The quick add goes where the "Für" choice of this browser says (the add dialog and the order view set it).
+  const queueTarget = useQueueTarget(workspaceId, { enabled: canQueue && !isOffline });
+  if (!canQueue) return null;
 
   return (
     <div className="@container">
-      <div className="grid grid-cols-2 gap-2 @md:grid-cols-3">
+      <div className={`grid grid-cols-2 gap-2 ${canWorkQueue ? '@md:grid-cols-3' : ''}`}>
         <Tooltip tip={offlineTip} className="w-full">
           <Button
             variant="outline"
@@ -59,6 +68,7 @@ export default function StatisticActions({
               addCocktailToQueue({
                 workspaceId: workspaceId,
                 cocktailId: cocktailId,
+                target: queueTarget.fields,
                 setSubmitting: setSubmittingQueue,
               })
             }
@@ -94,42 +104,44 @@ export default function StatisticActions({
           </Button>
         </Tooltip>
 
-        <Tooltip tip={offlineTip} className="col-span-2 w-full @md:col-span-1">
-          <Button
-            variant="outline"
-            className="w-full border-primary text-primary hover:bg-primary/10"
-            type="button"
-            onClick={() =>
-              addCocktailToStatistic({
-                workspaceId: workspaceId,
-                cocktailId: cocktailId,
-                cardId: cardId,
-                actionSource: actionSource,
-                notes: notes,
-                setSubmitting: setSubmittingStatistic,
-                onSuccess: () => onMarkedAsDone?.(),
-                onNotDecidableError: (options) => {
-                  modalContext.openModal(
-                    <SelectSpecifyCocktailForStatisticModal
-                      workspaceId={workspaceId}
-                      cocktailId={cocktailId}
-                      cardId={cardId}
-                      actionSource={actionSource}
-                      cocktailName={cocktailName}
-                      options={options}
-                      onMarkedAsDone={onMarkedAsDone}
-                    />,
-                  );
-                },
-              })
-            }
-            disabled={submittingStatistic || disabled?.markAsDone || isOffline}
-          >
-            <FaCheck />
-            {t('cocktail:markedDone')}
-            {submittingStatistic ? <Loading size="sm" /> : null}
-          </Button>
-        </Tooltip>
+        {canWorkQueue ? (
+          <Tooltip tip={offlineTip} className="col-span-2 w-full @md:col-span-1">
+            <Button
+              variant="outline"
+              className="w-full border-primary text-primary hover:bg-primary/10"
+              type="button"
+              onClick={() =>
+                addCocktailToStatistic({
+                  workspaceId: workspaceId,
+                  cocktailId: cocktailId,
+                  cardId: cardId,
+                  actionSource: actionSource,
+                  notes: notes,
+                  setSubmitting: setSubmittingStatistic,
+                  onSuccess: () => onMarkedAsDone?.(),
+                  onNotDecidableError: (options) => {
+                    modalContext.openModal(
+                      <SelectSpecifyCocktailForStatisticModal
+                        workspaceId={workspaceId}
+                        cocktailId={cocktailId}
+                        cardId={cardId}
+                        actionSource={actionSource}
+                        cocktailName={cocktailName}
+                        options={options}
+                        onMarkedAsDone={onMarkedAsDone}
+                      />,
+                    );
+                  },
+                })
+              }
+              disabled={submittingStatistic || disabled?.markAsDone || isOffline}
+            >
+              <FaCheck />
+              {t('cocktail:markedDone')}
+              {submittingStatistic ? <Loading size="sm" /> : null}
+            </Button>
+          </Tooltip>
+        ) : null}
       </div>
     </div>
   );

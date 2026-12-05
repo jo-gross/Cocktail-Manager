@@ -14,8 +14,9 @@ import { deleteUnit, deleteUnitConversion, fetchUnitConversions, fetchUnits } fr
 import type { UnitConversionDto, UnitDto } from '@lib/schemas/units';
 import { EntityTranslationCells, EntityTranslationHeaderCells, useLabelLocales } from './EntityTranslationLabels';
 import { SettingsSection } from './SettingsSection';
+import { numberLocale } from '@lib/NumberUtils';
 
-const formatFactor = (value: number) => value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const formatFactor = (value: number) => value.toLocaleString(numberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Units and the conversions between them (manual + auto-generated). */
 export function UnitsSection({ workspaceId }: { workspaceId: string }) {

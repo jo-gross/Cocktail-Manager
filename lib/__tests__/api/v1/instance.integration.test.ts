@@ -22,6 +22,7 @@ import { encodeWorkspaceCursor } from '@lib/instance/cursor';
 import { bearerToken, sessionCookie } from '@test/helpers/authFixtures';
 import { findUserByRole, seedApiKey, seedCocktail, seedGlass, seedWorkspace, type SeededWorkspace } from '@test/helpers/dbFixtures';
 import { callAs, dataOf, errorCodeOf, roleUser } from '@test/helpers/scenario';
+import { seedDevice } from '@test/helpers/devices';
 import type { HandlerResult } from '@test/helpers/invokeHandler';
 
 type Page = { data: InstanceWorkspaceSummaryDto[]; pagination: { nextCursor: string | null } };
@@ -61,6 +62,11 @@ async function seedUsage(seeded: SeededWorkspace) {
   await prisma.workspaceApiKey.update({ where: { id: revoked.recordId }, data: { revoked: true } });
   const expired = await seedApiKey(workspaceId, owner.user.id, ['COCKTAILS_READ'], 'expired');
   await prisma.workspaceApiKey.update({ where: { id: expired.recordId }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+  // Bar devices: only active ones count (neither revoked nor expired).
+  await seedDevice(workspaceId, { name: 'Tresen' });
+  await seedDevice(workspaceId, { name: 'Kasse' });
+  await seedDevice(workspaceId, { name: 'Revoked', revokedAt: new Date() });
+  await seedDevice(workspaceId, { name: 'Expired', pairedAt: new Date(Date.now() - 100 * 86_400_000), expiresAt: new Date(Date.now() - 60_000) });
 }
 
 describe('GET /api/v1/instance', () => {
@@ -170,7 +176,7 @@ describe('GET /api/v1/instance/workspaces', () => {
       owner: { id: findUserByRole(seeded, 'OWNER').user.id, email: 'owner@usage.test', name: 'Olga Owner' },
       memberCount: 2,
       lastActivityAt: lastOpened.toISOString(),
-      usage: { cocktails: 2, members: 2, calculations: 1, guestMenusPublished: 1, signageScreens: 2, apiKeys: 1 },
+      usage: { cocktails: 2, members: 2, calculations: 1, guestMenusPublished: 1, signageScreens: 2, apiKeys: 1, devices: 2 },
       entitlement: null,
     });
     expect(Date.parse(usageBar.createdAt!)).not.toBeNaN();
@@ -181,7 +187,7 @@ describe('GET /api/v1/instance/workspaces', () => {
       owner: null,
       memberCount: 0,
       lastActivityAt: null,
-      usage: { cocktails: 0, members: 0, calculations: 0, guestMenusPublished: 0, signageScreens: 0, apiKeys: 0 },
+      usage: { cocktails: 0, members: 0, calculations: 0, guestMenusPublished: 0, signageScreens: 0, apiKeys: 0, devices: 0 },
     });
   });
 
@@ -340,7 +346,7 @@ describe('GET /api/v1/instance/workspaces/{id}', () => {
       owner: { email: 'owner@detail.test' },
       memberCount: 3,
       template: null,
-      usage: { cocktails: 2, members: 3, calculations: 1, guestMenusPublished: 1, signageScreens: 2, apiKeys: 1 },
+      usage: { cocktails: 2, members: 3, calculations: 1, guestMenusPublished: 1, signageScreens: 2, apiKeys: 1, devices: 2 },
       entitlement: null,
     });
     expect(detail.pendingJoinRequests).toEqual([{ userId: applicant.id, email: 'applicant@detail.test', name: 'Anna', createdAt: expect.any(String) }]);

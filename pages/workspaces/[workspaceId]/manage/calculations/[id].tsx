@@ -25,7 +25,8 @@ import { formatDate } from '@lib/DateUtils';
 import { createCalculation, getCalculation, updateCalculation } from '@lib/network/calculations';
 import { alertApiV1Error, apiV1Fetch } from '@lib/network/apiV1';
 import { CREATE_ENTITY_ID } from '@lib/forms/useEntityEditor';
-import '../../../../../lib/NumberUtils';
+import { numberLocale } from '../../../../../lib/NumberUtils';
+import { buildCsv, downloadCsv, type CsvCell } from '@lib/csvExport';
 import { isFormDirty } from '@lib/forms/formDirty';
 import { navigationGuards } from '@lib/navigation/navigationGuards';
 import {
@@ -89,7 +90,7 @@ function toCalculationSnapshot(name: string, showSalesStuff: boolean, items: Coc
 }
 
 export default function CalculationPage() {
-  const { t } = useTranslation(['manage', 'common', 'cocktail', 'nav', 'errors', 'entity']);
+  const { t, i18n } = useTranslation(['manage', 'common', 'cocktail', 'nav', 'errors', 'entity']);
   const modalContext = useContext(ModalContext);
   const userContext = useContext(UserContext);
 
@@ -427,34 +428,24 @@ export default function CalculationPage() {
   );
 
   const handleCSVExport = useCallback(() => {
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      `${t('entity:auditHeader.checked')},${t('common:name')},${t('manage:calculations.plannedAmount')},${t('entity:auditHeader.unit')}\n` +
-      _.chain(ingredientCalculationItems)
+    const rows: CsvCell[][] = [
+      [t('entity:auditHeader.checked'), t('common:name'), t('manage:calculations.plannedAmount'), t('entity:auditHeader.unit')],
+      ..._.chain(ingredientCalculationItems)
         .groupBy('ingredient.id')
         .sortBy((group) => group[0].ingredient.name)
-        .map(
-          (items, _key) =>
-            `${ingredientShoppingUnits.find((ingredient) => ingredient.ingredientId == items[0].ingredient.id)?.checked ? 'true' : 'false'},${items[0].ingredient.name},${calculateTotalIngredientAmount(
-              items,
-            ).toLocaleString(undefined, {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            })},${userContext.getTranslation(
-              units.find((unit) => unit.id == ingredientShoppingUnits.find((ingredient) => ingredient.ingredientId == items[0].ingredient.id)?.unitId)?.name ??
-                'N/A',
-            )}`,
-        )
-        .value()
-        .join('\n');
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'cocktail-calculation.csv');
-    document.body.appendChild(link);
-    link.click();
-  }, [calculateTotalIngredientAmount, ingredientCalculationItems, ingredientShoppingUnits, t, units, userContext]);
+        .map((items): CsvCell[] => {
+          const shoppingUnit = ingredientShoppingUnits.find((ingredient) => ingredient.ingredientId == items[0].ingredient.id);
+          return [
+            shoppingUnit?.checked ?? false,
+            items[0].ingredient.name,
+            calculateTotalIngredientAmount(items),
+            userContext.getTranslation(units.find((unit) => unit.id == shoppingUnit?.unitId)?.name ?? 'N/A'),
+          ];
+        })
+        .value(),
+    ];
+    downloadCsv(buildCsv(rows, { locale: i18n.language }), 'cocktail-calculation.csv');
+  }, [calculateTotalIngredientAmount, i18n.language, ingredientCalculationItems, ingredientShoppingUnits, t, units, userContext]);
 
   return (
     <ManageEntityLayout
@@ -818,7 +809,7 @@ export default function CalculationPage() {
                           {cocktailCalculationItems
                             .map((cocktail) => cocktail.plannedAmount)
                             .reduce((acc, curr) => acc + curr, 0)
-                            .toLocaleString(undefined, {
+                            .toLocaleString(numberLocale(), {
                               minimumFractionDigits: 0,
                               maximumFractionDigits: 0,
                             })}{' '}
@@ -932,7 +923,7 @@ export default function CalculationPage() {
                               <TableCell className="flex flex-col">
                                 {items.map((item) => (
                                   <div key={`shopping-ingredient-${key}-unit-${item.unit.id}`}>
-                                    {item.amount.toLocaleString(undefined, {
+                                    {item.amount.toLocaleString(numberLocale(), {
                                       minimumFractionDigits: 0,
                                       maximumFractionDigits: 2,
                                     })}{' '}
@@ -973,7 +964,7 @@ export default function CalculationPage() {
                                 </Select>
                               </TableCell>
                               <TableCell>
-                                {calculateTotalIngredientAmount(items).toLocaleString(undefined, {
+                                {calculateTotalIngredientAmount(items).toLocaleString(numberLocale(), {
                                   minimumFractionDigits: 0,
                                   maximumFractionDigits: 2,
                                 })}{' '}
@@ -1015,7 +1006,7 @@ export default function CalculationPage() {
                             <TableRow key={'garnishCalculation-' + garnishCalculationItem.garnish.id}>
                               <TableCell>{garnishCalculationItem.garnish.name}</TableCell>
                               <TableCell>
-                                {garnishCalculationItem.amount.toLocaleString(undefined, {
+                                {garnishCalculationItem.amount.toLocaleString(numberLocale(), {
                                   minimumFractionDigits: 0,
                                   maximumFractionDigits: 0,
                                 })}

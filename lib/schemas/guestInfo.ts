@@ -173,6 +173,7 @@ export const cocktailGuestInfoApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'manage',
       tags: [ApiTags.guestInfoCore],
       summary: 'Get derived guest information of a cocktail',
       description:
@@ -190,6 +191,7 @@ export const guestInfoOverviewApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'INGREDIENTS_READ',
+      device: 'manage',
       tags: [ApiTags.guestInfoCore],
       summary: 'Guest information overview',
       description: 'All ingredients and garnishes with their guest-information fields, plus completeness statistics.',
@@ -205,6 +207,7 @@ export const guestInfoBulkApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'INGREDIENTS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.guestInfoCore],
       summary: 'Bulk-update guest information',
       description:

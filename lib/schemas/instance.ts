@@ -73,6 +73,7 @@ export const InstanceUsageCountsSchema = z
     guestMenusPublished: z.number().int().min(0).openapi({ description: 'Guest menus with a published version.' }),
     signageScreens: z.number().int().min(0).openapi({ description: 'Configured monitor formats (landscape, portrait).' }),
     apiKeys: z.number().int().min(0).openapi({ description: 'Workspace API keys that are neither revoked nor expired.' }),
+    devices: z.number().int().min(0).openapi({ description: 'Paired bar devices that are neither revoked nor expired.' }),
   })
   .openapi('InstanceUsageCounts');
 

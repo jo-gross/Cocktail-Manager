@@ -5,7 +5,7 @@ import type { CocktailRecipeGarnishFull } from '../../models/CocktailRecipeGarni
 import type { IngredientModel } from '../../models/IngredientModel';
 import { UserContext } from '@lib/context/UserContextProvider';
 import { cn } from '@components/ui';
-import '../../lib/NumberUtils';
+import { numberLocale } from '../../lib/NumberUtils';
 
 interface CocktailCostSummaryProps {
   steps: CocktailRecipeStepFull[];
@@ -40,7 +40,7 @@ export function CocktailCostSummary({ steps, garnishes, ingredients, total }: Co
                     {unitPrice != undefined ? (
                       <span className="block text-xs text-base-content/60">
                         {t('common:unitTimesPrice', {
-                          amount: stepIngredient.amount?.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? 0,
+                          amount: stepIngredient.amount?.toLocaleString(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? 0,
                           unit: userContext.getTranslation(stepIngredient?.unit?.name ?? ''),
                           price: unitPrice.formatPrice(),
                         })}

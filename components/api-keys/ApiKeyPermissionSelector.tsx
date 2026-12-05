@@ -90,6 +90,14 @@ const permissionCategories: Record<string, { label: string; permissions: Permiss
     label: 'BACKUPS',
     permissions: [Permission.BACKUPS_EXPORT, Permission.BACKUPS_IMPORT],
   },
+  STATIONS: {
+    label: 'STATIONS',
+    permissions: [Permission.STATIONS_READ, Permission.STATIONS_UPDATE],
+  },
+  DEVICES: {
+    label: 'DEVICES',
+    permissions: [Permission.DEVICES_READ, Permission.DEVICES_UPDATE, Permission.PROFILES_READ, Permission.PROFILES_UPDATE],
+  },
 };
 
 // Get all permissions for ALL category (all unique permissions from all categories)
@@ -157,6 +165,12 @@ const permissionLabels: Record<Permission, string> = {
   [Permission.TAGS_UPDATE]: 'TAGS_UPDATE',
   [Permission.BACKUPS_EXPORT]: 'BACKUPS_EXPORT',
   [Permission.BACKUPS_IMPORT]: 'BACKUPS_IMPORT',
+  [Permission.STATIONS_READ]: 'STATIONS_READ',
+  [Permission.STATIONS_UPDATE]: 'STATIONS_UPDATE',
+  [Permission.DEVICES_READ]: 'DEVICES_READ',
+  [Permission.DEVICES_UPDATE]: 'DEVICES_UPDATE',
+  [Permission.PROFILES_READ]: 'PROFILES_READ',
+  [Permission.PROFILES_UPDATE]: 'PROFILES_UPDATE',
 };
 
 export default function ApiKeyPermissionSelector(props: ApiKeyPermissionSelectorProps) {

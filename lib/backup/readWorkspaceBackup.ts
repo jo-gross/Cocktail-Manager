@@ -61,6 +61,11 @@ export async function readWorkspaceBackup(workspaceId: string): Promise<BackupSt
         glassTranslations: await tx.glassTranslation.findMany({ where: { glass: { workspaceId } } }),
         guestMenus: (await tx.guestMenu.findMany({ where: { workspaceId }, orderBy: { priority: 'asc' } })).map(stripGuestMenuSecrets),
         guestMenuTemplates: await tx.guestMenuTemplate.findMany({ where: { workspaceId } }),
+        barStations: await tx.barStation.findMany({ where: { workspaceId }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }),
+        cocktailCardGroupStations: await tx.cocktailCardGroupStation.findMany({
+          where: { station: { workspaceId } },
+          orderBy: [{ groupId: 'asc' }, { stationId: 'asc' }],
+        }),
       };
     },
     { isolationLevel: 'RepeatableRead', timeout: BULK_TX_TIMEOUT_MS },

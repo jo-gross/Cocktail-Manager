@@ -15,6 +15,7 @@ import {
   statisticsCocktailsItemApiDoc,
   statisticsLogsCollectionApiDoc,
   statisticsLogsItemApiDoc,
+  statisticsOwnBookingsApiDoc,
 } from '@lib/schemas/statistics';
 import { defineApiHandlers } from '@lib/openapi/apiDoc';
 import * as statistics from '@lib/api/controllers/statistics';
@@ -24,11 +25,15 @@ export const cocktailsCollectionHandler = defineApiHandlers(statisticsCocktailsC
 });
 
 export const cocktailsAddHandler = defineApiHandlers(statisticsCocktailsAddApiDoc.operations, {
-  POST: ({ workspace, user, body }) => statistics.addCocktailStatistic(workspace, user, body),
+  POST: ({ workspace, actor, body }) => statistics.addCocktailStatistic(workspace, actor, body),
+});
+
+export const ownBookingsHandler = defineApiHandlers(statisticsOwnBookingsApiDoc.operations, {
+  GET: ({ workspace, actor }) => statistics.listOwnBookings(workspace, actor),
 });
 
 export const cocktailsItemHandler = defineApiHandlers(statisticsCocktailsItemApiDoc.operations, {
-  DELETE: ({ workspace, params }) => statistics.deleteCocktailStatistic(workspace, params.cocktailStatisticId),
+  DELETE: ({ workspace, user, params }) => statistics.deleteCocktailStatistic(workspace, user, params.cocktailStatisticId),
 });
 
 export const logsCollectionHandler = defineApiHandlers(statisticsLogsCollectionApiDoc.operations, {
@@ -39,5 +44,5 @@ export const logsCollectionHandler = defineApiHandlers(statisticsLogsCollectionA
 });
 
 export const logsItemHandler = defineApiHandlers(statisticsLogsItemApiDoc.operations, {
-  DELETE: ({ workspace, params }) => statistics.deleteCocktailStatistic(workspace, params.cocktailStatisticId),
+  DELETE: ({ workspace, user, params }) => statistics.deleteCocktailStatistic(workspace, user, params.cocktailStatisticId),
 });

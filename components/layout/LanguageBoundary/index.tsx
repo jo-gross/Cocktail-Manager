@@ -22,12 +22,18 @@ function getStoredLocale(): AppLocale | null {
 export default function LanguageBoundary({ children }: LanguageBoundaryProps) {
   const userContext = useContext(UserContext);
   const initialServerSyncDone = useRef(false);
+  const deviceLanguage = userContext.device?.device.language ?? null;
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = getActiveLocale();
     }
   }, []);
+
+  // A paired device speaks the language of its configuration (null: the language of this browser).
+  useEffect(() => {
+    if (deviceLanguage && deviceLanguage !== getActiveLocale()) void changeAppLanguage(deviceLanguage);
+  }, [deviceLanguage]);
 
   useEffect(() => {
     if (!userContext.user) {

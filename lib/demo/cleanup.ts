@@ -1,6 +1,7 @@
 import type { Prisma } from '@generated/prisma/client';
 import prisma from '../../prisma/prisma';
 import { runTx, type Tx } from '@lib/db/tx';
+import { notifyWorkspaceEvent } from '@lib/events/notify';
 
 /**
  * Demo users are created by `/api/demo/create-workspace`: no e-mail and no
@@ -32,6 +33,7 @@ async function deleteDemoWorkspaceInTx(tx: Tx, workspaceId: string): Promise<boo
 
   // Cascades to all workspace content and memberships.
   await tx.workspace.deleteMany({ where: { id: workspace.id, isDemo: true } });
+  await notifyWorkspaceEvent(tx, workspace.id, 'queue');
   await deleteOrphanDemoUsers(tx, memberIds);
   return true;
 }

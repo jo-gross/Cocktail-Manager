@@ -1,10 +1,12 @@
 import {
+  BarStation,
   CocktailCalculation,
   CocktailCalculationGroup,
   CocktailCalculationItems,
   CocktailCard,
   CocktailCardGroup,
   CocktailCardGroupItem,
+  CocktailCardGroupStation,
   CocktailRecipe,
   CocktailRecipeGarnish,
   CocktailRecipeImage,
@@ -105,4 +107,7 @@ export interface BackupStructure {
    */
   guestMenus?: GuestMenuBackupRecord[];
   guestMenuTemplates?: GuestMenuTemplate[];
+  /** Bar stations and their card groups (optional for older exports). */
+  barStations?: BarStation[];
+  cocktailCardGroupStations?: CocktailCardGroupStation[];
 }

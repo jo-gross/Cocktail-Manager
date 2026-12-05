@@ -5,7 +5,6 @@
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import HTTPMethod from 'http-method-enum';
-import { Permission, Role } from '@generated/prisma/client';
 import { withHttpMethods } from '@middleware/api/handleMethods';
 import { withWorkspacePermission } from '@middleware/api/authenticationMiddleware';
 import { fail } from '@lib/http/responses';
@@ -17,6 +16,7 @@ import {
   signageGuestMenuSlideItemApiDoc,
   signageGuestMenuSlidesApiDoc,
   signageKeyApiDoc,
+  signageSlideImageApiDoc,
   signageSlideItemApiDoc,
   signageSlidesApiDoc,
 } from '@lib/schemas/signage';
@@ -56,15 +56,22 @@ export const signageKeyHandler = defineApiHandlers(signageKeyApiDoc.operations, 
   POST: ({ workspace }) => signageWrite(workspace.id, () => signage.regenerateSignageKey(workspace)),
 });
 
+const slideImageSpec = signageSlideImageApiDoc.operations.GET;
+
 export const slideImageHandler = withHttpMethods({
-  [HTTPMethod.GET]: withWorkspacePermission([Role.USER], Permission.MONITOR_READ, async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
-    const params = SlideItemParams.safeParse(req.query);
-    if (!params.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request params', params.error.issues));
+  [HTTPMethod.GET]: withWorkspacePermission(
+    slideImageSpec.roles,
+    slideImageSpec.permission,
+    async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
+      const params = SlideItemParams.safeParse(req.query);
+      if (!params.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request params', params.error.issues));
 
-    const image = await signage.getSlideImage(workspace, params.data.slideId);
-    if (!image) return res.status(404).json(fail('NOT_FOUND', 'No slide image found'));
+      const image = await signage.getSlideImage(workspace, params.data.slideId);
+      if (!image) return res.status(404).json(fail('NOT_FOUND', 'No slide image found'));
 
-    // Image slides are never edited in place (only replaced), so short private caching is safe.
-    return sendImage(res, image, 'private, max-age=300');
-  }),
+      // Image slides are never edited in place (only replaced), so short private caching is safe.
+      return sendImage(res, image, 'private, max-age=300');
+    },
+    { device: slideImageSpec.device },
+  ),
 });

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Bar } from 'react-chartjs-2';
 import { BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Title, Tooltip, TooltipModel } from 'chart.js';
 import { useFloatingTooltip } from '@components/ui/useFloatingPopover';
+import { formatPercent } from '@lib/NumberUtils';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 
@@ -106,7 +107,7 @@ export function StackedDistributionChart({
 
           const total = items.reduce((sum: number, item: TooltipItem) => sum + item.value, 0);
           items.forEach((item: TooltipItem) => {
-            item.percentage = total > 0 ? ((item.value / total) * 100).toFixed(1) : '0';
+            item.percentage = total > 0 ? formatPercent((item.value / total) * 100) : formatPercent(0);
           });
 
           const _position = chart.canvas.getBoundingClientRect();

@@ -6,6 +6,7 @@ import { ModalContext } from '@lib/context/ModalContextProvider';
 import CocktailOrderTimesModal from '@components/modals/CocktailOrderTimesModal';
 import { toIntlLocale } from '@lib/i18n/format';
 import { Button, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from '@components/ui';
+import { formatPercent } from '@lib/NumberUtils';
 
 interface AnalysisCocktailDetail {
   total: number;
@@ -201,17 +202,17 @@ export function AnalysisCocktailTable({
                   )}
                 </TableCell>
                 <TableCell>
-                  {revenuePercentage > 0 ? revenuePercentage.toFixed(1) + '%' : '-'}
+                  {revenuePercentage > 0 ? formatPercent(revenuePercentage) + '%' : '-'}
                   {previousTotalRevenue > 0 && previousRevenue !== undefined && previousRevenue !== null && (
                     <span className="ml-1 text-xs text-base-content/70">
                       {t('ppDiff', {
                         sign: revenuePercentageDifference > 0 ? '+' : '',
-                        value: revenuePercentageDifference.toFixed(1),
+                        value: formatPercent(revenuePercentageDifference),
                       })}
                     </span>
                   )}
                 </TableCell>
-                <TableCell>{detail.delta !== undefined ? (detail.delta > 0 ? '+' : '') + detail.delta.toFixed(1) + '%' : '-'}</TableCell>
+                <TableCell>{detail.delta !== undefined ? (detail.delta > 0 ? '+' : '') + formatPercent(detail.delta) + '%' : '-'}</TableCell>
               </TableRow>
             );
           })}

@@ -15,6 +15,7 @@ import { formatDateLocal, getLogicalDate } from '@lib/dateHelpers';
 import { apiV1FetchSafe } from '@lib/network/apiV1';
 import { fetchWorkspaceSettingsSafe } from '@lib/network/workspaces';
 import { tourTarget } from '@lib/tours/targets';
+import type { RawWorkspaceSettings } from '@lib/workspace/workspaceLocaleSettings';
 
 function cardFilter(filterString: string) {
   const normalizedFilter = filterString.trim().toLowerCase();
@@ -51,13 +52,17 @@ const CardsOverviewPage: NextPageWithPullToRefresh = () => {
     loadCards();
   }, [loadCards]);
 
+  const deviceSettings = userContext.device?.workspace.settings;
   useEffect(() => {
-    fetchWorkspaceSettingsSafe(workspaceId, (settings) => {
+    const apply = (settings: RawWorkspaceSettings) => {
       if (settings.statisticDayStartTime) {
         setDayStartTime(settings.statisticDayStartTime);
       }
-    });
-  }, [workspaceId]);
+    };
+    // A device (with a MANAGER operator) reads the settings of its bar with its configuration (it may not read GET /settings).
+    if (deviceSettings) apply(deviceSettings);
+    else fetchWorkspaceSettingsSafe(workspaceId, apply);
+  }, [workspaceId, deviceSettings]);
 
   CardsOverviewPage.pullToRefresh = () => {
     loadCards();

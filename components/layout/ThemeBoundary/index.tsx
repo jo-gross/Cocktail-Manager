@@ -38,6 +38,9 @@ export default function ThemeBoundary(props: ThemeBoundaryProps) {
   const initialServerSyncDone = useRef(false);
 
   const userContext = useContext(UserContext);
+  // A paired device follows the theme of its configuration (null: as chosen in this browser). The browser's own choice
+  // stays stored and returns after unpairing.
+  const effectiveTheme = userContext.device?.device.theme ?? theme;
 
   // Apply server theme once on initial user load (not on every fetchUser)
   useEffect(() => {
@@ -57,18 +60,18 @@ export default function ThemeBoundary(props: ThemeBoundaryProps) {
 
   // Apply theme to DOM and persist to localStorage whenever it changes
   useEffect(() => {
-    applyThemeToDOM(theme);
+    applyThemeToDOM(effectiveTheme);
     try {
       localStorage.setItem('theme', JSON.stringify(theme));
     } catch {
       // ignore
     }
-  }, [theme]);
+  }, [effectiveTheme, theme]);
 
   return (
     <ThemeContext.Provider
       value={{
-        theme: theme,
+        theme: effectiveTheme,
         setTheme: (newTheme) => {
           // Apply immediately for instant feedback
           setTheme(newTheme);

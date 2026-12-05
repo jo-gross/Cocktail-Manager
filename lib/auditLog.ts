@@ -1,9 +1,27 @@
 import { Prisma } from '@generated/prisma/client';
 import { diff, Diff } from 'deep-diff';
 import type { AppPrismaClient } from '../prisma/prisma';
-import { actorUserId } from './http/requestAuth';
+import { actorUserId, type Actor } from './http/requestAuth';
+import { currentAuditAttribution } from './devices/auditAttribution';
 
 type AuditAction = 'CREATE' | 'UPDATE' | 'DELETE';
+
+/** Who made a change: a user id (the master key and devices map to `null`), or an `Actor` (person or bar device). */
+export type AuditActor = string | undefined | Actor;
+
+/**
+ * `userId`/`deviceId`/`profileId` columns of an entry; `deviceId` and `profileId` are only written for devices. A user
+ * id written during a device request (an operator's content change, lib/devices/auditAttribution.ts) also names the
+ * device and, while the bar attributes profiles, the profile.
+ */
+function actorColumns(actor: AuditActor): { userId: string | null; deviceId?: string; profileId?: string } {
+  if (actor && typeof actor === 'object') {
+    return { userId: actor.userId, ...(actor.deviceId ? { deviceId: actor.deviceId } : {}), ...(actor.profileId ? { profileId: actor.profileId } : {}) };
+  }
+  const attribution = currentAuditAttribution();
+  if (!attribution) return { userId: actorUserId(actor) };
+  return { userId: actorUserId(actor), deviceId: attribution.deviceId, ...(attribution.profileId ? { profileId: attribution.profileId } : {}) };
+}
 
 // ────────────── COCKTAIL RECIPE SNAPSHOTS ──────────────
 
@@ -432,7 +450,7 @@ function buildSnapshot(entityType: string, data: Record<string, unknown> | null)
 export async function createLog(
   tx: Prisma.TransactionClient | AppPrismaClient,
   workspaceId: string,
-  userId: string | undefined,
+  actor: AuditActor,
   entityType: string,
   entityId: string,
   action: AuditAction,
@@ -463,7 +481,7 @@ export async function createLog(
   await tx.auditLog.create({
     data: {
       workspaceId,
-      userId: actorUserId(userId),
+      ...actorColumns(actor),
       entityType,
       entityId,
       action,
@@ -481,7 +499,7 @@ export async function createLog(
 export async function createCocktailRecipeAuditLog(
   tx: Prisma.TransactionClient,
   workspaceId: string,
-  userId: string | undefined,
+  actor: AuditActor,
   entityId: string,
   action: AuditAction,
   oldData: Record<string, unknown> | null,
@@ -511,7 +529,7 @@ export async function createCocktailRecipeAuditLog(
   await tx.auditLog.create({
     data: {
       workspaceId,
-      userId: actorUserId(userId),
+      ...actorColumns(actor),
       entityType: 'CocktailRecipe',
       entityId,
       action,

@@ -140,6 +140,7 @@ export const signageApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'MONITOR_READ',
+      device: 'manage',
       tags: [ApiTags.monitorConfiguration],
       summary: 'Get signage configuration',
       description: 'Signage configuration and slides per format (landscape / portrait).',
@@ -149,6 +150,7 @@ export const signageApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'MONITOR_UPDATE',
+      device: 'manage',
       tags: [ApiTags.monitorConfiguration],
       summary: 'Update signage configuration',
       params: WorkspaceIdParam,
@@ -164,6 +166,7 @@ export const signageSlidesApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'MONITOR_UPDATE',
+      device: 'manage',
       tags: [ApiTags.monitorSlides],
       summary: 'Upload signage slides',
       params: WorkspaceIdParam,
@@ -175,6 +178,7 @@ export const signageSlidesApiDoc = {
     PATCH: {
       roles: ['MANAGER'],
       permission: 'MONITOR_UPDATE',
+      device: 'manage',
       tags: [ApiTags.monitorSlides],
       summary: 'Update signage slides (schedule / enabled)',
       params: WorkspaceIdParam,
@@ -195,6 +199,7 @@ export const signageSlideItemApiDoc = {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'MONITOR_UPDATE',
+      device: 'manage',
       tags: [ApiTags.monitorSlides],
       summary: 'Delete signage slide',
       params: SlideItemParams,
@@ -210,6 +215,7 @@ export const signageGuestMenuSlidesApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'MONITOR_UPDATE',
+      device: 'manage',
       tags: [ApiTags.monitorSlides],
       summary: 'Add a guest menu slide',
       description: 'Appends a `GUEST_MENU` slide that renders a guest menu (or the currently active one) on the monitor.',
@@ -228,6 +234,7 @@ export const signageGuestMenuSlideItemApiDoc = {
     PATCH: {
       roles: ['MANAGER'],
       permission: 'MONITOR_UPDATE',
+      device: 'manage',
       tags: [ApiTags.monitorSlides],
       summary: 'Update a guest menu slide',
       description: 'Changes the menu and/or display options of a `GUEST_MENU` slide.',
@@ -245,6 +252,7 @@ export const signageSlideImageApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'MONITOR_READ',
+      device: 'manage',
       tags: [ApiTags.monitorSlides],
       summary: 'Get signage slide image',
       description: 'Returns the slide image bytes (the `imageUrl` target).',

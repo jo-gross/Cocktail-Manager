@@ -8,6 +8,8 @@ import CocktailRecipeCardItem from '@components/cocktails/CocktailRecipeCardItem
 import { SearchModal } from '@components/modals/SearchModal';
 import { DeleteConfirmationModal } from '@components/modals/DeleteConfirmationModal';
 import type { CocktailSummaryDto } from '@lib/schemas/cocktails';
+import type { StationDto } from '@lib/schemas/stations';
+import { StationToggleChips } from '@components/stations/StationChip';
 import { useTranslation } from 'react-i18next';
 import { Button, ButtonGroup, Card, CardBody, Collapse, CollapseContent, CollapseTitle, Input, InputAddon } from '@components/ui';
 import { FormField } from '@components/forms/FormField';
@@ -15,6 +17,7 @@ import { CardGroupItem } from './CardGroupItem';
 import { DragHandle } from './CardEditorToolbar';
 import { CardEditorGroup, CardEditorViewMode } from './types';
 import { groupDragId, itemDragId } from './useCardEditorDnD';
+import '@lib/NumberUtils';
 
 interface CocktailCardGroupError {
   name?: string;
@@ -36,6 +39,9 @@ interface CardGroupSectionProps {
   onFieldChange: React.ChangeEventHandler<HTMLInputElement>;
   onFieldBlur: React.FocusEventHandler<HTMLInputElement>;
   onRemoveGroup: () => void;
+  /** Stations of the bar; the selection is only shown when there are any. */
+  stations?: StationDto[];
+  onStationsChange?: (stationIds: string[]) => void;
   onReorderItems: (items: CardEditorGroup['items']) => void;
   openModal: (modal: React.ReactNode) => void;
 }
@@ -55,6 +61,8 @@ export function CardGroupSection({
   onFieldChange,
   onFieldBlur,
   onRemoveGroup,
+  stations = [],
+  onStationsChange,
   onReorderItems,
   openModal,
 }: CardGroupSectionProps) {
@@ -120,6 +128,19 @@ export function CardGroupSection({
     </FormField>
   );
 
+  const stationsField =
+    stations.length > 0 ? (
+      <FormField label={t('stations.groupStations')} hint={t('stations.groupStationsHint')}>
+        <StationToggleChips
+          stations={stations}
+          selectedIds={group.stationIds ?? []}
+          disabled={isArchived}
+          label={`${t('stations.groupStations')}: ${group.name || t('group')}`}
+          onChange={(stationIds) => onStationsChange?.(stationIds)}
+        />
+      </FormField>
+    ) : null;
+
   // Reordering happens via the drag handle (touch, mouse, keyboard) – no extra up/down buttons.
   const actionButtons = !isArchived ? (
     <Button
@@ -139,7 +160,9 @@ export function CardGroupSection({
     <Collapse open={!collapsed} arrow className="rounded-xl">
       <CollapseTitle className="text-center text-2xl font-bold" onClick={() => setCollapsed(!collapsed)}>
         {group.name || t('group')}
-        {group.groupPrice != undefined ? ` - ${t('common:customPriceLabel', { price: group.groupPrice })}` : ''}
+        {group.groupPrice != undefined
+          ? ` - ${t('common:customPriceLabel', { price: Number.isFinite(Number(group.groupPrice)) ? Number(group.groupPrice).formatPriceEfficent() : group.groupPrice })}`
+          : ''}
       </CollapseTitle>
       <CollapseContent>
         <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
@@ -210,6 +233,7 @@ export function CardGroupSection({
             {actionButtons}
           </div>
         )}
+        {stationsField}
 
         <FieldArray name={`groups.${groupIndex}.items`}>
           {({ push: pushItem, remove: removeItem }) => (

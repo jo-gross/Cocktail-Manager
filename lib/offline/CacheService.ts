@@ -287,20 +287,23 @@ class CacheService {
   /**
    * Store an image as a blob URL
    */
-  async cacheImage(workspaceId: string, imageUrl: string): Promise<void> {
+  async cacheImage(workspaceId: string, imageUrl: string, signal?: AbortSignal): Promise<void> {
     try {
       // Check if already cached
       const existing = await this.get<string>('images', workspaceId, imageUrl);
-      if (existing) return;
+      if (existing || signal?.aborted) return;
 
-      const response = await fetch(imageUrl);
+      const response = await fetch(imageUrl, { signal });
       if (!response.ok) return;
 
       const blob = await response.blob();
       const base64 = await this.blobToBase64(blob);
 
+      // Stopped meanwhile (the bar view was left): nothing more of the bar is stored.
+      if (signal?.aborted) return;
       await this.set('images', workspaceId, imageUrl, base64);
     } catch (error) {
+      if (signal?.aborted) return;
       console.error('Failed to cache image:', imageUrl, error);
     }
   }

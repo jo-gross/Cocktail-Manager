@@ -25,13 +25,15 @@
     "guestMenusPublished": "Öffentliche Gästekarten",
     "signageScreens": "Monitor-Bildschirme",
     "apiKeys": "API-Keys",
+    "devices": "Bar-Geräte",
     "freeWorkspacesPerOwner": "Kostenlose Workspaces"
   },
   "features": {
     "statistics.advanced": "Erweiterte Statistik",
     "signage": "Monitor/Signage",
     "api": "API-Zugriff",
-    "branding.remove": "Gästekarten ohne „Powered by“"
+    "branding.remove": "Gästekarten ohne „Powered by“",
+    "devices": "Bar-Geräte"
   },
   "billing": {
     "manage": "Abo verwalten",

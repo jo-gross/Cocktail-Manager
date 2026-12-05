@@ -5,8 +5,10 @@ import { FieldArray, Formik, FormikErrors, FormikProps } from 'formik';
 import { z } from 'zod';
 import { FaArchive, FaBoxOpen, FaTrashAlt } from 'react-icons/fa';
 import { useRouter } from 'next/router';
+import { Role } from '@generated/prisma/client';
 import { ModalContext } from '@lib/context/ModalContextProvider';
 import { RoutingContext } from '@lib/context/RoutingContextProvider';
+import { UserContext } from '@lib/context/UserContextProvider';
 import { alertService } from '@lib/alertService';
 import { zodFormikValidate } from '@lib/forms/zodFormikValidate';
 import { FormikDirtyReporter } from '@lib/forms/FormikDirtyReporter';
@@ -14,6 +16,8 @@ import { useUnsavedChangesContext } from '@lib/forms/useUnsavedChanges';
 import { DeleteConfirmationModal } from '@components/modals/DeleteConfirmationModal';
 import type { CardDto } from '@lib/schemas/cards';
 import type { CocktailSummaryDto } from '@lib/schemas/cocktails';
+import type { StationDto } from '@lib/schemas/stations';
+import { getStations } from '@lib/network/stations';
 import { alertApiV1Error, apiV1Mutate } from '@lib/network/apiV1';
 import { Button, Input } from '@components/ui';
 import { EntityFormLayout } from '@components/forms/EntityFormLayout';
@@ -82,6 +86,7 @@ function mapCardToFormValues(card?: CardDto): CardEditorFormValues {
           name: group.name,
           groupNumber: group.groupNumber,
           groupPrice: group.groupPrice,
+          stationIds: group.stationIds ?? [],
           items: group.items.map((item) => ({
             cocktailId: item.cocktail.id,
             itemNumber: item.itemNumber,
@@ -102,6 +107,7 @@ function toComparableCard(values: CardEditorFormValues) {
         id: group.id,
         name: group.name,
         groupPrice: toPriceInput(group.groupPrice),
+        stationIds: [...(group.stationIds ?? [])].sort(),
         items: [...group.items]
           .sort((a, b) => a.itemNumber - b.itemNumber)
           .map((item) => ({ cocktailId: item.cocktailId, specialPrice: toPriceInput(item.specialPrice) })),
@@ -128,6 +134,18 @@ export function CardEditorForm({ card, cocktails, loadingCocktails, workspaceId,
   const [orientation, setOrientation] = useState<CardEditorOrientation>('portrait');
   const [tabletSize, setTabletSize] = useState<CardEditorTabletSize>('mini');
   const [viewportWidth, setViewportWidth] = useState<number>(DEFAULT_VIEWPORT_WIDTH);
+  // Stations of the bar; undefined until loaded (or when loading failed): the groups then keep their stations on save.
+  const [stations, setStations] = useState<StationDto[] | undefined>(undefined);
+
+  useEffect(() => {
+    let cancelled = false;
+    getStations(workspaceId)
+      .then((list) => !cancelled && setStations(list))
+      .catch((error) => console.error('CardEditorForm -> getStations', error));
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId]);
 
   useEffect(() => {
     const updateViewportWidth = () => setViewportWidth(window.innerWidth);
@@ -184,6 +202,8 @@ export function CardEditorForm({ card, cocktails, loadingCocktails, workspaceId,
               name: group.name,
               groupNumber: index,
               groupPrice: toPriceInput(group.groupPrice),
+              // Without a loaded station list nothing is sent and the server keeps the assignment.
+              stationIds: stations && stations.length > 0 ? (group.stationIds ?? []).filter((id) => stations.some((station) => station.id === id)) : undefined,
               items: [...group.items]
                 .sort((a, b) => a.itemNumber - b.itemNumber)
                 .map((item, itemIndex) => ({
@@ -269,7 +289,7 @@ export function CardEditorForm({ card, cocktails, loadingCocktails, workspaceId,
                 viewMode={viewMode}
                 onViewModeChange={setViewMode}
                 isArchived={card?.archived}
-                onAddGroup={() => setFieldValue('groups', [...sortedGroups, { name: '', items: [], groupNumber: sortedGroups.length }])}
+                onAddGroup={() => setFieldValue('groups', [...sortedGroups, { name: '', items: [], stationIds: [], groupNumber: sortedGroups.length }])}
                 device={device}
                 onDeviceChange={setDevice}
                 density={density}
@@ -319,6 +339,8 @@ export function CardEditorForm({ card, cocktails, loadingCocktails, workspaceId,
                                   />,
                                 )
                               }
+                              stations={stations ?? []}
+                              onStationsChange={(stationIds) => setFieldValue(`groups.${groupIndex}.stationIds`, stationIds)}
                               onReorderItems={(items) => setFieldValue(`groups.${groupIndex}.items`, items)}
                               openModal={(modal) => modalContext.openModal(modal)}
                             />
@@ -348,6 +370,8 @@ export function CardEditorArchiveActions({ card, workspaceId }: CardEditorArchiv
   const routingContext = useContext(RoutingContext);
   const unsavedChanges = useUnsavedChangesContext();
   const router = useRouter();
+  // Deleting a card needs ADMIN (MANAGERs and bar devices may edit and archive it).
+  const canDelete = useContext(UserContext).isUserPermitted(Role.ADMIN);
 
   return (
     <div className="mt-4 md:mt-6">
@@ -369,30 +393,32 @@ export function CardEditorArchiveActions({ card, workspaceId }: CardEditorArchiv
             {card.archived ? <FaBoxOpen aria-hidden /> : <FaArchive aria-hidden />}
             {card.archived ? t('unarchiveCard') : t('archiveCard')}
           </Button>
-          <Button
-            type="button"
-            variant="outline-error"
-            onClick={() =>
-              modalContext.openModal(
-                <DeleteConfirmationModal
-                  spelling={'DELETE'}
-                  entityName={t('entity:theCard', { name: card.name })}
-                  onApprove={async () => {
-                    try {
-                      await apiV1Mutate(`/api/v1/workspaces/${workspaceId}/cards/${card.id}`, 'DELETE');
-                      alertService.success(t('entity:cardDeleted'));
-                      await unsavedChanges.completeSave(() => routingContext.conditionalBack(`/workspaces/${workspaceId}/manage/cards`));
-                    } catch (error) {
-                      alertApiV1Error(error, t('errors:deleteCard'));
-                    }
-                  }}
-                />,
-              )
-            }
-          >
-            <FaTrashAlt aria-hidden />
-            {t('deleteCard')}
-          </Button>
+          {canDelete && (
+            <Button
+              type="button"
+              variant="outline-error"
+              onClick={() =>
+                modalContext.openModal(
+                  <DeleteConfirmationModal
+                    spelling={'DELETE'}
+                    entityName={t('entity:theCard', { name: card.name })}
+                    onApprove={async () => {
+                      try {
+                        await apiV1Mutate(`/api/v1/workspaces/${workspaceId}/cards/${card.id}`, 'DELETE');
+                        alertService.success(t('entity:cardDeleted'));
+                        await unsavedChanges.completeSave(() => routingContext.conditionalBack(`/workspaces/${workspaceId}/manage/cards`));
+                      } catch (error) {
+                        alertApiV1Error(error, t('errors:deleteCard'));
+                      }
+                    }}
+                  />,
+                )
+              }
+            >
+              <FaTrashAlt aria-hidden />
+              {t('deleteCard')}
+            </Button>
+          )}
         </div>
       </FormSection>
     </div>

@@ -34,8 +34,9 @@ function browserStorage(): DismissalStorage | null {
  */
 export function AnnouncementBanner() {
   const router = useRouter();
-  const { user, uiLocale } = useContext(UserContext);
-  const scope = user ? announcementScope(router.pathname, router.query.workspaceId) : undefined;
+  const { user, device, uiLocale } = useContext(UserContext);
+  // A bar device reads the announcements of its own bar only.
+  const scope = user ? announcementScope(router.pathname, router.query.workspaceId) : device ? device.workspace.id : undefined;
   const mode = useEntitlementsMode(scope !== undefined);
 
   const [loaded, setLoaded] = useState<{ scope: string | null; announcements: AnnouncementDto[] } | undefined>();
