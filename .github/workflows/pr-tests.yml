@@ -196,5 +196,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: PR title check
-        id: check-for-cc
-        uses: agenthunt/conventional-commit-checker-action@v2.0.1
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
+        run: |
+          pattern='^[[:alpha:]][[:alnum:]-]*(\([^()]+\))?!?: [^[:space:]].*$'
+          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
+            echo "::error::Use a Conventional Commit title, e.g. chore: update workflows or fix(api): handle errors."
+            exit 1
+          fi
