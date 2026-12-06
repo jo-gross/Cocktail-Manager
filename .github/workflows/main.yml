@@ -5,7 +5,7 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 
 jobs:
   dependabot:
@@ -26,6 +26,7 @@ jobs:
         with:
           app-id: ${{ secrets.JG_SEMANTIC_RELEASE_BOT_APP_ID }}
           private-key: ${{ secrets.JG_SEMANTIC_RELEASE_BOT_PRIVATE_KEY }}
+          permission-pull-requests: write
 
       - name: Approve Dependabot patch or minor update
         if: contains(fromJSON('["version-update:semver-patch", "version-update:semver-minor"]'), steps.metadata.outputs.update-type)
