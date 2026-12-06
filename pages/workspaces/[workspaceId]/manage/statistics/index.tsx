@@ -33,6 +33,7 @@ import { toIntlLocale } from '@lib/i18n/format';
 import { alertApiV1Error, apiV1FetchSafe } from '@lib/network/apiV1';
 import { fetchAdvancedStatistics, listCocktailStatistics, mutateAdvancedStatisticsSet } from '@lib/network/statistics';
 import { fetchWorkspaceSettingsSafe } from '@lib/network/workspaces';
+import { formatNumber, formatPercent } from '@lib/NumberUtils';
 import {
   Badge,
   Button,
@@ -57,6 +58,7 @@ import {
   Skeleton,
   Tooltip as UiTooltip,
 } from '@components/ui';
+import { useHydrated } from '@components/ui/useHydrated';
 
 type Tab = 'overview' | 'cocktails' | 'comparisons' | 'analysis';
 
@@ -196,6 +198,8 @@ const StatisticsAdvancedPage = () => {
   const userContext = useContext(UserContext);
   const { t, i18n } = useTranslation(['manage', 'common', 'nav', 'cocktail', 'statistics', 'errors']);
   const intlLocale = toIntlLocale(i18n.language);
+  // The subtitle shows the range of the moment of rendering; the prerendered page holds the build day.
+  const hydrated = useHydrated();
 
   // Initialize timeRange with defaults
   // Note: dayStartTime will be loaded asynchronously, so initial calculation may not include it
@@ -1211,7 +1215,7 @@ const StatisticsAdvancedPage = () => {
     <ManageEntityLayout
       backLink={`/workspaces/${workspaceId}/manage`}
       title={t('nav:advancedStatistics')}
-      subtitle={formatTimeRangeWithTime(timeRange)}
+      subtitle={hydrated ? formatTimeRangeWithTime(timeRange) : undefined}
       actions={
         <div className="flex items-center gap-2">
           <TimeRangePicker value={timeRange} onChange={handleTimeRangeChange} compact dayStartTime={dayStartTime} />
@@ -1627,7 +1631,7 @@ const StatisticsAdvancedPage = () => {
                                         <p className="mb-2 text-sm font-semibold text-base-content">{label}</p>
                                         <div className="space-y-1">
                                           {filteredPayload.map((entry: { value: number; dataKey: string }, index: number) => {
-                                            const percentage = total > 0 ? ((entry.value / total) * 100).toFixed(1) : '0';
+                                            const percentage = total > 0 ? formatPercent((entry.value / total) * 100) : formatPercent(0);
                                             const entryColor = groupedChartColors.get(entry.dataKey) || '#000';
                                             return (
                                               <div key={index} className="flex items-center justify-between gap-4">
@@ -1718,7 +1722,7 @@ const StatisticsAdvancedPage = () => {
                           />
                           <StatCard
                             title={t('statistics:avgPerActiveHour')}
-                            value={(cocktailDetailData?.avgPerActiveHour ?? 0).toFixed(1)}
+                            value={formatNumber(cocktailDetailData?.avgPerActiveHour ?? 0, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
                             desc={t('statistics:perHour')}
                             loading={cocktailDetailLoading}
                           />
@@ -1828,7 +1832,7 @@ const StatisticsAdvancedPage = () => {
                               />
                               <StatCard
                                 title={t('statistics:share')}
-                                value={`${(cocktailDetailSetData?.kpis?.percentage ?? 0).toFixed(1)}%`}
+                                value={`${formatPercent(cocktailDetailSetData?.kpis?.percentage ?? 0)}%`}
                                 loading={cocktailDetailSetLoading}
                               />
                             </div>
@@ -2088,7 +2092,7 @@ const StatisticsAdvancedPage = () => {
                       />
                       <StatCard
                         title={t('statistics:share')}
-                        value={setDetailData.kpis.cocktailPercentageAll !== undefined ? `${setDetailData.kpis.cocktailPercentageAll.toFixed(1)}%` : '-'}
+                        value={setDetailData.kpis.cocktailPercentageAll !== undefined ? `${formatPercent(setDetailData.kpis.cocktailPercentageAll)}%` : '-'}
                         desc={
                           setDetailData.kpis.cocktailCount && setDetailData.kpis.totalCocktailsInWorkspace
                             ? t('manage:statistics.ofAllCocktails', {
@@ -2106,7 +2110,7 @@ const StatisticsAdvancedPage = () => {
                         desc={
                           setDetailData.kpis.totalRevenue !== undefined && setDetailData.kpis.totalRevenue > 0
                             ? t('manage:statistics.ofTotalRevenue', {
-                                percent: (((setDetailData.kpis.revenue || 0) / setDetailData.kpis.totalRevenue) * 100).toFixed(1),
+                                percent: formatPercent(((setDetailData.kpis.revenue || 0) / setDetailData.kpis.totalRevenue) * 100),
                               })
                             : undefined
                         }

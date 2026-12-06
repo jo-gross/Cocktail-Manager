@@ -131,6 +131,7 @@ export const glassesCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GLASSES_READ',
+      device: 'read',
       tags: [ApiTags.glassesCore],
       summary: 'List glasses',
       description: 'List all glasses of a workspace, optionally filtered by name.',
@@ -141,6 +142,7 @@ export const glassesCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'GLASSES_CREATE',
+      device: 'manage',
       tags: [ApiTags.glassesCore],
       summary: 'Create glass',
       params: WorkspaceIdParam,
@@ -156,6 +158,7 @@ export const glassesItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GLASSES_READ',
+      device: 'read',
       tags: [ApiTags.glassesCore],
       summary: 'Get glass',
       params: GlassItemParams,
@@ -165,6 +168,7 @@ export const glassesItemApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'GLASSES_UPDATE',
+      device: 'manage',
       tags: [ApiTags.glassesCore],
       summary: 'Update glass',
       params: GlassItemParams,
@@ -189,6 +193,7 @@ export const glassesCheckApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GLASSES_READ',
+      device: 'manage',
       tags: [ApiTags.glassesCore],
       summary: 'Find similar glass',
       description: 'Returns the most similar existing glass by name, or null.',
@@ -205,6 +210,7 @@ export const glassesCloneApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'GLASSES_CREATE',
+      device: 'manage',
       tags: [ApiTags.glassesLifecycle],
       summary: 'Clone glass',
       description: 'Creates a copy of a glass (including its image) under a new name.',
@@ -222,6 +228,7 @@ export const glassesReferencesApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GLASSES_READ',
+      device: 'manage',
       tags: [ApiTags.glassesReferences],
       summary: 'List glass references',
       description: 'Lists the cocktails that reference this glass.',
@@ -272,6 +279,7 @@ export const glassesImageApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GLASSES_READ',
+      device: 'read',
       tags: [ApiTags.glassesMedia],
       summary: 'Get glass image',
       description: 'Returns the glass image bytes (the `imageUrl` target). 404 when the glass has no image.',

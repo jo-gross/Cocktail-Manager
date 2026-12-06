@@ -6,13 +6,13 @@ import { ModalContext } from '@lib/context/ModalContextProvider';
 import { UserContext } from '@lib/context/UserContextProvider';
 import { StartContentModal } from './StartContentModal';
 
-/** "Add from templates" for empty lists (managers and above); opens the start content picker. */
+/** "Add from templates" for empty lists (managers and above, never on bar devices); opens the start content picker. */
 export function AddFromTemplatesButton({ onApplied }: { onApplied?: () => void }) {
   const { t } = useTranslation(['onboarding']);
   const modalContext = useContext(ModalContext);
   const userContext = useContext(UserContext);
   const workspaceId = userContext.workspace?.id;
-  if (!workspaceId || !userContext.isUserPermitted(Role.MANAGER)) return null;
+  if (!workspaceId || !userContext.isUserPermitted(Role.MANAGER) || userContext.device) return null;
   const locale = userContext.contentLocales?.primary ?? userContext.uiLocale;
 
   return (

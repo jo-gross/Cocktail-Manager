@@ -5,7 +5,9 @@ import { Setting, Workspace, WorkspaceJoinRequest } from '@generated/prisma/clie
 import { Loading } from '@components/Loading';
 import { WorkspaceLogo } from '@components/workspaces/WorkspaceLogo';
 import Image from 'next/image';
-import { FaArrowRight, FaGoogle, FaKey } from 'react-icons/fa';
+import { FaArrowRight, FaGoogle, FaKey, FaTabletAlt } from 'react-icons/fa';
+import { DevicePairForm } from '@components/devices/DevicePairForm';
+import { DeviceResumeCard } from '@components/devices/DeviceResumeCard';
 import Link from 'next/link';
 import { UserContext } from '@lib/context/UserContextProvider';
 import { alertService } from '@lib/alertService';
@@ -66,7 +68,7 @@ const WorkspacesPage: NextPageWithPullToRefresh = () => {
   const [joinWorkspaceId, setJoinWorkspaceId] = useState('');
 
   const userContext = useContext(UserContext);
-  const { t } = useTranslation(['auth', 'common', 'nav', 'tours']);
+  const { t } = useTranslation(['auth', 'common', 'nav', 'tours', 'devices']);
   const { t: tTours } = useTranslation('tours');
 
   const [joiningWorkspace, setJoiningWorkspace] = useState(false);
@@ -76,6 +78,7 @@ const WorkspacesPage: NextPageWithPullToRefresh = () => {
   const [workspaceCreationConfig, setWorkspaceCreationConfig] = useState<{ disabled: boolean; message: string | null } | null>(null);
   const demoConfig = useDemoConfig();
   const [authProviders, setAuthProviders] = useState<AuthProvider[]>([]);
+  const [showDevicePairing, setShowDevicePairing] = useState(false);
 
   const fetchWorkspaces = useCallback(() => {
     if (!userContext.user) return;
@@ -415,6 +418,8 @@ const WorkspacesPage: NextPageWithPullToRefresh = () => {
                 />
                 <h1 className="text-center text-3xl font-bold">{t('common:appName')}</h1>
                 {versionLine}
+                {/* A paired device left with "Gerätemodus verlassen": continue it without a code. */}
+                <DeviceResumeCard />
                 <Divider className="w-full">{t('auth:login')}</Divider>
                 {demoConfig == null ? (
                   <UiLoading size="sm" />
@@ -431,6 +436,27 @@ const WorkspacesPage: NextPageWithPullToRefresh = () => {
                   </div>
                 ) : (
                   <span className="text-sm text-base-content/60">{t('auth:noAuthConfigured')}</span>
+                )}
+                {userContext.device ? (
+                  // Device mode, "Persönlich anmelden": the person signs in on top of the paired device.
+                  <div className="flex w-full flex-col gap-2 text-center">
+                    <p className="text-sm text-base-content/70">{t('devices:mode.signInHint', { name: userContext.device.device.name })}</p>
+                    <Link href={`/workspaces/${userContext.device.workspace.id}`} className="link text-sm">
+                      {t('devices:mode.backToBar')}
+                    </Link>
+                  </div>
+                ) : (
+                  <>
+                    <Divider className="w-full">{t('devices:mode.label')}</Divider>
+                    {showDevicePairing ? (
+                      <DevicePairForm autoFocus />
+                    ) : (
+                      <Button variant="outline" className="min-h-12 w-full gap-2" onClick={() => setShowDevicePairing(true)}>
+                        <FaTabletAlt />
+                        {t('devices:pair.title')}
+                      </Button>
+                    )}
+                  </>
                 )}
               </CardBody>
             </Card>

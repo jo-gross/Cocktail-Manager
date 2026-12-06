@@ -52,6 +52,10 @@ cocktail, with the detailed recipe making and the compact view for the bartender
 - **Cocktail recipe management** - Add, edit and delete cocktail recipes - in very detailed form.
 - **Optimal and optimized for bartenders** - Option for easy search and compact view with the necessary steps for
   a cocktail
+- **Bar devices and staff profiles** - Pair the tablets of the bar with a code instead of personal accounts; staff
+  switch in with a profile and PIN, and managers can keep the content up to date right on the tablet
+- **Stations and live queue** - Card groups belong to stations (e.g. counter, terrace), so each tablet shows its own
+  drinks; the order queue shows who ordered and who is making a drink, and updates live on every device
 - **Party/Event appraisal** - Calculate the amount of ingredients for a specific event or party, based on the cocktails
   you want to serve
 - **Financial and statistics** - See the costs of your cocktails and create statistics of the shaked cocktails easily
@@ -88,7 +92,7 @@ Workspace entity display names (actions/units/ice) stay in the DB translation ca
 
 ```sh
 pnpm i18n:check      # ensure EN keys match DE
-pnpm i18n:extract    # optional extract via i18next-parser
+pnpm i18n:extract    # optional extraction via i18next-cli
 ```
 
 ESLint rule `i18next/no-literal-string` flags untranslated JSX text (`warn` globally; `error` on migrated shell/auth/entity paths). Remaining feature screens still emit warnings until fully migrated — treat new UI as requiring `t()` keys.
@@ -165,6 +169,8 @@ ESLint rule `i18next/no-literal-string` flags untranslated JSX text (`warn` glob
 #### Behind a reverse proxy
 
 > Set `TRUST_PROXY=true` (or the number of proxy hops / `cloudflare`) and `BETTER_AUTH_URL` to the public URL, so rate limits see the real client IP and guest menu links use the right domain. See [docs/ENV.md](docs/ENV.md#reverse-proxy--public-url).
+>
+> The live queue streams its updates (Server-Sent Events): the proxy must pass them on without buffering and keep idle connections open for at least 30 seconds. nginx, Traefik, Caddy and Cloudflare do this with their usual settings; see [the notes per proxy](docs/ENV.md#live-queue-behind-a-reverse-proxy). Without the stream, the bar view falls back to loading the queue every 5 seconds.
 
 ---
 
@@ -236,6 +242,7 @@ when creating a new release.
 
 - [Authentication Methods](docs/AUTH.md) - Configure authentication providers (Google OAuth, Custom OIDC)
 - [Environment Variables](docs/ENV.md) - Complete list of all environment variables and configuration options
+- [Bar Devices](docs/DEVICES.md) - Paired tablets, staff profiles with PIN, stations, the live queue and privacy notes
 
 ---
 

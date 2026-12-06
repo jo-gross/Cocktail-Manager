@@ -6,7 +6,6 @@
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import HTTPMethod from 'http-method-enum';
-import { Permission, Role } from '@generated/prisma/client';
 import { withHttpMethods } from '@middleware/api/handleMethods';
 import { withWorkspacePermission } from '@middleware/api/authenticationMiddleware';
 import { fail } from '@lib/http/responses';
@@ -24,6 +23,7 @@ import {
   cocktailsCollectionApiDoc,
   cocktailsExportJsonApiDoc,
   cocktailsExportPdfApiDoc,
+  cocktailsImageApiDoc,
   cocktailsImportJsonApiDoc,
   cocktailsItemApiDoc,
   cocktailsUnarchiveApiDoc,
@@ -52,16 +52,22 @@ export const checkHandler = defineApiHandlers(cocktailsCheckApiDoc.operations, {
   GET: ({ workspace, query }) => cocktails.checkCocktail(workspace, query.name),
 });
 
+const imageSpec = cocktailsImageApiDoc.operations.GET;
 export const imageHandler = withHttpMethods({
-  [HTTPMethod.GET]: withWorkspacePermission([Role.USER], Permission.COCKTAILS_READ, async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
-    const cocktailId = req.query.cocktailId;
-    if (typeof cocktailId !== 'string' || cocktailId.length === 0) return res.status(400).json(fail('VALIDATION_ERROR', 'No cocktail id'));
+  [HTTPMethod.GET]: withWorkspacePermission(
+    imageSpec.roles,
+    imageSpec.permission,
+    async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
+      const cocktailId = req.query.cocktailId;
+      if (typeof cocktailId !== 'string' || cocktailId.length === 0) return res.status(400).json(fail('VALIDATION_ERROR', 'No cocktail id'));
 
-    const image = await cocktails.getCocktailImage(workspace, cocktailId);
-    if (!image) return res.status(404).json(fail('NOT_FOUND', 'No cocktail image found'));
+      const image = await cocktails.getCocktailImage(workspace, cocktailId);
+      if (!image) return res.status(404).json(fail('NOT_FOUND', 'No cocktail image found'));
 
-    return sendImage(res, image);
-  }),
+      return sendImage(res, image);
+    },
+    { device: imageSpec.device },
+  ),
 });
 
 export const cloneHandler = defineApiHandlers(cocktailsCloneApiDoc.operations, {
@@ -77,7 +83,7 @@ export const unarchiveHandler = defineApiHandlers(cocktailsUnarchiveApiDoc.opera
 });
 
 export const availabilityHandler = defineApiHandlers(cocktailsAvailabilityApiDoc.operations, {
-  PUT: ({ workspace, user, params, body }) => cocktails.setCocktailAvailability(workspace, user, params.cocktailId, body.unavailable),
+  PUT: ({ workspace, actor, params, body }) => cocktails.setCocktailAvailability(workspace, actor, params.cocktailId, body.unavailable),
 });
 
 // Export/import serve the raw legacy data-dump format (NOT the clean DTO envelope)

@@ -9,7 +9,7 @@
 import prisma from '../../../prisma/prisma';
 import { createLog } from '@lib/auditLog';
 import { ApiError } from '@lib/http/ApiError';
-import { MASTER_API_KEY_USER_ID } from '@lib/http/requestAuth';
+import { DEVICE_USER_ID_PREFIX, MASTER_API_KEY_USER_ID } from '@lib/http/requestAuth';
 import { assertIdsInWorkspace } from '@lib/api/scope';
 import { BULK_TX_TIMEOUT_MS, lockWorkspaceScope, runTx, type Db, type Tx } from '@lib/db/tx';
 import { assertWithinLimit } from '@lib/entitlements/guards';
@@ -56,10 +56,17 @@ const logInclude = {
 
 const groupCountInclude = { _count: { select: { calculations: true } } } satisfies Prisma.CocktailCalculationGroupInclude;
 
-/** Calculations need a real user for `updatedByUserId`; the master key has none. */
+/**
+ * Calculations need a real user for `updatedByUserId`; the master key has none. Bar devices reach calculations only
+ * through the operator of a member profile (`manage`), who acts as the member; a device's own synthetic user never
+ * writes one.
+ */
 function assertRealUser(user: User): void {
   if (user.id === MASTER_API_KEY_USER_ID) {
     throw new ApiError(403, 'MASTER_KEY_NOT_ALLOWED', 'The master API key cannot write calculations; use a workspace API key or a user session');
+  }
+  if (user.id.startsWith(DEVICE_USER_ID_PREFIX)) {
+    throw new ApiError(403, 'FORBIDDEN', 'Calculations on a bar device need the operator of a member profile');
   }
 }
 

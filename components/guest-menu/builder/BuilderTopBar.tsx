@@ -1,5 +1,5 @@
 /** Builder top bar: name/status, locale + output + device switchers, undo/redo, autosave state, phone test, publish. */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import {
@@ -50,14 +50,27 @@ function PhoneTestButton() {
   const [svg, setSvg] = useState<string | null>(null);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const [regenerated, setRegenerated] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+
+  // The dropdown is open while the focus is inside it (CSS `focus-within`). Removing or disabling the focused button
+  // would close it, so the focus moves to the panel first: the dropdown stays open and shows the new QR code.
+  const keepOpen = () => panelRef.current?.focus();
+
+  useEffect(() => {
+    if (confirmRegenerate) cancelRef.current?.focus();
+  }, [confirmRegenerate]);
 
   const regenerate = async () => {
+    keepOpen();
     setRegenerating(true);
     try {
       const updated = await regenerateGuestMenuPreviewToken(workspaceId, menu.id);
       // Keep the local (possibly not yet autosaved) draft.
       setMenu({ ...updated, draft: menu.draft });
       setConfirmRegenerate(false);
+      setRegenerated(true);
       alertService.success(t('builder.topBar.previewLinkRegenerated'));
     } catch (error) {
       alertApiV1Error(error, t('errors.save'));
@@ -85,14 +98,25 @@ function PhoneTestButton() {
 
   if (!url) return null;
   return (
-    <Dropdown align="end">
+    <Dropdown
+      align="end"
+      onBlur={(event) => {
+        // Closed (the focus left the dropdown): the next opening starts without the note and the confirmation.
+        if (event.currentTarget.contains(event.relatedTarget as Node | null) || regenerating) return;
+        setRegenerated(false);
+        setConfirmRegenerate(false);
+      }}
+    >
       <Button type="button" size="sm" variant="outline" title={t('builder.topBar.testOnPhone')}>
         <FaQrcode /> <span className="hidden 2xl:inline">{t('builder.topBar.testOnPhone')}</span>
       </Button>
       <DropdownContent className="w-72 p-3">
-        <div className="flex flex-col items-center gap-2 text-center">
+        <div ref={panelRef} tabIndex={-1} className="flex flex-col items-center gap-2 text-center outline-none">
           <p className="text-sm font-semibold">{t('builder.topBar.testOnPhone')}</p>
           {svg ? <div className="w-48 bg-white p-2 [&_svg]:h-auto [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} /> : <Spinner />}
+          <p role="status" className={regenerated ? 'text-xs font-semibold text-success' : 'sr-only'}>
+            {regenerated ? t('builder.topBar.previewLinkRegenerated') : null}
+          </p>
           <p className="text-xs text-base-content/60">{t('builder.topBar.testOnPhoneHint')}</p>
           <div className="flex gap-2">
             <Button
@@ -120,7 +144,17 @@ function PhoneTestButton() {
               <div className="flex flex-col items-center gap-1 border-t border-base-300 pt-2">
                 <p className="text-xs text-warning">{t('builder.topBar.regeneratePreviewLinkConfirm')}</p>
                 <div className="flex gap-2">
-                  <Button type="button" size="xs" variant="ghost" onClick={() => setConfirmRegenerate(false)} disabled={regenerating}>
+                  <Button
+                    ref={cancelRef}
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      keepOpen();
+                      setConfirmRegenerate(false);
+                    }}
+                    disabled={regenerating}
+                  >
                     {t('access.cancel')}
                   </Button>
                   <Button type="button" size="xs" variant="warning" loading={regenerating} onClick={regenerate}>
@@ -129,7 +163,16 @@ function PhoneTestButton() {
                 </div>
               </div>
             ) : (
-              <Button type="button" size="xs" variant="ghost" onClick={() => setConfirmRegenerate(true)}>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  keepOpen();
+                  setRegenerated(false);
+                  setConfirmRegenerate(true);
+                }}
+              >
                 <FaSyncAlt aria-hidden /> {t('builder.topBar.regeneratePreviewLink')}
               </Button>
             ))}

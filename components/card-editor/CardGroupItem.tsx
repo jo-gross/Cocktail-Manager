@@ -85,6 +85,8 @@ export function CardGroupItem({
     { label: t('manage:itemSpecialPrice'), icon: <FaEuroSign />, onClick: () => setEditingSpecialPrice(true), disabled: showSpecialPriceInput },
     { label: t('delete'), icon: <FaTrashAlt />, onClick: onRemove, isDanger: true },
   ];
+  // Every item of the card has this menu: its name tells them apart for screen readers.
+  const itemActionsLabel = cocktail?.name ? t('moreActionsFor', { name: cocktail.name }) : t('moreActions');
 
   const specialPriceInput = (
     <ButtonGroup className="w-full">
@@ -136,7 +138,7 @@ export function CardGroupItem({
         <div className="flex items-center gap-2">
           {!isArchived ? <DragHandle attributes={attributes} listeners={listeners} /> : null}
           <div className="min-w-0 flex-1 truncate font-medium">{cocktail?.name ?? (loadingCocktails ? '…' : t('unknown'))}</div>
-          {!isArchived ? <ItemActionMenu actions={itemActions} /> : null}
+          {!isArchived ? <ItemActionMenu actions={itemActions} ariaLabel={itemActionsLabel} /> : null}
         </div>
         {showSpecialPriceInput ? specialPriceInput : null}
       </div>
@@ -149,7 +151,7 @@ export function CardGroupItem({
         {!isArchived ? (
           <div className="flex items-center justify-between gap-2">
             <DragHandle attributes={attributes} listeners={listeners} />
-            <ItemActionMenu actions={itemActions} />
+            <ItemActionMenu actions={itemActions} ariaLabel={itemActionsLabel} />
           </div>
         ) : null}
 

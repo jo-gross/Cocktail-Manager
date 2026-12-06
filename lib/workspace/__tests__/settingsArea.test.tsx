@@ -59,6 +59,21 @@ describe('settings navigation', () => {
       expect(groups.map((group) => group.group)).toEqual(['content', 'access']);
     }
   });
+
+  it('lists every settings page in order; devices and profiles are pages of the manage overview', () => {
+    expect(SETTINGS_NAV_ITEMS.map((item) => item.id)).toEqual([
+      'general',
+      'public',
+      'languages',
+      'translations',
+      'recipes',
+      'users',
+      'apiKeys',
+      'data',
+      'danger',
+    ]);
+    expect(SETTINGS_NAV_ITEMS.filter((item) => item.group === 'access').map((item) => item.id)).toEqual(['users', 'apiKeys']);
+  });
 });
 
 describe('SettingsLayout (SSR)', () => {
@@ -90,6 +105,13 @@ describe('SettingsLayout (SSR)', () => {
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings/danger"');
     expect(html).not.toContain('href="/workspaces/ws1/manage/settings"');
     expect(html).toContain(enSettings.pages.users.title);
+  });
+
+  it('leaves devices and profiles out of the navigation, also for admins', async () => {
+    const html = await render(<SettingsLayout page="users">x</SettingsLayout>, Role.ADMIN, 'en');
+    // Sidebar and mobile tab bar: the nine settings pages each, nothing of the devices or profiles.
+    expect(html.match(/href="\/workspaces\/ws1\/manage\/settings[^"]*"/g)).toHaveLength(2 * SETTINGS_NAV_ITEMS.length);
+    for (const path of ['settings/devices', 'settings/profiles', 'manage/devices', 'manage/profiles']) expect(html).not.toContain(path);
   });
 
   it('lets wide pages use the full width', async () => {

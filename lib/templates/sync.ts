@@ -8,6 +8,7 @@
 import { Prisma, type TemplateKind } from '@generated/prisma/client';
 import prisma from '../../prisma/prisma';
 import { BULK_TX_TIMEOUT_MS, lockWorkspaceScope, runTx, type Tx } from '@lib/db/tx';
+import { notifyWorkspaceEvent } from '@lib/events/notify';
 import { executeBackupImport, prepareBackupImport } from '@lib/backup/importHandler';
 import { regenerateUnitConversionsTx } from '@lib/api/controllers/units';
 import { listBuiltInTemplateKeys, loadBuiltInTemplate, readBuiltInManifest } from '@lib/templates/builtIn';
@@ -59,7 +60,11 @@ async function syncTemplate(key: string): Promise<'created' | 'updated' | 'curre
       const published = current?.published ?? manifest.published;
       const isDefault = current?.isDefault ?? manifest.isDefault;
       const sortOrder = current?.sortOrder ?? manifest.sortOrder;
-      if (current) await tx.workspace.delete({ where: { id: current.workspaceId } });
+      if (current) {
+        // Replaces the previous template workspace (its queue goes with it).
+        await tx.workspace.delete({ where: { id: current.workspaceId } });
+        await notifyWorkspaceEvent(tx, current.workspaceId, 'queue');
+      }
       if (isDefault) await clearOtherDefaults(tx, manifest.kind, workspace.id);
       await tx.workspaceTemplate.create({
         data: {

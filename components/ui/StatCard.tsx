@@ -4,6 +4,7 @@ import { Badge } from './Badge';
 import { cn } from './cn';
 import { Skeleton } from './Skeleton';
 import { toIntlLocale } from '@lib/i18n/format';
+import { formatNumber as formatLocaleNumber } from '@lib/NumberUtils';
 
 export interface StatCardProps {
   title: string;
@@ -27,14 +28,15 @@ export function StatCard({ title, value, desc, delta, previousValue, previousPer
   };
 
   const displayValue = formatNumber(value);
-  const displayDelta = delta !== undefined ? delta.toFixed(1) : null;
+  // Rounded to one decimal; a trailing zero is dropped (12 %, 12,5 %).
+  const displayDelta = delta !== undefined ? formatLocaleNumber(Math.abs(delta), { maximumFractionDigits: 1 }) : null;
   const isPositive = delta !== undefined && delta > 0;
   const isNegative = delta !== undefined && delta < 0;
 
   const deltaBadge =
     delta !== undefined ? (
       <Badge variant={isPositive ? 'success' : isNegative ? 'error' : 'neutral'} size="sm" outline className="w-fit font-medium">
-        {isPositive ? '↗︎' : isNegative ? '↘︎' : '→'} {Math.abs(Number(displayDelta))}%
+        {isPositive ? '↗︎' : isNegative ? '↘︎' : '→'} {displayDelta}%
         {previousValue !== undefined && (
           <>
             {' '}

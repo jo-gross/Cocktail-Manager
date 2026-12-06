@@ -97,6 +97,7 @@ export const contentTranslationsApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'TRANSLATIONS_READ',
+      device: 'manage',
       tags: [ApiTags.contentTranslations],
       summary: 'List content translations',
       description:
@@ -109,6 +110,7 @@ export const contentTranslationsApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'TRANSLATIONS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.contentTranslations],
       summary: 'Bulk upsert content translations',
       description:

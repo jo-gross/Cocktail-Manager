@@ -71,6 +71,9 @@ export function selectTemplateContent(data: BackupImportData, mode: TemplateAppl
   const garnishes = new Set([...picked.garnishes, ...recipeGarnishes.map((row) => row.garnishId)]);
   const ingredientRows = data.ingredient.filter((row) => ingredients.has(row.id));
   const tags = new Set([...cocktailRows, ...ingredientRows].flatMap((row) => row.tags));
+  // Stations only come along with a card group that uses them.
+  const groupStations = data.cocktailCardGroupStations?.filter((row) => groups.has(row.groupId));
+  const stations = new Set(groupStations?.map((row) => row.stationId));
 
   return {
     ...data,
@@ -102,6 +105,8 @@ export function selectTemplateContent(data: BackupImportData, mode: TemplateAppl
     // Guest menus built on a selected card come along (without custom designs: they fall back to the built-in template).
     guestMenus: data.guestMenus?.filter((menu) => menu.sourceMode === 'FIXED_CARD' && menu.sourceCardId != null && cards.has(menu.sourceCardId)),
     guestMenuTemplates: [],
+    barStations: data.barStations?.filter((row) => stations.has(row.id)),
+    cocktailCardGroupStations: groupStations,
   };
 }
 
@@ -182,6 +187,49 @@ export function pivotTemplateLocale(data: BackupImportData, from: string, to: st
     ingredientTranslations: ingredients.translations,
     cocktailRecipe: cocktails.entities,
     cocktailRecipeTranslations: cocktails.translations,
+  };
+}
+
+/** Renames the strings of every `tags` array in a guest menu document (custom filters, rule sources). */
+function renameMenuTags(value: unknown, rename: (tag: string) => string): unknown {
+  if (Array.isArray(value)) return value.map((entry) => renameMenuTags(entry, rename));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [
+      key,
+      key === 'tags' && Array.isArray(entry) ? entry.map((tag) => (typeof tag === 'string' ? rename(tag) : tag)) : renameMenuTags(entry, rename),
+    ]),
+  );
+}
+
+/**
+ * Staff screens show tags as stored, so a template's tags (language-neutral keys like `fresh` with a label per
+ * language) are renamed to their label in `locale`, lowercased like tags typed in the app (`frisch`). Labels stay, so
+ * guest menus in other languages keep their translations. Tags without a label in `locale`, and tags whose new name
+ * another tag already has, keep their key; cocktails, ingredients and guest menu filters follow the rename.
+ */
+export function localizeTemplateTags(data: BackupImportData, locale: string): BackupImportData {
+  const definitions = data.tagDefinitions ?? [];
+  const taken = new Set([...definitions.map((row) => row.tag), ...[...data.cocktailRecipe, ...data.ingredient].flatMap((row) => row.tags)]);
+  const renames = new Map<string, string>();
+  for (const row of definitions) {
+    const name = row.label?.[locale]?.trim().toLocaleLowerCase(locale);
+    if (!name || name === row.tag || taken.has(name)) continue;
+    renames.set(row.tag, name);
+    taken.add(name);
+  }
+  if (renames.size === 0) return data;
+  const rename = (tag: string) => renames.get(tag) ?? tag;
+  return {
+    ...data,
+    tagDefinitions: definitions.map((row) => ({ ...row, tag: rename(row.tag) })),
+    cocktailRecipe: data.cocktailRecipe.map((row) => ({ ...row, tags: row.tags.map(rename) })),
+    ingredient: data.ingredient.map((row) => ({ ...row, tags: row.tags.map(rename) })),
+    guestMenus: data.guestMenus?.map((menu) => ({
+      ...menu,
+      draft: renameMenuTags(menu.draft, rename),
+      published: menu.published == null ? menu.published : renameMenuTags(menu.published, rename),
+    })),
   };
 }
 

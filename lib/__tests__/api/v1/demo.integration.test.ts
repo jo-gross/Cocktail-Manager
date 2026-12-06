@@ -10,6 +10,7 @@ import { ensureBuiltInTemplates } from '@lib/templates/sync';
 import { auth } from '@lib/auth';
 import { markWorkspaceAsTemplate } from '@lib/api/controllers/adminTemplates';
 import { loadPublicMenu } from '@lib/guest-menu/public.server';
+import { loadQueueSnapshot } from '@lib/api/controllers/queue';
 import { parseContentLocales } from '@lib/workspace/workspaceLocaleSettings';
 import prisma from '../../../../prisma/prisma';
 import { createMockRequest, createMockResponse, type ApiHandler, type MockRequestOptions } from '@test/helpers/invokeHandler';
@@ -168,6 +169,11 @@ describe('demo create-workspace + demo-login', () => {
     expect(statistics.some((item) => item.cocktailCardId === cards[0]!.id && item.actionSource === 'CARD')).toBe(true);
     expect(await prisma.cocktailRating.count({ where: { cocktail: { workspaceId } } })).toBeGreaterThanOrEqual(2);
     expect(await prisma.cocktailQueue.count({ where: { workspaceId } })).toBe(2);
+    // The queue names the demo user as who ordered and who makes the drink in progress (not "Unknown").
+    const demoUser = expect.objectContaining({ kind: 'user', id: data.userId, name: 'Demo user' });
+    const { items: queue } = await loadQueueSnapshot(workspaceId);
+    expect(queue.map((item) => item.origin)).toEqual([demoUser, demoUser]);
+    expect(queue.filter((item) => item.inProgress).map((item) => item.inProgressBy)).toEqual([demoUser]);
 
     const login = await invoke(demoLoginHandler, { method: 'POST', body: { userId: data.userId, loginToken: data.loginToken } });
     expect(login.status).toBe(200);

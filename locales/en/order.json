@@ -34,5 +34,13 @@
   "glassNotFound": "Glass not found",
   "noCocktailsInOrder": "No cocktails in the order",
   "searchPlaceholder": "Name, description or tags...",
-  "notesPlaceholder": "e.g. For Tim and friends ..."
+  "notesPlaceholder": "e.g. For Tim and friends ...",
+  "queueTarget": {
+    "label": "For",
+    "card": "As on the card",
+    "none": "All",
+    "stations": "Stations",
+    "devices": "Devices",
+    "thisDevice": "{{name}} (this device)"
+  }
 }

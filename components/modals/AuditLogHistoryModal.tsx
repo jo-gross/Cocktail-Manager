@@ -10,6 +10,7 @@ import { Badge, Button, Loading } from '@components/ui';
 
 import type { AuditLogDto } from '@lib/schemas/auditLogs';
 import { fetchAuditLogsSafe } from '@lib/network/auditLogs';
+import { numberLocale } from '@lib/NumberUtils';
 
 interface AuditLogHistoryModalProps {
   entityType: string;
@@ -243,7 +244,7 @@ export function AuditLogHistoryModal({ entityType, entityId, entityName }: Audit
               {stepData?.ingredients
                 ? Object.entries(stepData.ingredients as Record<string, Record<string, unknown>>).map(([ingName, ing]: [string, Record<string, unknown>]) => (
                     <div key={ingName} className="flex flex-row gap-2 pl-2 text-sm text-error/70 line-through">
-                      <span>{Number(ing?.amount)?.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? ''}</span>
+                      <span>{Number(ing?.amount)?.toLocaleString(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? ''}</span>
                       <span>{ing?.unit ? t(String(ing.unit)) : ''}</span>
                       <span>
                         {ingName}
@@ -331,15 +332,15 @@ export function AuditLogHistoryModal({ entityType, entityId, entityName }: Audit
                         <>
                           {!isUndefinedish(amountChange.lhs) && (
                             <span className="text-error line-through">
-                              {Number(amountChange.lhs).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                              {Number(amountChange.lhs).toLocaleString(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                             </span>
                           )}
                           <span className="rounded bg-success/10 px-0.5 font-medium text-success">
-                            {Number(amount)?.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? ''}
+                            {Number(amount)?.toLocaleString(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? ''}
                           </span>
                         </>
                       ) : (
-                        <span>{Number(amount)?.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? ''}</span>
+                        <span>{Number(amount)?.toLocaleString(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? ''}</span>
                       )}
                       {/* Unit */}
                       {unitChange && unitChange.kind === 'E' ? (
@@ -381,7 +382,7 @@ export function AuditLogHistoryModal({ entityType, entityId, entityName }: Audit
                     return (
                       <div key={`removed-ing-${removedIngName}`} className="flex flex-row items-baseline gap-1 pl-2 text-sm text-error/70 line-through">
                         <span>−</span>
-                        <span>{Number(removedIng?.amount)?.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? ''}</span>
+                        <span>{Number(removedIng?.amount)?.toLocaleString(numberLocale(), { minimumFractionDigits: 0, maximumFractionDigits: 2 }) ?? ''}</span>
                         <span>{removedIng?.unit ? t(String(removedIng.unit)) : ''}</span>
                         <span>{String(removedIngName)}</span>
                         {removedIng?.optional === true && <span>{ti18n('cocktail:optional')}</span>}
@@ -971,10 +972,18 @@ export function AuditLogHistoryModal({ entityType, entityId, entityName }: Audit
                       {log.user?.image ? (
                         <img src={log.user.image} alt={log.user.name || 'User'} className="h-6 w-6 rounded-full" />
                       ) : (
-                        <div className="flex h-6 w-6 items-center justify-center rounded-full text-xs">{log.user?.name?.[0] || '?'}</div>
+                        <div className="flex h-6 w-6 items-center justify-center rounded-full text-xs">
+                          {(log.user?.name || log.profile?.name || log.device?.name)?.[0] || '?'}
+                        </div>
                       )}
                       <div className="flex flex-col">
-                        <span className="text-sm font-semibold">{log.user?.name || ti18n('common:unknown')}</span>
+                        <span className="text-sm font-semibold">{log.user?.name || log.profile?.name || log.device?.name || ti18n('common:unknown')}</span>
+                        {/* Changes on a bar device: the device (and the profile, while the bar attributes profiles). */}
+                        {log.device && (log.user || log.profile) ? (
+                          <span className="text-xs text-base-content/60">
+                            {[log.user ? log.profile?.name : undefined, log.device.name].filter(Boolean).join(' · ')}
+                          </span>
+                        ) : null}
                         <span className="text-xs text-base-content/60">{formatDateTime(new Date(log.createdAt))}</span>
                       </div>
                     </div>

@@ -11,6 +11,7 @@ import { isPdfServiceConfigured } from '@lib/pdf/browser';
 import { INSTANCE_API_VERSION, entitlementsMode, instanceCapabilities } from '@lib/instance/config';
 import { decodeWorkspaceCursor, encodeWorkspaceCursor } from '@lib/instance/cursor';
 import { latestPerWorkspace, mapUsage, pickOwners } from '@lib/instance/usage';
+import { activeDeviceWhere } from '@lib/entitlements/usage';
 import {
   INSTANCE_USERS_MAX_RESULTS,
   type InstanceInfoDto,
@@ -63,7 +64,7 @@ async function summarize(rows: SummaryRow[]): Promise<InstanceWorkspaceSummaryDt
   const inPage = { workspaceId: { in: ids } };
   const now = new Date();
 
-  const [cocktails, members, calculations, guestMenusPublished, signageScreens, apiKeys, auditLogs, owners, entitlements] = await Promise.all([
+  const [cocktails, members, calculations, guestMenusPublished, signageScreens, apiKeys, devices, auditLogs, owners, entitlements] = await Promise.all([
     prisma.cocktailRecipe.groupBy({ by: ['workspaceId'], where: { ...inPage, isArchived: false }, _count: { _all: true } }),
     prisma.workspaceUser.groupBy({ by: ['workspaceId'], where: inPage, _count: { _all: true }, _max: { lastOpened: true } }),
     prisma.cocktailCalculation.groupBy({ by: ['workspaceId'], where: inPage, _count: { _all: true } }),
@@ -74,6 +75,7 @@ async function summarize(rows: SummaryRow[]): Promise<InstanceWorkspaceSummaryDt
       where: { ...inPage, revoked: false, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
       _count: { _all: true },
     }),
+    prisma.workspaceDevice.groupBy({ by: ['workspaceId'], where: { ...inPage, ...activeDeviceWhere(now) }, _count: { _all: true } }),
     // Newest audit log entry per workspace: one lookup in `AuditLog(workspaceId, createdAt)` each, instead of a
     // `groupBy` that reads every entry of the page's workspaces.
     prisma.$queryRaw<Array<{ workspaceId: string; at: Date | null }>>`
@@ -86,7 +88,7 @@ async function summarize(rows: SummaryRow[]): Promise<InstanceWorkspaceSummaryDt
     prisma.workspaceEntitlement.findMany({ where: inPage, select: { workspaceId: true, version: true, hash: true, snapshot: true } }),
   ]);
 
-  const usage = mapUsage(ids, { cocktails, members, calculations, guestMenusPublished, signageScreens, apiKeys });
+  const usage = mapUsage(ids, { cocktails, members, calculations, guestMenusPublished, signageScreens, apiKeys, devices });
   const lastActivity = latestPerWorkspace(
     auditLogs,
     members.map((group) => ({ workspaceId: group.workspaceId, at: group._max.lastOpened })),

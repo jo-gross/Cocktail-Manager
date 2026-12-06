@@ -10,6 +10,12 @@ This document describes all environment variables that can be configured for the
 | -------------- | ------------------------------------- | --------------------------------------------------------- |
 | `DATABASE_URL` | PostgreSQL database connection string | `postgres://user:password@localhost:5432/cocktail_recipe` |
 
+The live queue of the bar view keeps one extra connection per app process open while a bar view is open: it
+`LISTEN`s on the Postgres channel `cm_events` (no new variable; it uses `DATABASE_URL`). That needs a session-level
+connection: behind PgBouncer in **transaction** mode `LISTEN` does not work. The bar view checks the queue with a
+conditional request after 15 seconds without queue events, or every 5 seconds if the stream fails to open.
+Several app instances against one database work without further setup.
+
 ### Authentication
 
 For authentication-related environment variables, see [Authentication Methods](AUTH.md).
@@ -27,13 +33,75 @@ For authentication-related environment variables, see [Authentication Methods](A
 
 | Variable              | Description                                                                                                                                                                                                                              | Default | Example                                 |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------- |
-| `TRUST_PROXY`         | Which proxy headers identify the client IP for rate limits (guest menu PIN attempts, public menu/image endpoints). `false`/unset: socket address only. `true` or a number N: N-th `X-Forwarded-For` entry from the right (`true` = 1 = the address your nearest proxy saw), fallback `X-Real-IP`. `cloudflare`: `CF-Connecting-IP`. | `false` | `true`, `2`, `cloudflare`               |
+| `TRUST_PROXY`         | Which proxy headers identify the client IP for rate limits (guest menu PIN attempts, public menu/image endpoints, bar device pairing). `false`/unset: socket address only. `true` or a number N: N-th `X-Forwarded-For` entry from the right (`true` = 1 = the address your nearest proxy saw), fallback `X-Real-IP`. `cloudflare`: `CF-Connecting-IP`. | `false` | `true`, `2`, `cloudflare`               |
 
-**Reverse proxy setups (nginx, Traefik, Caddy, Cloudflare, …):** set `TRUST_PROXY`. Without it every request reaches the app from the proxy's address, so all guests share **one** rate-limit bucket (a few wrong PIN entries by one guest can briefly lock out others). Only trust as many hops as you actually run – a client can prepend arbitrary entries to `X-Forwarded-For`, which is why the entries are counted from the right. Only use `cloudflare` if the app is reachable exclusively through Cloudflare. If an `X-Forwarded-For` header arrives while `TRUST_PROXY` is unset, the server logs a one-time warning.
+**Reverse proxy setups (nginx, Traefik, Caddy, Cloudflare, …):** set `TRUST_PROXY`. Without it every request reaches the app from the proxy's address, so all guests share **one** rate-limit bucket (a few wrong PIN entries by one guest can briefly lock out others; likewise, all tablets share one bar device pairing allowance). Only trust as many hops as you actually run – a client can prepend arbitrary entries to `X-Forwarded-For`, which is why the entries are counted from the right. Only use `cloudflare` if the app is reachable exclusively through Cloudflare. If an `X-Forwarded-For` header arrives while `TRUST_PROXY` is unset, the server logs a one-time warning.
 
 **Public URL:** canonical/`og:url` links and QR codes of guest menus use `NEXT_PUBLIC_APP_URL` (inlined at build time), `NEXTAUTH_URL` or `BETTER_AUTH_URL` (runtime, see [Authentication Methods](AUTH.md)). If none is set, the origin is taken from the request's `Host`/`X-Forwarded-Host` headers (logged once as a warning) – a spoofed `Host` header could then end up in cached guest menu pages. Set `BETTER_AUTH_URL` to the public URL in production.
 
-Independently of the client IP, guest menu PIN entry is limited per menu: after 30 wrong codes within about 10 minutes (from any IP) new unlock attempts get `429` with `Retry-After` until the budget refills; guests that already unlocked the menu are not affected.
+Guest menu PIN entry allows 5 attempts per minute per client IP and menu. IPv6 clients count by their /64 network, since one connection usually gets a whole /64 and could otherwise use a fresh address for every attempt; the trade-off is that all guests within one /64 (e.g. one IPv6 guest Wi-Fi) share those 5 attempts. Independently of the client IP, guest menu PIN entry is also limited per menu: after 30 wrong codes within about 10 minutes (from any IP) new unlock attempts get `429` with `Retry-After` until the budget refills; guests that already unlocked the menu are not affected.
+
+**Bar devices** ([DEVICES.md](DEVICES.md)) need no variable of their own. Pairing (`POST /api/device/pair`) allows 20 failed attempts per client IP within 10 minutes (successful pairings use none) and at most 1000 failed attempts per instance within 10 minutes (from any IP; then every attempt gets `429` until older failures expire, while a manager can still set up a tablet with "Dieses Gerät einrichten" in Verwaltung → Geräte). Behind a reverse proxy without `TRUST_PROXY`, all clients share one pairing allowance, so a few wrong codes anywhere can briefly block pairing for everyone. The device cookie `cm-device` and the cookie of a device's operator `cm-operator` (a profile signed in with its PIN) are `Secure` when the request arrives over https, directly or with `X-Forwarded-Proto: https` from your proxy. Pairing links and their QR codes use the origin of the manager's browser, else the public URL below. Wrong PINs are counted per profile and per device in the database, not per IP, so they need no `TRUST_PROXY`; the inactivity lock of operators, the shortest PIN and the attribution of profiles are settings of each bar (Verwaltung → Geräte), not variables.
+
+#### Live queue behind a reverse proxy
+
+The bar view receives queue changes, and bar devices their own changes, over Server-Sent Events: each open bar view
+keeps one long-lived `GET /api/v1/workspaces/{workspaceId}/events` response (`text/event-stream`) with a comment line
+every 25 seconds. The app sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. A proxy in front
+of the app has to
+
+- **pass each event on at once** instead of collecting the response in a buffer, and
+- **keep a connection without traffic open for at least 30 seconds** (the heartbeat comes every 25 seconds).
+
+Compression is fine as long as the proxy flushes every event.
+
+| Proxy | What it needs |
+| --- | --- |
+| nginx | Nothing beyond a usual `proxy_pass`: nginx honours `X-Accel-Buffering: no`, so the default `proxy_buffering on` and `gzip` (also with `text/event-stream` in `gzip_types`) pass every event at once. Keep `proxy_read_timeout` (default 60 s) at 30 s or more. |
+| Traefik | Nothing: Traefik passes event streams on at once. If you use the `compress` middleware and events arrive in batches (some Traefik 3 versions compressed event streams without flushing them), add `text/event-stream` to its `excludedContentTypes`. |
+| Caddy | Nothing: `reverse_proxy` flushes `text/event-stream` responses at once. If you use `encode` and events arrive in batches (older Caddy versions), leave the stream out, e.g. `@compress not path /api/v1/workspaces/*/events` and `encode @compress gzip`. |
+| Cloudflare (proxy or Tunnel) | Nothing: Cloudflare passes the stream on as it arrives (do not turn on the Enterprise setting "Response Buffering" for the app) and closes connections without traffic after 100 seconds, which the heartbeat prevents. `no-transform` keeps Cloudflare from compressing it. Do not add a cache rule for `/api/*`. If events still arrive late, the bar view polls (below). |
+
+A minimal nginx site for the app (the checks of the bar devices feature ran against nginx with these lines, default
+buffering and `gzip on`):
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Set `TRUST_PROXY` and `BETTER_AUTH_URL` as described above. Pairing a bar device, unpairing it and the operator sign-in
+only accept requests whose `Origin` matches the forwarded host (`Host` or `X-Forwarded-Host`) or the public URL
+(`BETTER_AUTH_URL`), so forward the host as above or set the public URL; otherwise they answer `403`.
+
+**Without a working stream nothing breaks.** If no event arrives within 5 seconds (the proxy blocks or holds back the
+stream, PgBouncer in transaction mode prevents `LISTEN`, a browser without `EventSource`), the bar view loads the queue
+every 5 seconds instead, with `If-None-Match` (unchanged answers are `304` without a body), and tries the stream again
+about every 60 seconds. If the stream stays open without queue events, a conditional request reconciles the queue
+every 15 seconds. Without live updates, a bar device notices a revocation or a new operator
+at its next request instead of at once. To check a proxy, watch the stream with the session cookie of a signed-in
+browser: `curl -N -H 'Cookie: …' https://bar.example.com/api/v1/workspaces/<id>/events` must print `event: queue`
+right away and `: heartbeat` every 25 seconds.
+
+Each person and each bar device may hold at most 5 streams per workspace and 20 across all workspaces, and an app
+process at most 2000 streams in total; with several app instances the limits apply per instance. A refused stream
+answers `429 TOO_MANY_STREAMS` (per person or device) or `503 STREAM_CAPACITY_REACHED` (per process), both with
+`Retry-After: 60`; the bar view then polls as described above. A person's stream ends when the session it was opened
+with is signed out, revoked or expired, or the bar is suspended (re-checked every 60 seconds).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `EVENT_STREAMS_PER_PRINCIPAL` | `20` | Open streams of one person or bar device across all workspaces, per app process. A person with many tabs in many bars may need more. |
+| `EVENT_STREAMS_MAX` | `2000` | Open streams of one app process. Each costs a few kilobytes and one access check per minute; raise it for large instances, or add instances. |
+
+Both take a positive whole number; other values are ignored with a warning. Several instances need no extra setup: they share changes through Postgres
+`LISTEN/NOTIFY` (see `DATABASE_URL` above). A revoked bar device loses its open streams at once, on every instance (the
+revocation is sent over `cm_events` as well).
 
 ### Workspace Management
 
@@ -107,6 +175,9 @@ The `INSTANCE_MASTER_API_KEY` provides unrestricted access to all workspaces in 
 - Stored in secure secret management systems in production
 
 When set, this key can be used in the `Authorization: Bearer <key>` header to access any workspace endpoint with full permissions.
+
+Workspace API keys act as the person who created them: queue entries added with a key show that person as their origin
+in the bar view. Entries added with the master key have no origin.
 
 The master key also authenticates the read-only instance API for a hosting control plane (`/api/v1/instance/**`, see
 [Instance API](INSTANCE-API.md)). Without the key these routes answer `401`.
@@ -263,3 +334,19 @@ For runtime configuration changes:
 - Keep all credentials secure
 - In production, consider using secret management services (e.g., Docker secrets, Kubernetes secrets, AWS Secrets Manager)
 - For authentication-related security notes, see [Authentication Methods](AUTH.md)
+- Rotating `BETTER_AUTH_SECRET` also invalidates open bar device pairing codes (they are stored as an HMAC keyed with it); paired devices keep working
+
+### Response headers
+
+The app sets these itself (`next.config.mjs`); a reverse proxy does not need to add them. If yours adds its own
+`X-Frame-Options` or `Content-Security-Policy`, leave the two framable routes below out.
+
+| Header | Where |
+| --- | --- |
+| `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` | every route |
+| `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'` | every route except `/m/*` and `/signage`: no other site may show the app in a frame (clickjacking) |
+| none of the two above | `/m/*` (public guest menus; bars may embed them on their website, the page sends `frame-ancestors *`) and `/signage` (the monitor view, shown by signage players, often in a frame) |
+| `Referrer-Policy: no-referrer`, `Cache-Control: no-store` | `/geraet` (device pairing; QR codes printed before carry the code in the query) |
+
+Responses with their own `Content-Security-Policy` (images, the guest menu print preview) replace the framing CSP and
+keep `X-Frame-Options`.

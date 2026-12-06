@@ -25,6 +25,7 @@ import {
   guestMenusPreviewApiDoc,
   guestMenusPreviewTokenRegenerateApiDoc,
   guestMenusPublishApiDoc,
+  guestMenusQrApiDoc,
   guestMenusReorderApiDoc,
   guestMenusUnpublishApiDoc,
   guestMenuTemplatesBuiltInApiDoc,
@@ -73,23 +74,30 @@ export const previewHandler = defineApiHandlers(guestMenusPreviewApiDoc.operatio
   GET: ({ workspace, params, query }) => guestMenus.previewGuestMenu(workspace, params.menuId, query),
 });
 
+const qrSpec = guestMenusQrApiDoc.operations.GET;
+
 export const qrHandler = withCors(
   withHttpMethods({
-    [HTTPMethod.GET]: withWorkspacePermission([Role.USER], Permission.GUEST_MENUS_READ, async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
-      const menuId = req.query.menuId as string | undefined;
-      const query = GuestMenuQrQuerySchema.safeParse(req.query);
-      if (!menuId || !query.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request query'));
-      try {
-        const svg = await guestMenus.getGuestMenuQrSvg(workspace, menuId, query.data.target, query.data.margin, req, query.data.code);
-        res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-        res.setHeader('Cache-Control', query.data.code ? 'private, no-store' : 'private, max-age=300');
-        return res.status(200).send(svg);
-      } catch (error) {
-        if (error instanceof ApiError) return res.status(error.status).json(fail(error.code, error.message));
-        console.error('guest menu qr', error);
-        return res.status(500).json(fail('INTERNAL_ERROR', 'Internal error occurred!'));
-      }
-    }),
+    [HTTPMethod.GET]: withWorkspacePermission(
+      qrSpec.roles,
+      qrSpec.permission,
+      async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
+        const menuId = req.query.menuId as string | undefined;
+        const query = GuestMenuQrQuerySchema.safeParse(req.query);
+        if (!menuId || !query.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request query'));
+        try {
+          const svg = await guestMenus.getGuestMenuQrSvg(workspace, menuId, query.data.target, query.data.margin, req, query.data.code);
+          res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+          res.setHeader('Cache-Control', query.data.code ? 'private, no-store' : 'private, max-age=300');
+          return res.status(200).send(svg);
+        } catch (error) {
+          if (error instanceof ApiError) return res.status(error.status).json(fail(error.code, error.message));
+          console.error('guest menu qr', error);
+          return res.status(500).json(fail('INTERNAL_ERROR', 'Internal error occurred!'));
+        }
+      },
+      { device: qrSpec.device },
+    ),
   }),
   ['GET'],
 );

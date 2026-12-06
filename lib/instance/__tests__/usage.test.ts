@@ -12,10 +12,11 @@ describe('mapUsage', () => {
       guestMenusPublished: [group('a', 1)],
       signageScreens: [group('a', 2)],
       apiKeys: [group('b', 5)],
+      devices: [group('a', 6)],
     };
     const usage = mapUsage(['a', 'b'], groups);
-    expect(usage.get('a')).toEqual({ cocktails: 3, members: 2, calculations: 0, guestMenusPublished: 1, signageScreens: 2, apiKeys: 0 });
-    expect(usage.get('b')).toEqual({ cocktails: 1, members: 0, calculations: 4, guestMenusPublished: 0, signageScreens: 0, apiKeys: 5 });
+    expect(usage.get('a')).toEqual({ cocktails: 3, members: 2, calculations: 0, guestMenusPublished: 1, signageScreens: 2, apiKeys: 0, devices: 6 });
+    expect(usage.get('b')).toEqual({ cocktails: 1, members: 0, calculations: 4, guestMenusPublished: 0, signageScreens: 0, apiKeys: 5, devices: 0 });
   });
 
   it('counts 0 for workspaces without rows and ignores rows of other workspaces', () => {
@@ -26,6 +27,7 @@ describe('mapUsage', () => {
       guestMenusPublished: [],
       signageScreens: [],
       apiKeys: [],
+      devices: [],
     };
     const usage = mapUsage(['a'], groups);
     expect(usage.get('a')).toEqual(emptyUsage());

@@ -45,8 +45,9 @@ export function PlanCard({ entitlement, workspaceId }: { entitlement: WorkspaceE
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">{t('plan:card.usage')}</h3>
           <ul className="flex flex-col gap-2">
-            {LIMIT_KEYS.map((key) => {
-              const limit = plan.limits[key];
+            {LIMIT_KEYS.filter((key) => key !== 'devices' || plan.features.includes('devices')).map((key) => {
+              // Optional limit keys (devices) that a control plane leaves out are unlimited.
+              const limit = plan.limits[key] ?? null;
               const used = usage?.[key] ?? 0;
               const percent = usagePercent(used, limit);
               return (

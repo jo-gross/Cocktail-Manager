@@ -5,6 +5,9 @@
   "garnishes": "Garnishes",
   "glasses": "Glasses",
   "cards": "Bartender cards",
+  "stations": "Stations",
+  "devices": "Devices",
+  "profiles": "Profiles",
   "monitor": "External monitor",
   "statistics": "Statistics",
   "calculations": "Quantity calculations",
@@ -26,11 +29,13 @@
   "grouping": "Grouping",
   "groupByCocktailName": "Cocktail name (A–Z)",
   "groupNoneChronological": "None (chronological)",
+  "groupByOrigin": "Origin",
   "inProgress": "In progress",
   "advancedStatistics": "Advanced statistics",
   "section": {
     "recipes": "Recipes & bar",
     "display": "Menus & guests",
+    "barOperations": "Bar operations",
     "guestInfo": "Guest information",
     "numbers": "Insights",
     "workspace": "Workspace",
@@ -48,6 +53,9 @@
       "cards": "Compose cards for the bar",
       "guestMenus": "Design digital menus for guests",
       "monitor": "Content for external screens",
+      "stations": "Define the work areas of the bar",
+      "devices": "Pair and manage the tablets at the bar",
+      "profiles": "Manage staff and PINs for the devices",
       "guestInfo": "Define allergens and alcohol details",
       "tags": "Organize tags for filters and search",
       "statistics": "Analyze orders and trends",
@@ -63,5 +71,6 @@
   "help": "Help & tutorials",
   "profileMenu": "Profile menu for {{name}}",
   "openTodos_one": "{{count}} open checklist item",
-  "openTodos_other": "{{count}} open checklist items"
+  "openTodos_other": "{{count}} open checklist items",
+  "ownBarProfile": "My bar profile"
 }

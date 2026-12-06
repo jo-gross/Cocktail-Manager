@@ -16,7 +16,7 @@ import { fetchIngredients } from '@lib/network/ingredients';
 import ImageModal from '../../../../../components/modals/ImageModal';
 import { alertService } from '@lib/alertService';
 import EntityImportModal from '../../../../../components/modals/EntityImportModal';
-import '../../../../../lib/NumberUtils';
+import { formatNumber } from '../../../../../lib/NumberUtils';
 import { NextPageWithPullToRefresh } from '../../../../../types/next';
 import { normalizeString } from '@lib/StringUtils';
 import {
@@ -209,7 +209,7 @@ const IngredientsOverviewPage: NextPageWithPullToRefresh = () => {
       backLink={`/workspaces/${workspaceId}/manage`}
       actions={
         <div className={'flex items-center gap-2'}>
-          {selectedIds.size > 0 && (
+          {selectedIds.size > 0 && !userContext.device && (
             <Dropdown align="end">
               <Button type="button" variant="outline" size="sm" className="md:h-10 md:min-h-10 md:px-4" tabIndex={0}>
                 <FaFileDownload />
@@ -231,38 +231,40 @@ const IngredientsOverviewPage: NextPageWithPullToRefresh = () => {
               </DropdownContent>
             </Dropdown>
           )}
-          <Dropdown align="end">
-            <Button type="button" variant="outline" size="sm" className="md:h-10 md:min-h-10 md:px-4" tabIndex={0}>
-              <FaFileUpload />
-              {t('manage:importExport')}
-              <FaChevronDown />
-            </Button>
-            <DropdownContent tabIndex={0} className="z-[1] mt-2 block w-52">
-              <Menu
-                size="sm"
-                className="gap-1 [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-field [&_button]:px-3 [&_button]:py-2 [&_button]:text-left [&_button]:hover:bg-base-200"
-              >
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!workspaceId) return;
-                      modalContext.openModal(
-                        <EntityImportModal
-                          workspaceId={workspaceId as string}
-                          entityType="ingredients"
-                          onImportComplete={() => fetchIngredients(workspaceId, setIngredients, setLoading)}
-                        />,
-                      );
-                    }}
-                  >
-                    <FaFileUpload />
-                    {t('manage:importFromJson')}
-                  </button>
-                </li>
-              </Menu>
-            </DropdownContent>
-          </Dropdown>
+          {userContext.device ? null : (
+            <Dropdown align="end">
+              <Button type="button" variant="outline" size="sm" className="md:h-10 md:min-h-10 md:px-4" tabIndex={0}>
+                <FaFileUpload />
+                {t('manage:importExport')}
+                <FaChevronDown />
+              </Button>
+              <DropdownContent tabIndex={0} className="z-[1] mt-2 block w-52">
+                <Menu
+                  size="sm"
+                  className="gap-1 [&_button]:flex [&_button]:w-full [&_button]:items-center [&_button]:gap-2 [&_button]:rounded-field [&_button]:px-3 [&_button]:py-2 [&_button]:text-left [&_button]:hover:bg-base-200"
+                >
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!workspaceId) return;
+                        modalContext.openModal(
+                          <EntityImportModal
+                            workspaceId={workspaceId as string}
+                            entityType="ingredients"
+                            onImportComplete={() => fetchIngredients(workspaceId, setIngredients, setLoading)}
+                          />,
+                        );
+                      }}
+                    >
+                      <FaFileUpload />
+                      {t('manage:importFromJson')}
+                    </button>
+                  </li>
+                </Menu>
+              </DropdownContent>
+            </Dropdown>
+          )}
           {userContext.isUserPermitted(Role.MANAGER) && (
             <Link href={`/workspaces/${workspaceId}/manage/ingredients/create`} {...tourTarget('manage.ingredients.create')}>
               <Button variant="primary" shape="square" size="sm" className="md:h-10 md:min-h-10 md:w-10">
@@ -365,7 +367,7 @@ const IngredientsOverviewPage: NextPageWithPullToRefresh = () => {
                       <TableCell className={''}>
                         {ingredient.volumes.map((volume) => (
                           <div key={`ingredient-${ingredient.id}-volume-unit-${volume.id}`} className={'whitespace-nowrap'}>
-                            {volume.volume.toFixed(2).replace(/\D00(?=\D*$)/, '')} {userContext.getTranslation(volume.unit.name)}
+                            {formatNumber(volume.volume, { maximumFractionDigits: 2 })} {userContext.getTranslation(volume.unit.name)}
                           </div>
                         ))}
                       </TableCell>

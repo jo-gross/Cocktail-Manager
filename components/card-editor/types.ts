@@ -12,6 +12,8 @@ export type CardEditorGroup = {
   name: string;
   groupNumber: number;
   groupPrice?: number | null;
+  /** Bar stations of the group. */
+  stationIds?: string[];
   items: CardEditorGroupItem[];
 };
 

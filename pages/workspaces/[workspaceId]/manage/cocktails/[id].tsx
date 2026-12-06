@@ -126,22 +126,26 @@ function EditCocktailRecipe() {
           cocktailRecipe != undefined && userContext.isUserPermitted(Role.MANAGER) ? (
             <FormSection title={t('common:form.moreActions')}>
               <div className="flex flex-wrap gap-2">
-                {chromiumAvailable && (
+                {chromiumAvailable && !userContext.device && (
                   <Button type="button" variant="outline" onClick={handleExportPdf} disabled={exportingPdf}>
                     {exportingPdf ? <UiLoading size="sm" /> : <FaFileDownload aria-hidden />}
                     {t('manage:exportPdf')}
                   </Button>
                 )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() =>
-                    modalContext.openModal(<AuditLogHistoryModal entityType={'CocktailRecipe'} entityId={cocktailRecipe.id} entityName={cocktailRecipe.name} />)
-                  }
-                >
-                  <FaHistory aria-hidden />
-                  {t('manage:history')}
-                </Button>
+                {userContext.device ? null : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      modalContext.openModal(
+                        <AuditLogHistoryModal entityType={'CocktailRecipe'} entityId={cocktailRecipe.id} entityName={cocktailRecipe.name} />,
+                      )
+                    }
+                  >
+                    <FaHistory aria-hidden />
+                    {t('manage:history')}
+                  </Button>
+                )}
                 <CocktailArchiveButton cocktailRecipe={cocktailRecipe} workspaceId={workspaceId!} />
               </div>
             </FormSection>

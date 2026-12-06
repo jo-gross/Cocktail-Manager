@@ -175,7 +175,13 @@
     "TAGS_READ": "Read tag definitions and tag categories",
     "TAGS_UPDATE": "Edit tag definitions and tag categories",
     "BACKUPS_EXPORT": "Export full workspace backups",
-    "BACKUPS_IMPORT": "Import workspace backups"
+    "BACKUPS_IMPORT": "Import workspace backups",
+    "STATIONS_READ": "Read stations",
+    "STATIONS_UPDATE": "Create, change and delete stations",
+    "DEVICES_READ": "Read bar devices and open device codes",
+    "DEVICES_UPDATE": "Create device codes, configure and revoke bar devices",
+    "PROFILES_READ": "Read the operator profiles of bar devices (never PINs)",
+    "PROFILES_UPDATE": "Create, edit, archive and unlock operator profiles and reset their PINs"
   },
   "timezone": "Time zone",
   "timezoneHelp": "Together with the day start time, determines the current bar day (active card, “out today”).",

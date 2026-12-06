@@ -63,6 +63,11 @@ model User {
   WorkspaceApiKey       WorkspaceApiKey[]
   AuditLog              AuditLog[]
   guideProgress         UserGuideProgress[]
+  queuedItems           CocktailQueue[]         @relation("CocktailQueueCreatedBy")
+  queueItemsInProgress  CocktailQueue[]         @relation("CocktailQueueInProgressBy")
+  pairedDevices         WorkspaceDevice[]       @relation("WorkspaceDevicePairedBy")
+  devicePairingCodes    DevicePairingCode[]     @relation("DevicePairingCodeCreatedBy")
+  barProfiles           WorkspaceProfile[]
 
   @@map("User")
 }
@@ -113,6 +118,12 @@ enum WorkspaceSettingKey {
   contentLocales
   /// JSON array of onboarding checklist item ids marked as done without doing them
   onboardingChecklistSkipped
+  /// `true`: queue entries, bookings and audit entries of operators also store their profile (docs/DEVICES.md)
+  attributeProfiles
+  /// Shortest PIN of a profile (4–8 digits, default 4)
+  minPinLength
+  /// Inactivity lock of operators in seconds (60–3600, default 300) for devices without their own value
+  deviceAutoLockSeconds
 }
 
 model UserSetting {
@@ -258,6 +269,10 @@ model Workspace {
   GuestMenuTemplate                 GuestMenuTemplate[]
   TagCategory                       TagCategory[]
   TagDefinition                     TagDefinition[]
+  BarStation                        BarStation[]
+  devices                           WorkspaceDevice[]
+  devicePairingCodes                DevicePairingCode[]
+  profiles                          WorkspaceProfile[]
   entitlement                       WorkspaceEntitlement?
 
   @@index([updatedAt])
@@ -537,13 +552,43 @@ model CocktailCard {
 }
 
 model CocktailCardGroup {
-  id             String                  @id @default(cuid())
-  groupNumber    Int                     @default(autoincrement())
+  id             String                     @id @default(cuid())
+  groupNumber    Int                        @default(autoincrement())
   name           String
   cocktailCardId String
   groupPrice     Float?
-  cocktailCard   CocktailCard            @relation(fields: [cocktailCardId], references: [id], onDelete: Cascade)
+  cocktailCard   CocktailCard               @relation(fields: [cocktailCardId], references: [id], onDelete: Cascade)
   items          CocktailCardGroupItem[]
+  stations       CocktailCardGroupStation[]
+}
+
+/// Work area of a bar ("Tresen", "Tiki", …). Card groups are assigned to stations; the bartender view highlights or
+/// filters by them (docs/DEVICES.md, "Stations"). Names are unique per workspace, ignoring case (enforced under
+/// the `stations` workspace lock, see lib/api/controllers/stations.ts).
+model BarStation {
+  id          String                     @id @default(cuid())
+  workspaceId String
+  workspace   Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  /// Hex value from the fixed palette in lib/stations/palette.ts; null = no colour.
+  color       String?
+  sortOrder   Int                        @default(0)
+  groups      CocktailCardGroupStation[]
+  devices     WorkspaceDeviceStation[]
+  profiles    WorkspaceProfileStation[]
+  queueItems  CocktailQueue[]
+
+  @@index([workspaceId])
+}
+
+model CocktailCardGroupStation {
+  groupId   String
+  group     CocktailCardGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  stationId String
+  station   BarStation        @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, stationId])
+  @@index([stationId])
 }
 
 model CocktailCardGroupItem {
@@ -590,17 +635,23 @@ model CocktailCalculationGroup {
 }
 
 model CocktailStatisticItem {
-  id             String         @id @default(cuid())
+  id             String            @id @default(cuid())
   cocktailId     String
-  cocktail       CocktailRecipe @relation(fields: [cocktailId], references: [id], onDelete: Cascade)
+  cocktail       CocktailRecipe    @relation(fields: [cocktailId], references: [id], onDelete: Cascade)
   userId         String?
-  user           User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
   workspaceId    String
-  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace      Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   date           DateTime
   cocktailCardId String?
-  cocktailCard   CocktailCard?  @relation(fields: [cocktailCardId], references: [id], onDelete: SetNull)
+  cocktailCard   CocktailCard?     @relation(fields: [cocktailCardId], references: [id], onDelete: SetNull)
   actionSource   String?
+  /// Bar device that booked the cocktail (anonymous devices leave `userId` null).
+  deviceId       String?
+  device         WorkspaceDevice?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  /// Operator profile that booked on a device; only stored while the bar attributes profiles (`attributeProfiles`).
+  profileId      String?
+  profile        WorkspaceProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId, date])
 }
@@ -684,10 +735,39 @@ model CocktailQueue {
 
   inProgress Boolean @default(false)
 
+  /// Who queued the entry (session user or the creator of the API key); null for the master key and older entries.
+  createdByUserId    String?
+  createdByUser      User?     @relation("CocktailQueueCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  /// Who is making the entry; set with `inProgress`, cleared with it.
+  inProgressByUserId String?
+  inProgressByUser   User?     @relation("CocktailQueueInProgressBy", fields: [inProgressByUserId], references: [id], onDelete: SetNull)
+  inProgressAt       DateTime?
+
+  /// Bar device that queued the entry (set from the device access, never from the body).
+  createdByDeviceId     String?
+  createdByDevice       WorkspaceDevice?  @relation("CocktailQueueCreatedByDevice", fields: [createdByDeviceId], references: [id], onDelete: SetNull)
+  /// Bar device that is making the entry; set with `inProgress`, cleared with it.
+  inProgressByDeviceId  String?
+  inProgressByDevice    WorkspaceDevice?  @relation("CocktailQueueInProgressByDevice", fields: [inProgressByDeviceId], references: [id], onDelete: SetNull)
+  /// Station the entry was queued for ("Für"): the one chosen when queueing, else the first station of a device.
+  stationId             String?
+  station               BarStation?       @relation(fields: [stationId], references: [id], onDelete: SetNull)
+  /// Bar device the entry was queued for ("Für"), instead of a station: an entry has at most one target. A revoked
+  /// device stays the target of its entries.
+  targetDeviceId        String?
+  targetDevice          WorkspaceDevice?  @relation("CocktailQueueTargetDevice", fields: [targetDeviceId], references: [id], onDelete: SetNull)
+  /// Operator profile that queued the entry on a device; only stored while the bar attributes profiles.
+  createdByProfileId    String?
+  createdByProfile      WorkspaceProfile? @relation("CocktailQueueCreatedByProfile", fields: [createdByProfileId], references: [id], onDelete: SetNull)
+  /// Operator profile that is making the entry; set with `inProgress` (only while the bar attributes profiles).
+  inProgressByProfileId String?
+  inProgressByProfile   WorkspaceProfile? @relation("CocktailQueueInProgressByProfile", fields: [inProgressByProfileId], references: [id], onDelete: SetNull)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @default(now()) @updatedAt
 
   @@index([workspaceId, cocktailId, createdAt])
+  @@index([targetDeviceId])
 }
 
 model Ice {
@@ -770,6 +850,12 @@ enum Permission {
   TAGS_UPDATE
   BACKUPS_EXPORT
   BACKUPS_IMPORT
+  STATIONS_READ
+  STATIONS_UPDATE
+  DEVICES_READ
+  DEVICES_UPDATE
+  PROFILES_READ
+  PROFILES_UPDATE
 }
 
 model WorkspaceApiKey {
@@ -817,18 +903,24 @@ model StatisticSavedSet {
 }
 
 model AuditLog {
-  id          String    @id @default(cuid())
+  id          String            @id @default(cuid())
   workspaceId String
-  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   userId      String?
-  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user        User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// Bar device that made the change (pairing, unpairing, changes through its operators).
+  deviceId    String?
+  device      WorkspaceDevice?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  /// Operator profile that made the change on a device; only stored while the bar attributes profiles.
+  profileId   String?
+  profile     WorkspaceProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
   entityType  String
   entityId    String
   action      String
   changes     Json?
   snapshot    Json?
   exportData  Json?
-  createdAt   DateTime  @default(now())
+  createdAt   DateTime          @default(now())
 
   @@index([workspaceId])
   @@index([workspaceId, createdAt])
@@ -1022,6 +1114,212 @@ model GlassTranslation {
   name    String?
 
   @@id([glassId, locale])
+}
+
+// ---------------------------------------------------------------------------
+// Bar devices (see docs/DEVICES.md): browsers paired with one bar that work without a personal account. Never part of
+// backups or templates.
+// ---------------------------------------------------------------------------
+
+/// What an anonymous device may do: read, also queue (`ORDER`), or everything at the bar (`BAR`).
+enum DeviceAccess {
+  VIEW
+  ORDER
+  BAR
+  LOCKED
+}
+
+/// Group display of the bartender view (lib/stations/groupDisplay.ts).
+enum DeviceGroupMode {
+  ALL
+  HIGHLIGHT
+  ONLY
+}
+
+/// Default filter of the queue panel (lib/queue/view.ts).
+enum DeviceQueueFilter {
+  ALL
+  MINE_FIRST
+  MINE_ONLY
+  STATION
+}
+
+/// A browser (usually a tablet) paired with exactly one bar. Revoked devices stay as rows, so queue entries, bookings
+/// and audit entries keep their origin; `revokedAt` or a passed `expiresAt` ends the access at once.
+model WorkspaceDevice {
+  id                      String                   @id @default(cuid())
+  workspaceId             String
+  workspace               Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name                    String
+  /// SHA-256 (hex) of the 256-bit token in the `cm-device` cookie; the token itself is never stored.
+  tokenHash               String                   @unique
+  baseAccess              DeviceAccess             @default(BAR)
+  /// Highest role an operator reaches on this device; never ADMIN or OWNER.
+  maxRole                 Role                     @default(MANAGER)
+  /// Without an operator the device may only read.
+  requireOperator         Boolean                  @default(false)
+  groupMode               DeviceGroupMode          @default(ALL)
+  allowShowAll            Boolean                  @default(true)
+  queueFilter             DeviceQueueFilter        @default(ALL)
+  /// Inactivity lock for operators in seconds; null = default of the bar (`deviceAutoLockSeconds`).
+  autoLockSeconds         Int?
+  /// UI language (`de`, `en`); null = the browser's.
+  language                String?
+  /// `light`, `dark` or `auto`; null = the browser's.
+  theme                   String?
+  /// Keep the screen on in the bar view (`navigator.wakeLock`).
+  keepAwake               Boolean                  @default(true)
+  pairedAt                DateTime                 @default(now())
+  /// Who created the pairing code (or paired this browser); null when that person was removed.
+  pairedByUserId          String?
+  pairedByUser            User?                    @relation("WorkspaceDevicePairedBy", fields: [pairedByUserId], references: [id], onDelete: SetNull)
+  /// Sliding expiry, extended by use at most once a day and never past 365 days after `pairedAt`.
+  expiresAt               DateTime
+  lastSeenAt              DateTime?
+  userAgent               String?
+  revokedAt               DateTime?
+  /// Wrong PINs on this device in the current window (lib/profiles/lockout.ts): 20 within 10 minutes lock PIN entry
+  /// on the whole device for 10 minutes.
+  failedPinAttempts       Int                      @default(0)
+  /// Start of the window `failedPinAttempts` counts in.
+  pinFailureWindowStartAt DateTime?
+  pinLockedUntil          DateTime?
+  repairCodes             DevicePairingCode[]
+  stations                WorkspaceDeviceStation[]
+  queuedItems             CocktailQueue[]          @relation("CocktailQueueCreatedByDevice")
+  queueInProgress         CocktailQueue[]          @relation("CocktailQueueInProgressByDevice")
+  queueTargeted           CocktailQueue[]          @relation("CocktailQueueTargetDevice")
+  statistics              CocktailStatisticItem[]
+  auditLogs               AuditLog[]
+  operatorSessions        DeviceOperatorSession[]
+
+  @@index([workspaceId])
+}
+
+/// Stations of a device in its order; the first one is recorded on the queue entries of the device.
+model WorkspaceDeviceStation {
+  deviceId  String
+  device    WorkspaceDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  stationId String
+  station   BarStation      @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  sortOrder Int             @default(0)
+
+  @@id([deviceId, stationId])
+  @@index([stationId])
+}
+
+/// Code to pair devices (`XXXX-XXXX`, Crockford base32). Only an HMAC of the code is stored; the plain code is shown
+/// once. Each use creates a device from `template`.
+model DevicePairingCode {
+  id          String           @id @default(cuid())
+  workspaceId String
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// HMAC-SHA256 (hex) of the normalised code, keyed with BETTER_AUTH_SECRET and a domain separator.
+  codeHash    String           @unique
+  /// Device template (`DeviceTemplateSchema` in lib/schemas/devices.ts).
+  template    Json
+  maxUses     Int              @default(1)
+  uses        Int              @default(0)
+  expiresAt   DateTime
+  createdById String?
+  createdBy   User?            @relation("DevicePairingCodeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime         @default(now())
+  revokedAt   DateTime?
+  /// Set for "Neu koppeln": the code re-pairs this existing device (its configuration stays, the previous browser loses access).
+  deviceId    String?
+  device      WorkspaceDevice? @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([deviceId])
+}
+
+/// Failed pairing attempts of the instance: the global failure budget of `POST /api/device/pair` counts the rows of
+/// the last 10 minutes; older rows are deleted with the next failure.
+model DevicePairingFailure {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// A person who signs in on the bar's devices with a PIN (docs/DEVICES.md "Operators"): staff without an account (bar
+/// rights only, never a member or seat) or the profile of a member (`linkedUserId`, the member's live role capped by the
+/// device). Never part of backups or templates.
+model WorkspaceProfile {
+  id               String                    @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  displayName      String
+  /// Hex value from the stations palette (lib/stations/palette.ts).
+  color            String
+  /// bcrypt hash of the PIN (4–8 digits); the PIN itself is never stored, logged or returned.
+  pinHash          String
+  /// Raised by every PIN change or reset; operator sessions of an older version end.
+  pinVersion       Int                       @default(1)
+  /// Digits of the current PIN, noted when it is set; null for PINs set before (lib/profiles/pin.ts, `pinUpdateRequired`).
+  pinLength        Int?
+  /// Profile of a member. Stays true when the member's account is deleted (`linkedUserId` then becomes null), so the
+  /// profile never turns into one without an account.
+  isMemberProfile  Boolean                   @default(false)
+  linkedUserId     String?
+  linkedUser       User?                     @relation(fields: [linkedUserId], references: [id], onDelete: SetNull)
+  archivedAt       DateTime?
+  /// Wrong PINs since the last success or a manager's unlock; every 5th locks the profile, the 15th for good
+  /// (lib/profiles/lockout.ts).
+  failedAttempts   Int                       @default(0)
+  lockedUntil      DateTime?
+  /// Timed locks since the last success: the next one lasts 5, 15, 60, then 240 minutes.
+  pinLockLevel     Int                       @default(0)
+  /// Locked until a manager unlocks it or the PIN changes (15 wrong PINs); time does not lift it.
+  pinHardLockedAt  DateTime?
+  /// Last PIN sign-in, kept only while the bar attributes profiles (lib/profiles/lifecycle.ts).
+  lastUsedAt       DateTime?
+  createdAt        DateTime                  @default(now())
+  updatedAt        DateTime                  @default(now()) @updatedAt
+  stations         WorkspaceProfileStation[]
+  operatorSessions DeviceOperatorSession[]
+  queuedItems      CocktailQueue[]           @relation("CocktailQueueCreatedByProfile")
+  queueInProgress  CocktailQueue[]           @relation("CocktailQueueInProgressByProfile")
+  statistics       CocktailStatisticItem[]
+  auditLogs        AuditLog[]
+
+  @@unique([workspaceId, linkedUserId])
+  @@index([workspaceId])
+}
+
+/// Stations of a profile: devices with stations show the profile only when they share one.
+model WorkspaceProfileStation {
+  profileId String
+  profile   WorkspaceProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  stationId String
+  station   BarStation       @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, stationId])
+  @@index([stationId])
+}
+
+/// A profile signed in on a device (cookie `cm-operator`, bound to the device). The server ends it on every request
+/// that finds an end condition (lib/devices/operatorSession.ts); rows are deleted 90 days after they started.
+model DeviceOperatorSession {
+  id             String           @id @default(cuid())
+  deviceId       String
+  device         WorkspaceDevice  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  profileId      String
+  profile        WorkspaceProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  /// SHA-256 (hex) of the 256-bit token in the `cm-operator` cookie.
+  tokenHash      String           @unique
+  /// `pinVersion` of the profile at sign-in.
+  pinVersion     Int
+  startedAt      DateTime         @default(now())
+  /// Last interaction, written at most every 30 seconds.
+  lastActivityAt DateTime         @default(now())
+  endedAt        DateTime?
+  /// `LOCK`, `SWITCH`, `TIMEOUT`, `MAX_AGE`, `REVOKED`, `PIN_CHANGED` or `MEMBER_REMOVED`.
+  endReason      String?
+
+  @@index([deviceId])
+  @@index([profileId])
+  @@index([startedAt])
 }
 
 // ---------------------------------------------------------------------------

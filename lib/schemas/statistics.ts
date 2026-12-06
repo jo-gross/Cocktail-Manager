@@ -11,6 +11,7 @@
 import { z } from '@lib/openapi/zod';
 import { DateTimeString, WorkspaceIdParam, DeletionResult } from '@lib/schemas/common';
 import { ApiTags } from '@lib/openapi/tags';
+import { QueueItemIdField } from '@lib/schemas/queue';
 import type { ResourceApiDoc } from '@lib/openapi/types';
 
 /** Slim embedded cocktail reference — just enough to identify/label the cocktail. */
@@ -37,6 +38,22 @@ export const StatisticUserRefSchema = z
   })
   .openapi('StatisticUser');
 
+/** Slim embedded bar-device reference. */
+export const StatisticDeviceRefSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+  })
+  .openapi('StatisticDevice');
+
+/** Slim embedded operator-profile reference. */
+export const StatisticProfileRefSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+  })
+  .openapi('StatisticProfile');
+
 /**
  * Public cocktail-statistic DTO — ISO timestamps, no `workspaceId`/raw FKs,
  * relations flattened to slim `{ id, name }` refs.
@@ -48,11 +65,35 @@ export const CocktailStatisticItemDtoSchema = z
     actionSource: z.string().nullable().openapi({ description: 'Where the statistic entry originated (free-form source tag), or null.' }),
     cocktail: StatisticCocktailRefSchema,
     cocktailCard: StatisticCocktailCardRefSchema.nullable().openapi({ description: 'The cocktail card the drink was served from, or null.' }),
-    user: StatisticUserRefSchema.nullable().openapi({ description: 'The user who logged the statistic, or null if the user was removed.' }),
+    user: StatisticUserRefSchema.nullable().openapi({
+      description:
+        'The user who logged the statistic, or null if the user was removed. On a bar device: the member of the operator profile while the bar attributes profiles, else null.',
+    }),
+    device: StatisticDeviceRefSchema.optional().openapi({
+      description: 'The bar device that logged the statistic. Only present for bookings of a device.',
+    }),
+    profile: StatisticProfileRefSchema.optional().openapi({
+      description: 'The operator profile that logged the statistic on a device. Only present while the bar attributes profiles (`attributeProfiles`).',
+    }),
   })
   .openapi('CocktailStatisticItem');
 
 export type CocktailStatisticItemDto = z.infer<typeof CocktailStatisticItemDtoSchema>;
+
+/** A booking of the caller (no person, no device: the caller knows who they are). */
+export const OwnBookingDtoSchema = z
+  .object({
+    id: z.string(),
+    date: DateTimeString,
+    actionSource: z.string().nullable().openapi({ description: 'Where the booking originated (free-form source tag), or null.' }),
+    cocktail: StatisticCocktailRefSchema,
+    cocktailCard: StatisticCocktailCardRefSchema.nullable().openapi({ description: 'The cocktail card the drink was served from, or null.' }),
+  })
+  .openapi('OwnBooking');
+
+export type OwnBookingDto = z.infer<typeof OwnBookingDtoSchema>;
+
+export const MAX_OWN_BOOKINGS = 200;
 
 /** Body for logging a cocktail statistic entry (mirrors the legacy add endpoint). */
 export const CocktailStatisticCreateSchema = z
@@ -62,6 +103,7 @@ export const CocktailStatisticCreateSchema = z
     actionSource: z.string().max(100).optional().openapi({ description: 'Free-form origin tag for the statistic entry.' }),
     notes: z.string().max(500).optional().openapi({ description: 'Queue note to match when removing a queued cocktail (`-` matches an empty note).' }),
     ignoreQueue: z.boolean().optional().openapi({ description: 'When true, skips the cocktail-queue reconciliation.' }),
+    queueItemId: QueueItemIdField,
   })
   .openapi('CocktailStatisticCreateInput');
 
@@ -88,7 +130,11 @@ export type CocktailStatisticListQuery = z.infer<typeof CocktailStatisticListQue
 export const StatisticLogListQuerySchema = z.object({
   startDate: StatisticDateQueryParam.optional().openapi({ description: 'Inclusive start date (interpreted with the workspace day-start-time setting).' }),
   endDate: StatisticDateQueryParam.optional().openapi({ description: 'Inclusive end date (interpreted with the workspace day-start-time setting).' }),
-  search: z.string().max(MAX_STATISTIC_SEARCH_LENGTH).optional().openapi({ description: 'Case-insensitive filter over cocktail, card and user name.' }),
+  search: z
+    .string()
+    .max(MAX_STATISTIC_SEARCH_LENGTH)
+    .optional()
+    .openapi({ description: 'Case-insensitive filter over cocktail, card, user, device and profile name.' }),
   page: z.coerce.number().int().min(1).default(1).openapi({ description: '1-based page number.' }),
   limit: z.coerce
     .number()
@@ -125,16 +171,20 @@ export const statisticsCocktailsAddApiDoc = {
     POST: {
       roles: ['USER'],
       permission: 'STATISTICS_CREATE',
+      device: 'bar',
       tags: [ApiTags.statisticsLogging],
       summary: 'Log a cocktail statistic',
       description:
         'Records that a cocktail was made and reconciles the cocktail queue. ' +
-        'Returns 400 when the queue contains ambiguous entries that require the caller to choose which one to remove.',
+        'Returns 400 when the queue contains ambiguous entries that require the caller to choose which one to remove. ' +
+        'With `queueItemId`, exactly that queue item is consumed.',
       params: WorkspaceIdParam,
       body: CocktailStatisticCreateSchema,
       response: CocktailStatisticItemDtoSchema,
       errorResponses: {
         400: 'Ambiguous cocktail-queue entries (specify a note to remove one), or the cocktail/card does not exist in this workspace.',
+        404: 'The queue item `queueItemId` is gone.',
+        409: 'The queue item `queueItemId` belongs to another cocktail.',
       },
     },
   },
@@ -146,6 +196,7 @@ export const statisticsCocktailsItemApiDoc = {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'STATISTICS_DELETE',
+      device: 'manage',
       tags: [ApiTags.statisticsLogging],
       summary: 'Delete a cocktail statistic',
       params: StatisticItemParams,
@@ -173,12 +224,32 @@ export const statisticsLogsCollectionApiDoc = {
   },
 } satisfies ResourceApiDoc;
 
+export const statisticsOwnBookingsApiDoc = {
+  basePath: '/workspaces/{workspaceId}/statistics/own-bookings',
+  operations: {
+    GET: {
+      roles: ['USER'],
+      permission: 'STATISTICS_READ',
+      device: 'bar',
+      tags: [ApiTags.statisticsLogging],
+      summary: 'List own bookings of the current bar day',
+      description:
+        'Bookings of the caller in the current bar day (workspace time zone and day start), newest first, at most ' +
+        `${MAX_OWN_BOOKINGS}: a bar device sees the bookings of the device, a person their own (API keys those of their creator; ` +
+        'the master key none). Without names or emails of persons.',
+      params: WorkspaceIdParam,
+      response: z.array(OwnBookingDtoSchema),
+    },
+  },
+} satisfies ResourceApiDoc;
+
 export const statisticsLogsItemApiDoc = {
   basePath: '/workspaces/{workspaceId}/statistics/logs/{cocktailStatisticId}',
   operations: {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'STATISTICS_DELETE',
+      device: 'manage',
       tags: [ApiTags.statisticsLogging],
       summary: 'Delete a statistic log',
       params: StatisticItemParams,

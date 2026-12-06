@@ -4,6 +4,7 @@ import { Line } from 'react-chartjs-2';
 import { CategoryScale, Chart as ChartJS, Legend, LinearScale, LineElement, PointElement, TimeScale, Title, Tooltip, TooltipModel } from 'chart.js';
 import { toIntlLocale } from '@lib/i18n/format';
 import { useFloatingTooltip } from '@components/ui/useFloatingPopover';
+import { formatPercent } from '@lib/NumberUtils';
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, TimeScale);
 
@@ -272,7 +273,7 @@ export function TimeSeriesChart({
 
           const total = items.reduce((sum: number, item: TooltipItem) => sum + item.value, 0);
           items.forEach((item: TooltipItem) => {
-            item.percentage = total > 0 ? ((item.value / total) * 100).toFixed(1) : '0';
+            item.percentage = total > 0 ? formatPercent((item.value / total) * 100) : formatPercent(0);
           });
 
           setTooltipData({

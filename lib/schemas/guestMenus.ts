@@ -248,6 +248,7 @@ export const guestMenusCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GUEST_MENUS_READ',
+      device: 'manage',
       tags: [ApiTags.guestMenusCore],
       summary: 'List guest menus',
       description: 'All guest menus ordered by priority, with current schedule validity and the active flag.',
@@ -257,6 +258,7 @@ export const guestMenusCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_CREATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusCore],
       summary: 'Create guest menu',
       params: WorkspaceIdParam,
@@ -274,6 +276,7 @@ export const guestMenusReorderApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusCore],
       summary: 'Reorder guest menu priorities',
       params: WorkspaceIdParam,
@@ -290,6 +293,7 @@ export const guestMenusItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GUEST_MENUS_READ',
+      device: 'manage',
       tags: [ApiTags.guestMenusCore],
       summary: 'Get guest menu',
       description: 'Meta data plus draft and published documents.',
@@ -300,6 +304,7 @@ export const guestMenusItemApiDoc = {
     PATCH: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusCore],
       summary: 'Update guest menu meta data',
       description:
@@ -316,6 +321,7 @@ export const guestMenusItemApiDoc = {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_DELETE',
+      device: 'manage',
       tags: [ApiTags.guestMenusCore],
       summary: 'Delete guest menu',
       params: GuestMenuItemParams,
@@ -331,6 +337,7 @@ export const guestMenusDraftApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusContent],
       summary: 'Save guest menu draft',
       description: 'Replaces the draft document (validated against the document schema). Does not affect the published menu.',
@@ -348,6 +355,7 @@ export const guestMenusPublishApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_PUBLISH',
+      device: 'manage',
       tags: [ApiTags.guestMenusContent],
       summary: 'Publish guest menu',
       description: 'Validates and test-renders all enabled outputs, then copies the draft to `published`.',
@@ -364,6 +372,7 @@ export const guestMenusUnpublishApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_PUBLISH',
+      device: 'manage',
       tags: [ApiTags.guestMenusContent],
       summary: 'Unpublish guest menu',
       description: 'Removes the published snapshot; the draft is kept.',
@@ -380,6 +389,7 @@ export const guestMenusDuplicateApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_CREATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusCore],
       summary: 'Duplicate guest menu',
       description: 'Copies meta data and draft (not published, not default, disabled).',
@@ -398,6 +408,7 @@ export const guestMenusPreviewTokenRegenerateApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusCore],
       summary: 'Regenerate draft preview token',
       description: 'Replaces `previewToken` with a new random token; all previously shared `?preview=` links stop working.',
@@ -414,6 +425,7 @@ export const guestMenusPreviewApiDoc = {
     GET: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusContent],
       summary: 'Preview guest menu',
       description:
@@ -432,6 +444,7 @@ export const guestMenusQrApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GUEST_MENUS_READ',
+      device: 'manage',
       tags: [ApiTags.guestMenusContent],
       summary: 'Guest menu QR code (SVG)',
       params: GuestMenuItemParams,
@@ -448,6 +461,7 @@ export const guestMenuTemplatesCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GUEST_MENUS_READ',
+      device: 'manage',
       tags: [ApiTags.guestMenusTemplates],
       summary: 'List custom guest menu templates',
       params: WorkspaceIdParam,
@@ -456,6 +470,7 @@ export const guestMenuTemplatesCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_CREATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusTemplates],
       summary: 'Create custom guest menu template',
       params: WorkspaceIdParam,
@@ -473,6 +488,7 @@ export const guestMenuTemplatesBuiltInApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GUEST_MENUS_READ',
+      device: 'manage',
       tags: [ApiTags.guestMenusTemplates],
       summary: 'List built-in guest menu templates',
       description: 'Built-in templates with metadata, Liquid slot sources and CSS, plus base CSS and partials (for forking in the builder).',
@@ -488,6 +504,7 @@ export const guestMenuTemplatesItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'GUEST_MENUS_READ',
+      device: 'manage',
       tags: [ApiTags.guestMenusTemplates],
       summary: 'Get custom guest menu template',
       params: GuestMenuTemplateItemParams,
@@ -497,6 +514,7 @@ export const guestMenuTemplatesItemApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.guestMenusTemplates],
       summary: 'Update custom guest menu template',
       description: 'Published menus using it pick up the change immediately; syntax is validated first.',
@@ -508,6 +526,7 @@ export const guestMenuTemplatesItemApiDoc = {
     DELETE: {
       roles: ['MANAGER'],
       permission: 'GUEST_MENUS_DELETE',
+      device: 'manage',
       tags: [ApiTags.guestMenusTemplates],
       summary: 'Delete custom guest menu template',
       params: GuestMenuTemplateItemParams,
@@ -618,6 +637,7 @@ export const guestMenusActiveExtrasApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'read',
       tags: [ApiTags.guestMenusCore],
       summary: 'Cocktails only on the active guest menu',
       description:

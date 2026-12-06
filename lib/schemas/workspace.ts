@@ -18,7 +18,18 @@ const RoleEnum = z.enum(['OWNER', 'ADMIN', 'MANAGER', 'USER']).openapi('Workspac
 
 /** Known workspace setting keys (mirrors Prisma WorkspaceSettingKey). */
 const WorkspaceSettingKeyEnum = z
-  .enum(['translations', 'usePrices', 'statisticDayStartTime', 'timezone', 'currency', 'contentLocales', 'onboardingChecklistSkipped'])
+  .enum([
+    'translations',
+    'usePrices',
+    'statisticDayStartTime',
+    'timezone',
+    'currency',
+    'contentLocales',
+    'onboardingChecklistSkipped',
+    'attributeProfiles',
+    'minPinLength',
+    'deviceAutoLockSeconds',
+  ])
   .openapi('WorkspaceSettingKey');
 
 /** A workspace member — public user fields plus their role in this workspace. */
@@ -95,10 +106,15 @@ export const WorkspaceUpdateSchema = z
 export const WorkspaceSettingUpdateSchema = z
   .object({
     setting: WorkspaceSettingKeyEnum,
-    value: z.string().max(10_000).nullish().openapi({
-      description:
-        'New value for the setting; null clears it. `timezone` must be an IANA time zone (default Europe/Berlin), `currency` an ISO 4217 code (default EUR), `contentLocales` a JSON string `{"primary":"de","additional":["en"]}`, `onboardingChecklistSkipped` a JSON array of checklist item ids (prefer `PUT /onboarding/checklist/{itemId}`).',
-    }),
+    value: z
+      .string()
+      .max(10_000)
+      .nullish()
+      .openapi({
+        description:
+          'New value for the setting; null clears it. `timezone` must be an IANA time zone (default Europe/Berlin), `currency` an ISO 4217 code (default EUR), `contentLocales` a JSON string `{"primary":"de","additional":["en"]}`, `onboardingChecklistSkipped` a JSON array of checklist item ids (prefer `PUT /onboarding/checklist/{itemId}`). ' +
+          'Device defaults of the bar: `attributeProfiles` `"true"`/`"false"` (default false), `minPinLength` 4–8 (default 4), `deviceAutoLockSeconds` 60–3600 (default 300).',
+      }),
   })
   .superRefine((input, ctx) => {
     const error = validateWorkspaceSettingValue(input.setting, input.value);
@@ -170,11 +186,15 @@ export const workspaceSettingsApiDoc = {
       tags: [ApiTags.workspaceSettings],
       summary: 'Update workspace setting',
       description:
-        'Upsert a single scalar workspace setting and return the full settings map. The `translations` key is rejected — use GET/PUT /translations instead.',
+        'Upsert a single scalar workspace setting and return the full settings map. The `translations` key is rejected — use GET/PUT /translations instead. ' +
+        'The device defaults (`attributeProfiles`, `minPinLength`, `deviceAutoLockSeconds`) need the role ADMIN in a session, like their settings page.',
       params: WorkspaceIdParam,
       body: WorkspaceSettingUpdateSchema,
       response: WorkspaceSettingsDtoSchema,
-      errorResponses: { 400: 'Setting key `translations` must be managed via /translations.' },
+      errorResponses: {
+        400: 'Setting key `translations` must be managed via /translations.',
+        403: 'A session below ADMIN tried to change a device default (`attributeProfiles`, `minPinLength`, `deviceAutoLockSeconds`).',
+      },
     },
   },
 } satisfies ResourceApiDoc;

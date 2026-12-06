@@ -87,6 +87,7 @@ export const unitsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'UNITS_READ',
+      device: 'read',
       tags: [ApiTags.unitsCore],
       summary: 'List units',
       description: 'List all units of a workspace, optionally filtered by name.',
@@ -128,6 +129,7 @@ export const unitConversionsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'UNITS_READ',
+      device: 'read',
       tags: [ApiTags.unitsConversions],
       summary: 'List unit conversions',
       description: 'List all unit conversions of a workspace.',

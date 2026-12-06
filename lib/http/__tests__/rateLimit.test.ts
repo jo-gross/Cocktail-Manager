@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage } from 'http';
-import { getClientIp, parseTrustProxy, TokenBucketRateLimiter } from '../rateLimit';
+import { clientNetworkKey, getClientIp, parseTrustProxy, TokenBucketRateLimiter } from '../rateLimit';
 
 function request(headers: Record<string, string> = {}, ip = '10.0.0.1'): IncomingMessage {
   return { headers, socket: { remoteAddress: ip } } as unknown as IncomingMessage;
@@ -70,5 +70,54 @@ describe('TokenBucketRateLimiter.peek', () => {
     expect(limiter.take('a', 0).allowed).toBe(true);
     expect(limiter.peek('a', 0)).toEqual({ allowed: false, retryAfterSeconds: 1 });
     expect(limiter.peek('a', 1000).allowed).toBe(true);
+  });
+});
+
+describe('TokenBucketRateLimiter.refund', () => {
+  it('gives back a taken token, never above the capacity', () => {
+    const limiter = new TokenBucketRateLimiter({ capacity: 2, refillPerSecond: 0.001 });
+    expect(limiter.take('a', 0).allowed).toBe(true);
+    expect(limiter.take('a', 0).allowed).toBe(true);
+    expect(limiter.take('a', 0).allowed).toBe(false);
+    limiter.refund('a', 0);
+    expect(limiter.take('a', 0).allowed).toBe(true);
+    limiter.refund('a', 0);
+    limiter.refund('a', 0);
+    limiter.refund('a', 0);
+    expect(limiter.take('a', 0).allowed).toBe(true);
+    expect(limiter.take('a', 0).allowed).toBe(true);
+    expect(limiter.take('a', 0).allowed).toBe(false);
+  });
+
+  it('ignores keys it never saw', () => {
+    const limiter = new TokenBucketRateLimiter({ capacity: 1, refillPerSecond: 1 });
+    limiter.refund('unknown', 0);
+    expect(limiter.peek('unknown', 0)).toEqual({ allowed: true, retryAfterSeconds: 0 });
+  });
+});
+
+describe('clientNetworkKey', () => {
+  it('keeps IPv4 addresses and unwraps IPv4-mapped ones', () => {
+    expect(clientNetworkKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(clientNetworkKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(clientNetworkKey('unknown')).toBe('unknown');
+  });
+
+  it('counts IPv6 addresses by their /64', () => {
+    const key = '2001:db8:1:2::/64';
+    expect(clientNetworkKey('2001:db8:1:2::1')).toBe(key);
+    expect(clientNetworkKey('2001:0DB8:0001:0002:ffff:eeee:dddd:cccc')).toBe(key);
+    expect(clientNetworkKey('2001:db8:1:2:a::b')).toBe(key);
+    expect(clientNetworkKey('2001:db8:1:2::1%en0')).toBe(key);
+    expect(clientNetworkKey('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+    expect(clientNetworkKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(clientNetworkKey('::1')).toBe('0:0:0:0::/64');
+    expect(clientNetworkKey('64:ff9b::192.0.2.1')).toBe('64:ff9b:0:0::/64');
+  });
+
+  it('leaves unreadable addresses as they are', () => {
+    expect(clientNetworkKey('2001:db8::1::2')).toBe('2001:db8::1::2');
+    expect(clientNetworkKey('2001:db8:1')).toBe('2001:db8:1');
+    expect(clientNetworkKey('zz::1')).toBe('zz::1');
   });
 });

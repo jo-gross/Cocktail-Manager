@@ -5,6 +5,9 @@
   "garnishes": "Garnituren",
   "glasses": "Gläser",
   "cards": "Bartender-Karten",
+  "stations": "Stationen",
+  "devices": "Geräte",
+  "profiles": "Profile",
   "monitor": "Externer Monitor",
   "statistics": "Statistik",
   "calculations": "Mengen-Kalkulation",
@@ -26,11 +29,13 @@
   "grouping": "Gruppierung",
   "groupByCocktailName": "Cocktailname (A-Z)",
   "groupNoneChronological": "Keine (Chronologisch)",
+  "groupByOrigin": "Herkunft",
   "inProgress": "Wird gemacht",
   "advancedStatistics": "Erweiterte Statistik",
   "section": {
     "recipes": "Rezepte & Bar",
     "display": "Karten & Gäste",
+    "barOperations": "Bar-Betrieb",
     "guestInfo": "Gästeinformationen",
     "numbers": "Auswertung",
     "workspace": "Workspace",
@@ -48,6 +53,9 @@
       "cards": "Karten für die Bar zusammenstellen",
       "guestMenus": "Digitale Karten für Gäste gestalten",
       "monitor": "Inhalte für externe Bildschirme",
+      "stations": "Arbeitsbereiche der Bar festlegen",
+      "devices": "Tablets der Bar koppeln und verwalten",
+      "profiles": "Personal und PINs für Geräte verwalten",
       "guestInfo": "Allergene und Alkoholangaben festlegen",
       "tags": "Tags für Filter und Suche organisieren",
       "statistics": "Bestellungen und Trends auswerten",
@@ -63,5 +71,6 @@
   "help": "Hilfe & Tutorials",
   "profileMenu": "Profilmenü für {{name}}",
   "openTodos_one": "{{count}} offener Checklistenpunkt",
-  "openTodos_other": "{{count}} offene Checklistenpunkte"
+  "openTodos_other": "{{count}} offene Checklistenpunkte",
+  "ownBarProfile": "Mein Bar-Profil"
 }

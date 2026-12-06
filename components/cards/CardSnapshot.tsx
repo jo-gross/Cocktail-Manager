@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Card, CardBody } from '@components/ui';
 import type { CardGroupDto } from '@lib/schemas/cards';
+import '@lib/NumberUtils';
 
 const MAX_VISIBLE_GROUPS = 4;
 const MAX_VISIBLE_ITEMS = 8;
@@ -51,7 +52,9 @@ export default function CardSnapshot({ groups, groupCount, itemCount }: CardSnap
             <div key={group.id} className="space-y-1">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate text-xs font-semibold text-base-content">{group.name || t('group')}</span>
-                {group.groupPrice != null ? <span className="shrink-0 text-[0.65rem] text-base-content/60">{group.groupPrice}€</span> : null}
+                {group.groupPrice != null ? (
+                  <span className="shrink-0 text-[0.65rem] text-base-content/60">{group.groupPrice.formatPriceEfficent()} €</span>
+                ) : null}
               </div>
               <ItemPlaceholders count={group.items.length} />
             </div>

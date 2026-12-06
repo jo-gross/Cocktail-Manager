@@ -48,6 +48,8 @@ async function contentCounts(workspaceId: string) {
     tagDefinitions: await prisma.tagDefinition.count({ where: inWorkspace }),
     signageSlides: await prisma.signageSlide.count({ where: inWorkspace }),
     guestMenus: await prisma.guestMenu.count({ where: inWorkspace }),
+    stations: await prisma.barStation.count({ where: inWorkspace }),
+    groupStations: await prisma.cocktailCardGroupStation.count({ where: { station: inWorkspace } }),
   };
 }
 

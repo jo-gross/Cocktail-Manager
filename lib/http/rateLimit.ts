@@ -54,6 +54,42 @@ export class TokenBucketRateLimiter {
     }
     return { allowed: false, retryAfterSeconds: Math.ceil((1 - bucket.tokens) / refillPerSecond) };
   }
+
+  /** Gives back one token taken by `take` (e.g. the attempt turned out not to count); never above the capacity. */
+  refund(key: string, now = Date.now()): void {
+    const bucket = this.buckets.get(key);
+    if (!bucket) return;
+    const { capacity, refillPerSecond } = this.options;
+    bucket.tokens = Math.min(capacity, bucket.tokens + ((now - bucket.updatedAt) / 1000) * refillPerSecond + 1);
+    bucket.updatedAt = now;
+  }
+}
+
+/** Number of 16-bit groups an IPv6 part stands for (an embedded IPv4 address counts as two). */
+function ipv6GroupCount(groups: readonly string[]): number {
+  return groups.reduce((count, group) => count + (group.includes('.') ? 2 : 1), 0);
+}
+
+/**
+ * The network a client address counts for: IPv4 addresses (also IPv4-mapped IPv6 ones) as they are, IPv6 addresses by
+ * their /64 prefix (`2001:db8:1:2::/64`), since one connection usually gets a whole /64 and picks addresses from it
+ * freely. Anything unreadable is returned unchanged.
+ */
+export function clientNetworkKey(ip: string): string {
+  const address = ip.trim().toLowerCase().split('%')[0];
+  if (!address.includes(':')) return address;
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
+  if (mapped) return mapped[1]!;
+  const halves = address.split('::');
+  if (halves.length > 2) return address;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - ipv6GroupCount(head) - ipv6GroupCount(tail);
+  if (missing < 0 || (halves.length === 1 && missing !== 0)) return address;
+  const groups = [...head, ...Array<string>(halves.length === 2 ? missing : 0).fill('0'), ...tail];
+  const prefix = groups.slice(0, 4);
+  if (prefix.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return address;
+  return `${prefix.map((group) => parseInt(group, 16).toString(16)).join(':')}::/64`;
 }
 
 export type TrustProxySetting = { mode: 'none' } | { mode: 'hops'; hops: number } | { mode: 'cloudflare' };

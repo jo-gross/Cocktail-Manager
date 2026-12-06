@@ -6,6 +6,8 @@ import { randomBytes } from 'node:crypto';
 import prisma from '../../../prisma/prisma';
 import { createDefaultGuestMenuDocument } from '@lib/guest-menu/schema';
 import type { SeededWorkspace } from '../dbFixtures';
+import { seedDevice, seedPairingCode } from '../devices';
+import { seedProfile } from '../profiles';
 import type { Prisma } from '@generated/prisma/client';
 
 export interface TenantGraph {
@@ -63,6 +65,9 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
     data: { name: name('card'), workspaceId, groups: { create: { name: name('card group'), items: { create: { cocktailId: cocktail.id } } } } },
     include: { groups: true },
   });
+  const station = await prisma.barStation.create({
+    data: { workspaceId, name: name('station'), color: '#e5484d', groups: { create: { groupId: card.groups[0]!.id } } },
+  });
   const calculationGroup = await prisma.cocktailCalculationGroup.create({ data: { name: name('calc group'), workspaceId } });
   const calculation = await prisma.cocktailCalculation.create({
     data: {
@@ -105,6 +110,9 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
   await prisma.workspaceSetting.create({
     data: { workspaceId, setting: 'translations', value: JSON.stringify({ de: { [name('key')]: name('translation') } }) },
   });
+  const device = await seedDevice(workspaceId, { name: name('device'), stationIds: [station.id], pairedByUserId: owner.user.id });
+  const pairingCode = await seedPairingCode(workspaceId, { device: { name: name('code device'), stationIds: [station.id] }, createdById: owner.user.id });
+  const profile = await seedProfile(workspaceId, { name: name('profile'), stationIds: [station.id] });
 
   return {
     marker,
@@ -120,6 +128,7 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
       ratingId: rating.id,
       cardId: card.id,
       cardGroupId: card.groups[0]!.id,
+      stationId: station.id,
       groupId: calculationGroup.id,
       calculationId: calculation.id,
       queueItemId: queueItem.id,
@@ -133,17 +142,22 @@ export async function seedTenantGraph(seeded: SeededWorkspace, marker: string): 
       userId: member.user.id,
       applicantUserId: applicant.id,
       keyId: apiKey.id,
+      deviceId: device.id,
+      codeId: pairingCode.id,
+      profileId: profile.id,
     },
   };
 }
 
 /**
- * Fingerprint of every application table (except volatile auth bookkeeping).
+ * Fingerprint of every application table (except volatile auth bookkeeping: sessions, and the last activity of
+ * operator sessions on bar devices, which writes are expected to record).
  * Two equal fingerprints mean no row was inserted, changed or deleted.
  */
 export async function databaseFingerprint(): Promise<string> {
   const tables = await prisma.$queryRaw<Array<{ tablename: string }>>`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'session', 'Session', 'verification', 'Verification')
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'session', 'Session', 'verification', 'Verification', 'DeviceOperatorSession')
     ORDER BY tablename
   `;
   const parts = tables.map(

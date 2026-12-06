@@ -510,6 +510,7 @@ export const cocktailsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'read',
       tags: [ApiTags.cocktailsCore],
       summary: 'List cocktails',
       description:
@@ -521,6 +522,7 @@ export const cocktailsCollectionApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_CREATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsCore],
       summary: 'Create cocktail',
       params: WorkspaceIdParam,
@@ -536,6 +538,7 @@ export const cocktailsItemApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'read',
       tags: [ApiTags.cocktailsCore],
       summary: 'Get cocktail',
       description: 'Returns the full cocktail including nested steps, ingredients, garnishes and rating aggregates.',
@@ -546,6 +549,7 @@ export const cocktailsItemApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsCore],
       summary: 'Update cocktail',
       description: 'Updates the cocktail metadata and differentially applies its steps, ingredients and garnishes.',
@@ -571,6 +575,7 @@ export const cocktailsCheckApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'manage',
       tags: [ApiTags.cocktailsCore],
       summary: 'Find similar cocktail',
       description: 'Returns the most similar existing cocktail by name, or null.',
@@ -587,6 +592,7 @@ export const cocktailsImageApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'COCKTAILS_READ',
+      device: 'read',
       tags: [ApiTags.cocktailsMedia],
       summary: 'Get cocktail image',
       description: 'Returns the cocktail image bytes (the `imageUrl` target). 404 when the cocktail has no image.',
@@ -603,6 +609,7 @@ export const cocktailsCloneApiDoc = {
     POST: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_CREATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsLifecycle],
       summary: 'Clone cocktail',
       description: 'Creates a deep copy of a cocktail (image, steps, ingredients and garnishes) under a new name.',
@@ -620,6 +627,7 @@ export const cocktailsArchiveApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsLifecycle],
       summary: 'Archive cocktail',
       params: CocktailItemParams,
@@ -635,6 +643,7 @@ export const cocktailsUnarchiveApiDoc = {
     PUT: {
       roles: ['MANAGER'],
       permission: 'COCKTAILS_UPDATE',
+      device: 'manage',
       tags: [ApiTags.cocktailsLifecycle],
       summary: 'Unarchive cocktail',
       params: CocktailItemParams,
@@ -661,6 +670,7 @@ export const cocktailsAvailabilityApiDoc = {
     PUT: {
       roles: ['USER'],
       permission: 'COCKTAILS_UPDATE',
+      device: 'bar',
       tags: [ApiTags.cocktailsLifecycle],
       summary: 'Set cocktail availability ("heute aus")',
       description:

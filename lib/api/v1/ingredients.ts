@@ -103,13 +103,18 @@ export const importJsonHandler = withHttpMethods({
 
 const imageSpec = ingredientsImageApiDoc.operations.GET;
 export const imageHandler = withHttpMethods({
-  [HTTPMethod.GET]: withWorkspacePermission(imageSpec.roles, imageSpec.permission, async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
-    const params = IngredientItemParams.safeParse(req.query);
-    if (!params.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request params', params.error.issues));
+  [HTTPMethod.GET]: withWorkspacePermission(
+    imageSpec.roles,
+    imageSpec.permission,
+    async (req: NextApiRequest, res: NextApiResponse, _user, workspace) => {
+      const params = IngredientItemParams.safeParse(req.query);
+      if (!params.success) return res.status(400).json(fail('VALIDATION_ERROR', 'Invalid request params', params.error.issues));
 
-    const image = await ingredients.getIngredientImage(workspace, params.data.ingredientId);
-    if (!image) return res.status(404).json(fail('NOT_FOUND', 'No ingredient image found'));
+      const image = await ingredients.getIngredientImage(workspace, params.data.ingredientId);
+      if (!image) return res.status(404).json(fail('NOT_FOUND', 'No ingredient image found'));
 
-    return sendImage(res, image);
-  }),
+      return sendImage(res, image);
+    },
+    { device: imageSpec.device },
+  ),
 });

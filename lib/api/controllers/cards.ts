@@ -2,7 +2,7 @@
  * Version-agnostic business logic for cards (cocktail cards / menus, v1).
  * Returns clean public DTOs (lib/api/dto/cards.ts). Every path/body id is scoped
  * to the caller's workspace; state changes write a `CocktailCard` audit log in
- * the same transaction.
+ * the same transaction. Groups carry their bar stations (`stationIds`).
  */
 import prisma from '../../../prisma/prisma';
 import { createLog } from '@lib/auditLog';
@@ -22,6 +22,7 @@ const fullCardInclude = {
           cocktail: { select: { id: true, name: true } },
         },
       },
+      stations: { select: { stationId: true, station: { select: { name: true } } } },
     },
   },
 } satisfies Prisma.CocktailCardInclude;
@@ -59,6 +60,8 @@ function auditSnapshot(card: FullCard): Record<string, unknown> {
       .map((group) => ({
         name: group.name,
         groupPrice: group.groupPrice,
+        // Only present with stations, so snapshots of bars without stations stay as they were.
+        ...(group.stations.length > 0 ? { stations: group.stations.map((entry) => entry.station.name).sort() } : {}),
         items: [...group.items].sort((a, b) => a.itemNumber - b.itemNumber).map((item) => ({ cocktail: item.cocktail.name, specialPrice: item.specialPrice })),
       })),
   };
@@ -82,7 +85,7 @@ async function lockCard(tx: Tx, workspaceId: string, cardId: string): Promise<vo
 
 type CardGroupsInput = CardCreateInput['groups'];
 
-/** Every cocktail must belong to the workspace and appear at most once per group (composite key). */
+/** Every cocktail and station must belong to the workspace; a cocktail appears at most once per group (composite key). */
 async function assertGroupsValid(tx: Tx, workspaceId: string, groups: CardGroupsInput): Promise<void> {
   for (const group of groups ?? []) {
     const cocktailIds = (group.items ?? []).map((item) => item.cocktailId);
@@ -90,7 +93,17 @@ async function assertGroupsValid(tx: Tx, workspaceId: string, groups: CardGroups
       throw new ApiError(400, 'DUPLICATE_ITEMS', `A cocktail appears more than once in group "${group.name}"`);
     }
   }
-  await assertIdsInWorkspace(tx, workspaceId, { cocktail: (groups ?? []).flatMap((group) => (group.items ?? []).map((item) => item.cocktailId)) });
+  await assertIdsInWorkspace(tx, workspaceId, {
+    cocktail: (groups ?? []).flatMap((group) => (group.items ?? []).map((item) => item.cocktailId)),
+    station: (groups ?? []).flatMap((group) => group.stationIds ?? []),
+  });
+}
+
+/** Assigns the (already validated) stations to a group that has none. */
+async function createGroupStations(tx: Tx, groupId: string, stationIds: string[]): Promise<void> {
+  const unique = [...new Set(stationIds)];
+  if (unique.length === 0) return;
+  await tx.cocktailCardGroupStation.createMany({ data: unique.map((stationId) => ({ groupId, stationId })) });
 }
 
 async function createGroupItems(tx: Tx, groupId: string, items: NonNullable<NonNullable<CardGroupsInput>[number]['items']>): Promise<void> {
@@ -143,6 +156,7 @@ export async function createCard(workspace: Workspace, user: User, input: CardCr
           cocktailCardId: card.id,
         },
       });
+      await createGroupStations(tx, groupResult.id, group.stationIds ?? []);
       await createGroupItems(tx, groupResult.id, group.items ?? []);
     }
 
@@ -158,7 +172,8 @@ export async function createCard(workspace: Workspace, user: User, input: CardCr
  * Updates a card while keeping group IDs stable (guest menus reference them):
  * groups whose `id` already belongs to this card are updated in place, groups
  * without a known id are created and groups missing from the input are deleted.
- * Items are always recreated (they have no own id).
+ * Items are always recreated (they have no own id). A kept group keeps its
+ * stations unless `stationIds` is sent (older clients and API users do not know them).
  */
 export async function updateCard(workspace: Workspace, user: User, cardId: string, input: CardUpdateInput): Promise<CardDto> {
   const updated = await runTx(async (tx) => {
@@ -191,10 +206,14 @@ export async function updateCard(workspace: Workspace, user: User, cardId: strin
         groupNumber: group.groupNumber,
         groupPrice: group.groupPrice ?? null,
       };
-      const groupResult =
-        group.id != undefined && keptGroupIds.has(group.id)
-          ? await tx.cocktailCardGroup.update({ where: { id: group.id, cocktailCardId: cardId }, data: groupData })
-          : await tx.cocktailCardGroup.create({ data: { ...groupData, id: group.id, cocktailCardId: cardId } });
+      const kept = group.id != undefined && keptGroupIds.has(group.id);
+      const groupResult = kept
+        ? await tx.cocktailCardGroup.update({ where: { id: group.id, cocktailCardId: cardId }, data: groupData })
+        : await tx.cocktailCardGroup.create({ data: { ...groupData, id: group.id, cocktailCardId: cardId } });
+      if (group.stationIds !== undefined) {
+        if (kept) await tx.cocktailCardGroupStation.deleteMany({ where: { groupId: groupResult.id } });
+        await createGroupStations(tx, groupResult.id, group.stationIds);
+      }
       await createGroupItems(tx, groupResult.id, group.items ?? []);
     }
 
@@ -259,6 +278,11 @@ export async function cloneCard(workspace: Workspace, user: User, cardId: string
           cocktailCardId: createClone.id,
         },
       });
+      await createGroupStations(
+        tx,
+        createGroup.id,
+        group.stations.map((entry) => entry.stationId),
+      );
 
       for (const item of group.items) {
         await tx.cocktailCardGroupItem.create({

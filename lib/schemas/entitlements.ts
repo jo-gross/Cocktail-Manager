@@ -105,6 +105,7 @@ export const workspaceEntitlementApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'WORKSPACE_READ',
+      device: 'read',
       tags: [ApiTags.workspacePlan],
       summary: 'Get the plan of the workspace',
       description: 'Plan name, status, limits, features and usage. Also answers in a suspended workspace (status view).',

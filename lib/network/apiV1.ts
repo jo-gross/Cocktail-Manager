@@ -14,6 +14,7 @@ import { i18n } from '@lib/i18n/client';
 import { invalidateOfflineCacheForMutation } from '@lib/offline/invalidation';
 import { isAbortError, shouldAlertRequestError } from './requestErrors';
 import { reportPlanError } from '@lib/entitlements/planEvents';
+import { reportOperatorEnded, reportUnauthorized } from '@lib/devices/accessEvents';
 
 export interface ApiV1ErrorBody {
   code: string;
@@ -78,12 +79,16 @@ export function alertApiV1Error(error: unknown, fallbackMessage: string) {
  */
 export async function apiV1Fetch<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
+  // Device mode: the operator of this device ended (the request ran as the device alone).
+  reportOperatorEnded(response.headers);
   const body = await response.json().catch(() => null);
 
   if (!response.ok) {
     const error = (body?.error ?? {}) as Partial<ApiV1ErrorBody>;
     // 402 from the plan guards opens the plan dialog (hosted instances only).
     reportPlanError(response.status, error.code, error.issues, init?.method);
+    // 401 lets device mode notice a revoked device.
+    reportUnauthorized(response.status);
     throw new ApiV1RequestError(response.status, error.code ?? 'ERROR', error.message ?? response.statusText, error.issues);
   }
 

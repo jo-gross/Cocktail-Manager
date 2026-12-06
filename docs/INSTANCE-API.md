@@ -169,9 +169,11 @@ the request body and the change.
 | `guestMenusPublished` | guest menus with a published version |
 | `signageScreens` | configured monitor formats (landscape and portrait, at most 2) |
 | `apiKeys` | workspace API keys that are neither revoked nor expired |
+| `devices` | paired bar devices that are neither revoked nor expired ([Bar devices](DEVICES.md)) |
 
 The first four match what the control plane derives from the legacy routes (`/cocktails` without archived ones,
-`/users`, `/calculations`, `/guest-menus` with `isPublished`).
+`/users`, `/calculations`, `/guest-menus` with `isPublished`). `devices` is optional in the contract (older apps do not
+send it); this app always sends it, `0` in bars without devices.
 
 ## `updatedAt` and `updatedSince`
 
@@ -208,7 +210,7 @@ workspace. It also adds the index `AuditLog(workspaceId, createdAt)`, which the 
 ## Tests
 
 - `lib/__tests__/api/v1/instance.integration.test.ts`: every operation, paging, `updatedSince` after member and
-  setting changes, search, 401 cases.
+  setting changes, search, 401 cases, usage (revoked and expired API keys and devices do not count).
 - `lib/__tests__/api/v1/workspaceTimestampsMigration.integration.test.ts`: the back-fill on a scratch database with
   existing workspaces (session time zone `Europe/Berlin`, so local time instead of UTC fails), the triggers, no trigger
   on `User` and one row version per transaction.
@@ -220,8 +222,8 @@ workspace. It also adds the index `AuditLog(workspaceId, createdAt)`, which the 
   deletion: effect, unknown ids, validation, 401 cases, audit entries, idempotent retries and reused keys.
 - `components/announcements/__tests__/` and `lib/announcements/__tests__/`: banner rendering, texts per language and
   dismissal.
-- The auth matrix checks every `auth: 'master'` operation (401 without credentials, with a wrong key, a session or a
-  workspace API key). The tenant isolation suite only covers `{workspaceId}` routes; instance routes have no tenant.
+- The auth matrix checks every `auth: 'master'` operation (401 without credentials, with a wrong key, a session, a
+  workspace API key or a bar device). The tenant isolation suite only covers `{workspaceId}` routes; instance routes have no tenant.
 
 ## Adding operations (later stages)
 

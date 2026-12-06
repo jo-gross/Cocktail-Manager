@@ -2,6 +2,8 @@ import { ManageGroup, ManageLink } from '@components/manage/ManageCard';
 import { ManageEntityLayout } from '@components/layout/ManageEntityLayout';
 import { useRouter } from 'next/router';
 import { UserContext } from '@lib/context/UserContextProvider';
+import { ModalContext } from '@lib/context/ModalContextProvider';
+import { OwnProfileModal } from '@components/profiles/OwnProfileModal';
 import React, { useContext, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { authClient } from '@lib/auth-client';
@@ -10,8 +12,8 @@ import Link from 'next/link';
 import { ManageProfileButton } from '@components/manage/ManageProfileButton';
 import { NotificationBadge } from '@components/manage/NotificationBadge';
 import { WorkspaceLogo } from '@components/workspaces/WorkspaceLogo';
-import { FaCalculator, FaCocktail, FaGlassMartiniAlt, FaUsers } from 'react-icons/fa';
-import { LuCitrus, LuHistory, LuLifeBuoy, LuMonitorPlay, LuShieldAlert } from 'react-icons/lu';
+import { FaCalculator, FaCocktail, FaGlassMartiniAlt, FaIdBadge, FaUsers } from 'react-icons/fa';
+import { LuCitrus, LuHistory, LuIdCard, LuLifeBuoy, LuMapPin, LuMonitorPlay, LuShieldAlert, LuTablet } from 'react-icons/lu';
 import { PiBeerBottleBold, PiCards } from 'react-icons/pi';
 import { FaGear } from 'react-icons/fa6';
 import { IoMdStats } from 'react-icons/io';
@@ -33,10 +35,14 @@ export default function ManagePage() {
   const newBadge = (target: Parameters<typeof newFeatureTours.isNew>[0]) => (newFeatureTours.isNew(target) ? t('tours:help.newBadge') : undefined);
 
   const userContext = useContext(UserContext);
+  const modalContext = useContext(ModalContext);
 
   const { workspaceId } = router.query;
   const canManage = userContext.isUserPermitted('MANAGER');
-  const { status } = useOnboardingStatus(typeof workspaceId === 'string' ? workspaceId : undefined, canManage);
+  // A bar device with a MANAGER operator keeps the content here; statistics, logs, settings and the account need a
+  // personal sign-in (docs/DEVICES.md).
+  const isDevice = userContext.device !== undefined;
+  const { status } = useOnboardingStatus(typeof workspaceId === 'string' ? workspaceId : undefined, canManage && !isDevice);
   const checklist = summarizeChecklist(canManage ? (status?.checklist ?? []) : []);
   const pendingCount = checklist.total - checklist.done;
   const profileButtonRef = useRef<HTMLButtonElement>(null);
@@ -58,76 +64,92 @@ export default function ManagePage() {
             </div>
           )
         }
-        actions={[
-          <Dropdown key="profile" align="end">
-            <ManageProfileButton
-              name={userContext.user?.name || t('auth:demoUser')}
-              image={userContext.user?.image}
-              role={userContext.workspace?.members.find((m) => m.userId === userContext.user?.id)?.role}
-              pendingCount={pendingCount}
-              buttonRef={profileButtonRef}
-            />
-            <DropdownContent tabIndex={0} className="z-[1] mt-2 block w-64 p-2!">
-              <Menu size="sm" className="gap-2">
-                <div className={'pt-1 text-center md:hidden'}>
-                  <div className="text-lg font-bold">{userContext.user?.name || t('auth:demoUser')}</div>
-                  {userContext.workspace?.members && (
-                    <div className="mt-1 text-xs font-normal opacity-70">
-                      {userContext.workspace.members.find((m) => m.userId === userContext.user?.id)?.role || 'MANAGER'}
-                    </div>
-                  )}
-                </div>
-                <li>
-                  <Link href="/">
-                    <Button variant="outline" size="sm" className="w-full">
-                      {t('nav:workspaces')}
-                    </Button>
-                  </Link>
-                </li>
-                <li>
-                  <Link href={`/workspaces/${workspaceId}/manage/help`}>
-                    <Button variant="outline" size="sm" className="w-full" {...tourTarget('manage.help')}>
-                      <LuLifeBuoy aria-hidden="true" />
-                      {t('nav:help')}
-                      <NotificationBadge count={pendingCount} />
-                      {newFeatureTours.unseen.length > 0 && (
-                        <Badge size="xs" variant="primary">
-                          {t('tours:help.newBadge')}
-                        </Badge>
-                      )}
-                    </Button>
-                  </Link>
-                </li>
-                <Divider size="sm" />
-                <li>
-                  <LanguageChanger size="sm" fullWidth />
-                </li>
-                <Divider size="sm" />
-                <li>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full border-error text-error hover:bg-error/10"
-                    onClick={async () => {
-                      await router.replace('/');
-                      await authClient.signOut();
-                    }}
-                  >
-                    {t('nav:logout')}
-                  </Button>
-                </li>
-                <Divider size="sm" />
-                <li className="text-center">
-                  {t('common:versionLine', { version: packageInfo.version, env: '' })} -{' '}
-                  <Link className={'link'} href={'https://github.com/jo-gross/Cocktail-Manager/releases'} target={'_blank'}>
-                    {t('nav:changelog')}
-                  </Link>{' '}
-                </li>
-              </Menu>
-            </DropdownContent>
-          </Dropdown>,
-        ]}
+        actions={
+          isDevice
+            ? []
+            : [
+                <Dropdown key="profile" align="end">
+                  <ManageProfileButton
+                    name={userContext.user?.name || t('auth:demoUser')}
+                    image={userContext.user?.image}
+                    role={userContext.workspace?.members.find((m) => m.userId === userContext.user?.id)?.role}
+                    pendingCount={pendingCount}
+                    buttonRef={profileButtonRef}
+                  />
+                  <DropdownContent tabIndex={0} className="z-[1] mt-2 block w-64 p-2!">
+                    <Menu size="sm" className="gap-2">
+                      <div className={'pt-1 text-center md:hidden'}>
+                        <div className="text-lg font-bold">{userContext.user?.name || t('auth:demoUser')}</div>
+                        {userContext.workspace?.members && (
+                          <div className="mt-1 text-xs font-normal opacity-70">
+                            {userContext.workspace.members.find((m) => m.userId === userContext.user?.id)?.role || 'MANAGER'}
+                          </div>
+                        )}
+                      </div>
+                      <li>
+                        <Link href="/">
+                          <Button variant="outline" size="sm" className="w-full">
+                            {t('nav:workspaces')}
+                          </Button>
+                        </Link>
+                      </li>
+                      <li>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full"
+                          onClick={() => typeof workspaceId === 'string' && modalContext.openModal(<OwnProfileModal workspaceId={workspaceId} />)}
+                        >
+                          <FaIdBadge aria-hidden="true" />
+                          {t('nav:ownBarProfile')}
+                        </Button>
+                      </li>
+                      <li>
+                        <Link href={`/workspaces/${workspaceId}/manage/help`}>
+                          <Button variant="outline" size="sm" className="w-full" {...tourTarget('manage.help')}>
+                            <LuLifeBuoy aria-hidden="true" />
+                            {t('nav:help')}
+                            <NotificationBadge count={pendingCount} />
+                            {newFeatureTours.unseen.length > 0 && (
+                              <Badge size="xs" variant="primary">
+                                {t('tours:help.newBadge')}
+                              </Badge>
+                            )}
+                          </Button>
+                        </Link>
+                      </li>
+                      <Divider size="sm" />
+                      <li>
+                        <LanguageChanger size="sm" fullWidth />
+                      </li>
+                      <Divider size="sm" />
+                      <li>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full border-error text-error hover:bg-error/10"
+                          onClick={async () => {
+                            await router.replace('/');
+                            await authClient.signOut();
+                          }}
+                        >
+                          {t('nav:logout')}
+                        </Button>
+                      </li>
+                      <Divider size="sm" />
+                      <li className="text-center">
+                        {t('common:versionLine', { version: packageInfo.version, env: '' })} -{' '}
+                        <Link className={'link'} href={'https://github.com/jo-gross/Cocktail-Manager/releases'} target={'_blank'}>
+                          {t('nav:changelog')}
+                        </Link>{' '}
+                      </li>
+                    </Menu>
+                  </DropdownContent>
+                </Dropdown>,
+              ]
+        }
       >
         <WorkspaceStatusBanner className="mx-auto mb-6 w-full max-w-5xl" />
         <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-6 lg:grid-cols-2">
@@ -203,43 +225,77 @@ export default function ManagePage() {
               </ManageGroup>
             )}
             <ManageGroup title={t('nav:section.numbers')}>
-              <ManageLink
-                icon={<IoMdStats />}
-                title={t('nav:statistics')}
-                description={t('nav:overview.description.statistics')}
-                link={`/workspaces/${workspaceId}/manage/statistics`}
-              />
+              {isDevice ? null : (
+                <ManageLink
+                  icon={<IoMdStats />}
+                  title={t('nav:statistics')}
+                  description={t('nav:overview.description.statistics')}
+                  link={`/workspaces/${workspaceId}/manage/statistics`}
+                />
+              )}
               <ManageLink
                 icon={<FaCalculator />}
                 title={t('nav:calculations')}
                 description={t('nav:overview.description.calculations')}
                 link={`/workspaces/${workspaceId}/manage/calculations`}
               />
-              <ManageLink
-                icon={<LuHistory />}
-                title={t('nav:logs')}
-                description={t('nav:overview.description.logs')}
-                link={`/workspaces/${workspaceId}/manage/logs`}
-              />
+              {isDevice ? null : (
+                <ManageLink
+                  icon={<LuHistory />}
+                  title={t('nav:logs')}
+                  description={t('nav:overview.description.logs')}
+                  link={`/workspaces/${workspaceId}/manage/logs`}
+                />
+              )}
             </ManageGroup>
           </div>
-          <ManageGroup title={t('nav:section.workspace')} className="lg:col-span-2">
-            {userContext.isUserPermitted('ADMIN') ? (
+          {/* Bar operations and the workspace share the last row; either one alone spans it. Stations stay open to a
+              MANAGER operator on a bar device, devices and profiles need a personal sign-in (docs/DEVICES.md). */}
+          {canManage && (
+            <ManageGroup title={t('nav:section.barOperations')} className={isDevice ? 'lg:col-span-2' : undefined}>
               <ManageLink
-                icon={<FaGear />}
-                title={t('nav:settings')}
-                description={t('nav:overview.description.settings')}
-                link={`/workspaces/${workspaceId}/manage/settings`}
+                icon={<LuMapPin />}
+                title={t('nav:stations')}
+                description={t('nav:overview.description.stations')}
+                link={`/workspaces/${workspaceId}/manage/stations`}
               />
-            ) : (
-              <ManageLink
-                icon={<FaUsers />}
-                title={t('nav:overview.members')}
-                description={t('nav:overview.description.members')}
-                link={`/workspaces/${workspaceId}/manage/settings/users`}
-              />
-            )}
-          </ManageGroup>
+              {isDevice ? null : (
+                <>
+                  <ManageLink
+                    icon={<LuTablet />}
+                    title={t('nav:devices')}
+                    description={t('nav:overview.description.devices')}
+                    link={`/workspaces/${workspaceId}/manage/devices`}
+                  />
+                  <ManageLink
+                    icon={<LuIdCard />}
+                    title={t('nav:profiles')}
+                    description={t('nav:overview.description.profiles')}
+                    link={`/workspaces/${workspaceId}/manage/profiles`}
+                  />
+                </>
+              )}
+            </ManageGroup>
+          )}
+          {isDevice ? null : (
+            <ManageGroup title={t('nav:section.workspace')} className={canManage ? undefined : 'lg:col-span-2'}>
+              {userContext.isUserPermitted('ADMIN') ? (
+                <ManageLink
+                  icon={<FaGear />}
+                  title={t('nav:settings')}
+                  description={t('nav:overview.description.settings')}
+                  link={`/workspaces/${workspaceId}/manage/settings`}
+                />
+              ) : (
+                <ManageLink
+                  icon={<FaUsers />}
+                  title={t('nav:overview.members')}
+                  description={t('nav:overview.description.members')}
+                  link={`/workspaces/${workspaceId}/manage/settings/users`}
+                />
+              )}
+            </ManageGroup>
+          )}
         </div>
       </ManageEntityLayout>
     </>

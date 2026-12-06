@@ -12,6 +12,7 @@ import * as auditLogs from '@lib/api/v1/auditLogs';
 import * as calculations from '@lib/api/v1/calculations';
 import * as cards from '@lib/api/v1/cards';
 import * as cocktails from '@lib/api/v1/cocktails';
+import * as devices from '@lib/api/v1/devices';
 import * as garnishes from '@lib/api/v1/garnishes';
 import * as glasses from '@lib/api/v1/glasses';
 import * as guides from '@lib/api/v1/guides';
@@ -27,9 +28,11 @@ import * as joinRequests from '@lib/api/v1/joinRequests';
 import * as leave from '@lib/api/v1/leave';
 import * as me from '@lib/api/v1/me';
 import * as onboarding from '@lib/api/v1/onboarding';
+import * as profiles from '@lib/api/v1/profiles';
 import * as queue from '@lib/api/v1/queue';
 import * as ratings from '@lib/api/v1/ratings';
 import * as signage from '@lib/api/v1/signage';
+import * as stations from '@lib/api/v1/stations';
 import * as statistics from '@lib/api/v1/statistics';
 import * as statisticsAdvanced from '@lib/api/v1/statisticsAdvanced';
 import * as tags from '@lib/api/v1/tags';
@@ -41,6 +44,7 @@ import * as userSettings from '@lib/api/v1/userSettings';
 import * as workspace from '@lib/api/v1/workspace';
 import * as workspaceUsers from '@lib/api/v1/workspaceUsers';
 import * as entitlements from '@lib/api/v1/entitlements';
+import * as events from '@lib/api/v1/events';
 import * as portalHandoff from '@lib/api/v1/portalHandoff';
 
 import { actionsCollectionApiDoc, actionsItemApiDoc } from '@lib/schemas/actions';
@@ -73,6 +77,7 @@ import { instanceApiDoc, instanceUsersCollectionApiDoc, instanceWorkspacesCollec
 import { instanceUsersSessionsApiDoc, instanceWorkspacesTransferOwnershipApiDoc } from '@lib/schemas/instanceSupport';
 import { announcementsCollectionApiDoc, instanceAnnouncementsApiDoc, workspaceAnnouncementsCollectionApiDoc } from '@lib/schemas/announcements';
 import { auditLogsCollectionApiDoc } from '@lib/schemas/auditLogs';
+import { workspaceEventsApiDoc } from '@lib/schemas/events';
 import { instanceDefaultEntitlementsApiDoc, instanceWorkspaceEntitlementsApiDoc, workspaceEntitlementApiDoc } from '@lib/schemas/entitlements';
 import {
   calculationGroupsAssignApiDoc,
@@ -132,8 +137,20 @@ import { joinRequestsAcceptApiDoc, joinRequestsCollectionApiDoc, joinRequestsRej
 import { leaveApiDoc } from '@lib/schemas/leave';
 import { portalHandoffApiDoc } from '@lib/schemas/portalHandoff';
 import { meApiDoc } from '@lib/schemas/me';
-import { queueAddApiDoc, queueCollectionApiDoc, queueItemApiDoc, queueRemoveApiDoc } from '@lib/schemas/queue';
+import { queueAddApiDoc, queueCollectionApiDoc, queueItemApiDoc, queueRemoveApiDoc, queueTargetsApiDoc } from '@lib/schemas/queue';
 import { ratingsCollectionApiDoc, ratingsItemApiDoc } from '@lib/schemas/ratings';
+import { stationsCollectionApiDoc, stationsItemApiDoc } from '@lib/schemas/stations';
+import {
+  devicePairBrowserApiDoc,
+  devicePairingCodeItemApiDoc,
+  devicePairingCodesApiDoc,
+  devicesCollectionApiDoc,
+  devicesItemApiDoc,
+  devicesRevokeAllApiDoc,
+  devicesUnlockApiDoc,
+  devicesRepairApiDoc,
+} from '@lib/schemas/devices';
+import { ownProfileApiDoc, profileResetPinApiDoc, profilesCollectionApiDoc, profilesItemApiDoc, profileUnlockApiDoc } from '@lib/schemas/profiles';
 import {
   signageApiDoc,
   signageGuestMenuSlideItemApiDoc,
@@ -149,6 +166,7 @@ import {
   statisticsCocktailsItemApiDoc,
   statisticsLogsCollectionApiDoc,
   statisticsLogsItemApiDoc,
+  statisticsOwnBookingsApiDoc,
 } from '@lib/schemas/statistics';
 import {
   statisticsAdvancedCocktailItemApiDoc,
@@ -272,8 +290,10 @@ export const handlerBindings: HandlerBinding[] = [
   { apiDoc: templatesApplyApiDoc, handler: templates.applyHandler },
   { apiDoc: queueCollectionApiDoc, handler: queue.collectionHandler },
   { apiDoc: queueAddApiDoc, handler: queue.addHandler },
+  { apiDoc: queueTargetsApiDoc, handler: queue.targetsHandler },
   { apiDoc: queueRemoveApiDoc, handler: queue.removeHandler },
   { apiDoc: queueItemApiDoc, handler: queue.itemHandler },
+  { apiDoc: workspaceEventsApiDoc, handler: events.workspaceEventsHandler },
   { apiDoc: ratingsCollectionApiDoc, handler: ratings.collectionHandler },
   { apiDoc: ratingsItemApiDoc, handler: ratings.itemHandler },
   { apiDoc: signageApiDoc, handler: signage.signageHandler },
@@ -283,8 +303,24 @@ export const handlerBindings: HandlerBinding[] = [
   { apiDoc: signageGuestMenuSlidesApiDoc, handler: signage.guestMenuSlidesHandler },
   { apiDoc: signageGuestMenuSlideItemApiDoc, handler: signage.guestMenuSlideItemHandler },
   { apiDoc: signageKeyApiDoc, handler: signage.signageKeyHandler },
+  { apiDoc: stationsCollectionApiDoc, handler: stations.collectionHandler },
+  { apiDoc: stationsItemApiDoc, handler: stations.itemHandler },
+  { apiDoc: devicesCollectionApiDoc, handler: devices.collectionHandler },
+  { apiDoc: devicesItemApiDoc, handler: devices.itemHandler },
+  { apiDoc: devicesUnlockApiDoc, handler: devices.unlockHandler },
+  { apiDoc: devicesRepairApiDoc, handler: devices.repairCodeHandler },
+  { apiDoc: devicesRevokeAllApiDoc, handler: devices.revokeAllHandler },
+  { apiDoc: devicePairingCodesApiDoc, handler: devices.pairingCodesHandler },
+  { apiDoc: devicePairingCodeItemApiDoc, handler: devices.pairingCodeItemHandler },
+  { apiDoc: devicePairBrowserApiDoc, handler: devices.pairBrowserHandler },
+  { apiDoc: profilesCollectionApiDoc, handler: profiles.collectionHandler },
+  { apiDoc: profilesItemApiDoc, handler: profiles.itemHandler },
+  { apiDoc: profileResetPinApiDoc, handler: profiles.resetPinHandler },
+  { apiDoc: profileUnlockApiDoc, handler: profiles.unlockHandler },
+  { apiDoc: ownProfileApiDoc, handler: profiles.ownProfileHandler },
   { apiDoc: statisticsCocktailsCollectionApiDoc, handler: statistics.cocktailsCollectionHandler },
   { apiDoc: statisticsCocktailsAddApiDoc, handler: statistics.cocktailsAddHandler },
+  { apiDoc: statisticsOwnBookingsApiDoc, handler: statistics.ownBookingsHandler },
   { apiDoc: statisticsCocktailsItemApiDoc, handler: statistics.cocktailsItemHandler },
   { apiDoc: statisticsLogsCollectionApiDoc, handler: statistics.logsCollectionHandler },
   { apiDoc: statisticsLogsItemApiDoc, handler: statistics.logsItemHandler },

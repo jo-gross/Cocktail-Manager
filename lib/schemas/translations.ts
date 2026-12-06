@@ -55,6 +55,7 @@ export const translationsCollectionApiDoc = {
     GET: {
       roles: ['USER'],
       permission: 'WORKSPACE_READ',
+      device: 'read',
       tags: [ApiTags.workspaceSettings],
       summary: 'Get translations',
       description: 'Return the workspace display-name translation catalog as a parsed object.',
