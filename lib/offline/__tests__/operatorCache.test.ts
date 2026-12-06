@@ -1,5 +1,5 @@
 /**
- * Operator data never stays offline (docs/plans/DEVICE-ACCESS-PLAN.md §12): what the service worker stores of API
+ * Operator data never stays offline (docs/DEVICES.md, "Client (device mode)"): what the service worker stores of API
  * answers on a bar device, and what the client drops when an operator ends.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';

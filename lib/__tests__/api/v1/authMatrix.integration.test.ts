@@ -290,7 +290,7 @@ describe('v1 auth matrix: bar devices (integration)', () => {
       // "Heute aus" (decided after stage D3).
       'PUT cocktails/{cocktailId}/availability',
     ];
-    // Content of a MANAGER (docs/plans/DEVICE-ACCESS-PLAN.md §4.4) up to the role MANAGER: never deleting content
+    // Content operations of a MANAGER (docs/DEVICES.md, "Tiers"): never deleting content
     // (ADMIN), units and actions (ADMIN), exports, imports, settings, members, keys, devices, profiles or the signage key.
     const manage = [
       // Cocktails

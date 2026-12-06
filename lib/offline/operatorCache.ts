@@ -1,5 +1,5 @@
 /**
- * Operator data never stays offline (docs/plans/DEVICE-ACCESS-PLAN.md §12; pure, browser- and worker-safe).
+ * Operator data never stays offline (docs/DEVICES.md, "Client (device mode)"; pure, browser- and worker-safe).
  *
  * The service worker stores API answers for the offline bar view (lib/offline/swRouting.ts). For bar devices:
  * - an answer made for a signed-in operator (`X-CM-Operator: active`, e.g. a manage page of a MANAGER operator) is

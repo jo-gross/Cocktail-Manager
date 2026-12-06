@@ -2,8 +2,8 @@
  * Which card groups the bartender view shows, in which order, and which of them start open (pure module).
  *
  * The input `{ stationIds, mode, allowShowAll }` does not say where the choice comes from: personal accounts keep it
- * in the browser (lib/stations/stationPreference.ts), devices will get it from their configuration
- * (docs/plans/DEVICE-ACCESS-PLAN.md §7).
+ * in the browser (lib/stations/stationPreference.ts), and devices use their configured defaults or a browser override
+ * (docs/DEVICES.md, "Stations").
  */
 
 export const STATION_GROUP_MODES = ['ALL', 'HIGHLIGHT', 'ONLY'] as const;

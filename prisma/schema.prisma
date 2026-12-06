@@ -563,7 +563,7 @@ model CocktailCardGroup {
 }
 
 /// Work area of a bar ("Tresen", "Tiki", …). Card groups are assigned to stations; the bartender view highlights or
-/// filters by them (docs/plans/DEVICE-ACCESS-PLAN.md §7). Names are unique per workspace, ignoring case (enforced under
+/// filters by them (docs/DEVICES.md, "Stations"). Names are unique per workspace, ignoring case (enforced under
 /// the `stations` workspace lock, see lib/api/controllers/stations.ts).
 model BarStation {
   id          String                     @id @default(cuid())
