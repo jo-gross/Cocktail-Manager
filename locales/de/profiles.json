@@ -1,6 +1,7 @@
 {
   "own": {
     "title": "Mein Bar-Profil",
+    "account": "Konto: {{name}}",
     "intro": "Mit deinem Bar-Profil meldest du dich an den Bar-Geräten von {{workspace}} mit einer PIN an. Dort arbeitest du mit deiner Rolle in dieser Bar, höchstens als Manager.",
     "archived": "Dein Profil ist archiviert. Mit einer neuen PIN ist es wieder aktiv.",
     "locked": "Dein Profil ist nach zu vielen falschen PINs vorübergehend gesperrt. Ein Manager kann es entsperren.",
@@ -32,7 +33,13 @@
   "manage": {
     "intro": "Personal und Mitglieder, die sich an den Bar-Geräten mit PIN anmelden.",
     "title": "Profile",
-    "description": "Personen, die sich an den Bar-Geräten mit einer PIN anmelden. Personal ohne Konto hat nur Bar-Rechte und zählt nicht als Mitglied. Mitglieder legen ihr Profil selbst unter „Mein Bar-Profil“ an.",
+    "description": "Personen, die sich an den Bar-Geräten mit einer PIN anmelden. Personal ohne Konto hat nur Bar-Rechte und zählt nicht als Mitglied. Mitglieder verwalten ihr eigenes Bar-Profil selbst.",
+    "ownMissing": "Lege für dein Konto ein Bar-Profil an, um dich mit deiner PIN an den Bar-Geräten anzumelden.",
+    "ownLimit": "Alle Profilplätze sind belegt. Archiviere zuerst ein nicht mehr benötigtes Profil.",
+    "ownCreate": "Mein Bar-Profil anlegen",
+    "ownEdit": "Mein Bar-Profil bearbeiten",
+    "ownRestore": "Mein Bar-Profil reaktivieren",
+    "ownBadge": "Dein Profil",
     "add": "Profil anlegen",
     "count": "{{count}} von {{max}}",
     "empty": "Noch keine Profile.",

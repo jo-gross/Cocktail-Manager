@@ -18,10 +18,11 @@ import { EMPTY_PIN, PinFields, pinProblem, ProfileColorPicker, profileColor, typ
  * member acts with their role, at most MANAGER. Setting a new PIN ends the profile's sessions on every device and lifts
  * its PIN locks. A member with MANAGER or above needs a PIN of at least 6 digits (the form explains why).
  */
-export function OwnProfileModal({ workspaceId }: { workspaceId: string }) {
+export function OwnProfileModal({ workspaceId, onChanged }: { workspaceId: string; onChanged?: () => void }) {
   const { t } = useTranslation(['profiles', 'common']);
   const modalContext = useContext(ModalContext);
   const userContext = useContext(UserContext);
+  const accountName = userContext.user?.name || userContext.user?.email;
   const [own, setOwn] = useState<OwnProfileDto | null>(null);
   const [failed, setFailed] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -63,6 +64,7 @@ export function OwnProfileModal({ workspaceId }: { workspaceId: string }) {
       setPin(EMPTY_PIN);
       alertService.success(t('profiles:own.saved'));
       modalContext.closeModal();
+      onChanged?.();
     } catch (error) {
       alertApiV1Error(error, t('profiles:own.saveError'));
     } finally {
@@ -76,6 +78,7 @@ export function OwnProfileModal({ workspaceId }: { workspaceId: string }) {
       await removeOwnProfile(workspaceId);
       alertService.success(t('profiles:own.removed'));
       modalContext.closeModal();
+      onChanged?.();
     } catch (error) {
       alertApiV1Error(error, t('profiles:own.saveError'));
     } finally {
@@ -91,7 +94,10 @@ export function OwnProfileModal({ workspaceId }: { workspaceId: string }) {
         void save();
       }}
     >
-      <div className="text-2xl font-bold">{t('profiles:own.title')}</div>
+      <div>
+        <h2 className="text-2xl font-bold">{t('profiles:own.title')}</h2>
+        {accountName ? <p className="text-sm text-base-content/70">{t('profiles:own.account', { name: accountName })}</p> : null}
+      </div>
       <p className="text-sm text-base-content/70">{t('profiles:own.intro', { workspace: userContext.workspace?.name ?? '' })}</p>
       {own.profile?.archived ? <Alert variant="info">{t('profiles:own.archived')}</Alert> : null}
       {own.profile?.hardLocked ? (
