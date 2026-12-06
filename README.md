@@ -9,8 +9,8 @@
   <a href="https://github.com/jo-gross/cocktail-manager/releases/latest" rel="noopener noreferrer">
     <img src="https://img.shields.io/github/v/release/jo-gross/cocktail-manager" >
   </a>
-  <a href="https://github.com/jo-gross/cocktail-manager/actions" target="_blank" rel="noopener noreferrer">
-    <img alt="GitHub Actions Workflow Status" src="https://img.shields.io/github/actions/workflow/status/jo-gross/cocktail-manager/semantic-release.yml">
+  <a href="https://github.com/jo-gross/Cocktail-Manager/actions/workflows/release.yml" target="_blank" rel="noopener noreferrer">
+    <img alt="Release workflow status" src="https://github.com/jo-gross/Cocktail-Manager/actions/workflows/release.yml/badge.svg">
   </a>
 </p>
 

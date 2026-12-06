@@ -10,51 +10,47 @@ template: |
 
 categories:
   - title: 'New Features'
-    labels:
-      - 'feature'
-      - 'enhancement'
+    semver-increment: 'minor'
+    when:
+      labels:
+        - 'feature'
+        - 'enhancement'
   - title: 'Bug Fixes'
-    labels:
-      - 'fix'
-      - 'bugfix'
-      - 'bug'
+    when:
+      labels:
+        - 'fix'
+        - 'bugfix'
+        - 'bug'
   - title: 'Documentation'
-    labels:
-      - 'documentation'
-      - 'docs'
+    when:
+      labels:
+        - 'documentation'
+        - 'docs'
   - title: 'Dependencies'
-    labels:
-      - 'dependencies'
+    when:
+      label: 'dependencies'
   - title: 'Other Changes'
-    labels:
-      - 'chore'
-      - 'refactor'
-      - 'style'
-      - 'ci'
+    when:
+      labels:
+        - 'chore'
+        - 'refactor'
+        - 'style'
+        - 'ci'
+  - type: 'pre-exclude'
+    when:
+      label: 'skip-changelog'
+  - type: 'version-resolver'
+    semver-increment: 'major'
+    when:
+      labels:
+        - 'major'
+        - 'breaking'
+  - type: 'version-resolver'
+    semver-increment: 'patch'
 
 change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
 change-title-escapes: '\<*_&'
 no-changes-template: 'No changes since last release.'
-
-version-resolver:
-  major:
-    labels:
-      - 'major'
-      - 'breaking'
-  minor:
-    labels:
-      - 'feature'
-      - 'enhancement'
-  patch:
-    labels:
-      - 'fix'
-      - 'bugfix'
-      - 'bug'
-      - 'documentation'
-      - 'dependencies'
-      - 'chore'
-      - 'refactor'
-  default: patch
 
 autolabeler:
   - label: 'feature'
@@ -84,6 +80,3 @@ autolabeler:
   - label: 'breaking'
     title:
       - '/^.*!:/i'
-
-exclude-labels:
-  - 'skip-changelog'
