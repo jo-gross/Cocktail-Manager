@@ -92,7 +92,7 @@ Workspace entity display names (actions/units/ice) stay in the DB translation ca
 
 ```sh
 pnpm i18n:check      # ensure EN keys match DE
-pnpm i18n:extract    # optional extract via i18next-parser
+pnpm i18n:extract    # optional extraction via i18next-cli
 ```
 
 ESLint rule `i18next/no-literal-string` flags untranslated JSX text (`warn` globally; `error` on migrated shell/auth/entity paths). Remaining feature screens still emit warnings until fully migrated — treat new UI as requiring `t()` keys.
