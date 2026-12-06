@@ -1,6 +1,7 @@
 {
   "own": {
     "title": "My bar profile",
+    "account": "Account: {{name}}",
     "intro": "With your bar profile you sign in on the bar devices of {{workspace}} with a PIN. There you work with your role in this bar, at most as a manager.",
     "archived": "Your profile is archived. A new PIN makes it active again.",
     "locked": "Your profile is locked for a while after too many wrong PINs. A manager can unlock it.",
@@ -32,7 +33,13 @@
   "manage": {
     "intro": "Staff and members who sign in on the bar devices with a PIN.",
     "title": "Profiles",
-    "description": "People who sign in on the bar devices with a PIN. Staff without an account have bar rights only and are no members. Members create their own profile under “My bar profile”.",
+    "description": "People who sign in on bar devices with a PIN. Staff without an account only have bar permissions and are not members. Members manage their own bar profiles.",
+    "ownMissing": "Create a bar profile for your account to sign in on bar devices with your PIN.",
+    "ownLimit": "All profile slots are in use. Archive a profile you no longer need first.",
+    "ownCreate": "Create my bar profile",
+    "ownEdit": "Edit my bar profile",
+    "ownRestore": "Reactivate my bar profile",
+    "ownBadge": "Your profile",
     "add": "Create profile",
     "count": "{{count}} of {{max}}",
     "empty": "No profiles yet.",

@@ -1,11 +1,12 @@
 import React, { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useTranslation } from 'react-i18next';
-import { FaArchive, FaKey, FaLockOpen, FaPen, FaPlus, FaUndo } from 'react-icons/fa';
+import { FaArchive, FaKey, FaLockOpen, FaPen, FaPlus, FaUndo, FaUser } from 'react-icons/fa';
 import { ManageEntityLayout } from '@components/layout/ManageEntityLayout';
 import { FormSection } from '@components/forms/FormSection';
 import { SettingsSectionSkeleton } from '@components/settings/SettingsSection';
 import { ConfirmActionModal } from '@components/modals/ConfirmActionModal';
+import { OwnProfileModal } from '@components/profiles/OwnProfileModal';
 import { ProfileFormModal, ResetPinModal } from '@components/profiles/ProfileFormModal';
 import { StationChip } from '@components/stations/StationChip';
 import { ModalContext } from '@lib/context/ModalContextProvider';
@@ -20,12 +21,12 @@ import { parseDeviceDefaults } from '@lib/profiles/defaults';
 import { MAX_PROFILES } from '@lib/profiles/config';
 import type { ProfileDto } from '@lib/schemas/profiles';
 import type { StationDto } from '@lib/schemas/stations';
-import { Badge, Button, Checkbox, Label, LabelText } from '@components/ui';
+import { Alert, Badge, Button, Checkbox, Label, LabelText } from '@components/ui';
 
 /**
  * Verwaltung → Profile (managers; never on a bar device): the people who sign in on the bar's devices with a PIN. Staff
- * without an account are created and kept here; member profiles are listed read-only with their member (members keep
- * them under "Mein Bar-Profil"). PINs are never shown.
+ * without an account are created and kept here. Members edit their own profile through "Mein Bar-Profil".
+ * PINs are never shown.
  */
 function ProfilesPage() {
   const { t } = useTranslation(['profiles', 'devices', 'nav', 'common']);
@@ -35,7 +36,7 @@ function ProfilesPage() {
   const userContext = useContext(UserContext);
   const { minPinLength, attributeProfiles } = parseDeviceDefaults(userContext.workspace?.settings ?? {});
 
-  const [profiles, setProfiles] = useState<ProfileDto[] | null>(null);
+  const [profileList, setProfileList] = useState<{ workspaceId: string; profiles: ProfileDto[] | null }>();
   const [stations, setStations] = useState<StationDto[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -48,22 +49,27 @@ function ProfilesPage() {
     Promise.all([listProfiles(workspaceId), getStations(workspaceId)])
       .then(([profileList, stationList]) => {
         if (cancelled) return;
-        setProfiles(profileList);
+        setProfileList({ workspaceId, profiles: profileList });
         setStations(stationList);
       })
-      .catch((error) => {
+      .catch(() => {
         if (cancelled) return;
-        alertApiV1Error(error, t('profiles:manage.loadError'));
-        setProfiles((previous) => previous ?? []);
+        setProfileList({ workspaceId, profiles: null });
       });
     return () => {
       cancelled = true;
     };
-  }, [workspaceId, version, t]);
+  }, [workspaceId, version]);
 
   const stationById = useMemo(() => new Map(stations.map((station) => [station.id, station])), [stations]);
+  const profiles = profileList?.workspaceId === workspaceId ? profileList?.profiles : undefined;
   const activeCount = (profiles ?? []).filter((profile) => !profile.archivedAt).length;
   const shown = (profiles ?? []).filter((profile) => showArchived || !profile.archivedAt);
+  const userId = userContext.user?.id;
+  const ownProfile = userId ? profiles?.find((profile) => profile.member?.id === userId) : undefined;
+  const openOwnProfile = () => {
+    if (workspaceId) modalContext.openModal(<OwnProfileModal workspaceId={workspaceId} onChanged={reload} />);
+  };
 
   const run = async (profile: ProfileDto, action: () => Promise<unknown>, success: string) => {
     setBusy(profile.id);
@@ -98,7 +104,7 @@ function ProfilesPage() {
             <Button
               type="button"
               size="sm"
-              disabled={!workspaceId || activeCount >= MAX_PROFILES}
+              disabled={!workspaceId || !profiles || activeCount >= MAX_PROFILES}
               onClick={() =>
                 workspaceId &&
                 modalContext.openModal(<ProfileFormModal workspaceId={workspaceId} stations={stations} minPinLength={minPinLength} onChanged={reload} />)
@@ -109,8 +115,29 @@ function ProfilesPage() {
             </Button>
           </div>
         </div>
-        {profiles === null ? (
+        {profiles && userId && (!ownProfile || ownProfile.archivedAt) ? (
+          <FormSection
+            title={
+              <>
+                <FaUser aria-hidden className="text-sm text-primary" />
+                {t('profiles:own.title')}
+              </>
+            }
+            description={
+              activeCount >= MAX_PROFILES ? t('profiles:manage.ownLimit') : ownProfile ? t('profiles:own.archived') : t('profiles:manage.ownMissing')
+            }
+            className="bg-primary/5"
+            actions={
+              <Button type="button" size="sm" variant="outline" disabled={activeCount >= MAX_PROFILES} onClick={openOwnProfile}>
+                {ownProfile ? t('profiles:manage.ownRestore') : t('profiles:manage.ownCreate')}
+              </Button>
+            }
+          />
+        ) : null}
+        {profiles === undefined ? (
           <SettingsSectionSkeleton rows={3} />
+        ) : profiles === null ? (
+          <Alert variant="error">{t('profiles:manage.loadError')}</Alert>
         ) : (
           <FormSection
             title={t('profiles:manage.title')}
@@ -134,6 +161,7 @@ function ProfilesPage() {
                 <ul className="flex flex-col divide-y divide-base-300 rounded-xl border border-base-300">
                   {shown.map((profile) => {
                     const staff = profile.kind === 'staff';
+                    const isOwn = ownProfile?.id === profile.id;
                     const profileStations = profile.stationIds.flatMap((id) => {
                       const station = stationById.get(id);
                       return station ? [station] : [];
@@ -144,6 +172,12 @@ function ProfilesPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span aria-hidden className="h-3 w-3 rounded-full" style={{ backgroundColor: profile.color }} />
                             <span className="font-semibold">{profile.displayName}</span>
+                            {isOwn ? (
+                              <Badge variant="primary" size="sm">
+                                <FaUser aria-hidden />
+                                {t('profiles:manage.ownBadge')}
+                              </Badge>
+                            ) : null}
                             <Badge variant="ghost" size="sm">
                               {staff ? t('profiles:manage.kindStaff') : t('profiles:manage.kindMember')}
                             </Badge>
@@ -186,6 +220,12 @@ function ProfilesPage() {
                           ) : null}
                         </div>
                         <div className="flex shrink-0 flex-wrap gap-2">
+                          {isOwn && !profile.archivedAt ? (
+                            <Button type="button" variant="outline" size="sm" onClick={openOwnProfile}>
+                              <FaPen aria-hidden />
+                              {t('profiles:manage.ownEdit')}
+                            </Button>
+                          ) : null}
                           {profile.lockedUntil || profile.hardLocked ? (
                             <Button
                               type="button"
