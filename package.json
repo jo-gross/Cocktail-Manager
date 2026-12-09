@@ -134,7 +134,7 @@
     "eslint-plugin-i18next": "^6.1.5",
     "eslint-plugin-unused-imports": "^4.4.1",
     "husky": "^9.1.7",
-    "i18next-cli": "1.95.7",
+    "i18next-cli": "1.97.0",
     "lint-staged": "^17.6.3",
     "playwright": "^1.65.1",
     "prettier": "3.10.1",
