@@ -83,7 +83,7 @@
     "lodash": "4.18.1",
     "motion": "^14.14.0",
     "next": "16.4.5",
-    "node-html-parser": "9.0.7",
+    "node-html-parser": "9.0.14",
     "nodemailer": "10.6.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
