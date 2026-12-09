@@ -318,8 +318,8 @@ importers:
         specifier: ^17.6.3
         version: 17.6.3
       playwright:
-        specifier: ^1.65.1
-        version: 1.65.1
+        specifier: ^1.65.2
+        version: 1.65.2
       prettier:
         specifier: 3.10.2
         version: 3.10.2
