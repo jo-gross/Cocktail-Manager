@@ -111,7 +111,7 @@
   },
   "devDependencies": {
     "@next/bundle-analyzer": "16.5.0",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@readme/openapi-parser": "^11.0.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/bcrypt": "^6.0.0",
