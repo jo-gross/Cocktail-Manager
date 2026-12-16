@@ -71,8 +71,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/lora':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource/montserrat':
         specifier: ^5.3.1
         version: 5.3.1
@@ -888,8 +888,8 @@ packages:
   '@fontsource/libre-baskerville@5.3.1':
     resolution: {integrity: sha512-U+fZ5mF52rvVFLKxrijvwPV6PBgZ2h5eD1ULvzc16RXnv0d6zX935qkTx0b684VuF04dN/t20WQXGHdr4F4Onw==}
 
-  '@fontsource/lora@5.3.0':
-    resolution: {integrity: sha512-OK1g1z01rHVPqO5aw/FOIoDqc46KKYZdgL3NOLkxLWDk6QhDHhdr/h2BV1cke6gTvR1tzpDfdKyUkGsC+sQLeQ==}
+  '@fontsource/lora@5.3.1':
+    resolution: {integrity: sha512-0hXt42iaD/kCVHxBi5Txxc09vHsaAvOAaaFkVNmEYRcrccfdbYyJjBts2A6HjTuD+2MkThQM3O7UVAoIBR3nXg==}
 
   '@fontsource/montserrat@5.3.1':
     resolution: {integrity: sha512-VdIu3cnNYsyqT7MNt6IV9vLdSjFnoI+ZoZwSoY6Rs28fWKsd9kZ76JcwE2i9ONC98Tkadvrhjy838WMnGa+NwQ==}
@@ -2102,9 +2102,6 @@ packages:
 
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
-
-  '@types/node@26.6.11':
-    resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
@@ -6271,7 +6268,7 @@ snapshots:
 
   '@fontsource/libre-baskerville@5.3.1': {}
 
-  '@fontsource/lora@5.3.0': {}
+  '@fontsource/lora@5.3.1': {}
 
   '@fontsource/montserrat@5.3.1': {}
 
@@ -7276,11 +7273,6 @@ snapshots:
       '@types/unist': 3.0.3
 
   '@types/ms@2.1.0': {}
-
-  '@types/node@26.6.11':
-    dependencies:
-      undici-types: 8.9.0
-    optional: true
 
   '@types/node@26.6.12':
     dependencies:
@@ -9240,7 +9232,7 @@ snapshots:
 
   jest-worker@27.5.1:
     dependencies:
-      '@types/node': 26.6.11
+      '@types/node': 26.6.12
       merge-stream: 2.0.0
       supports-color: 8.1.1
     optional: true
