@@ -104,11 +104,11 @@ importers:
         specifier: ^2.0.2
         version: 2.0.2
       chart.js:
-        specifier: 4.6.2
-        version: 4.6.2
+        specifier: 4.6.3
+        version: 4.6.3
       chartjs-plugin-datalabels:
         specifier: ^2.2.0
-        version: 2.2.0(chart.js@4.6.2)
+        version: 2.2.0(chart.js@4.6.3)
       classnames:
         specifier: ^2.5.1
         version: 2.5.1
@@ -198,7 +198,7 @@ importers:
         version: 19.3.1
       react-chartjs-2:
         specifier: 5.3.1
-        version: 5.3.1(chart.js@4.6.2)(react@19.3.1)
+        version: 5.3.1(chart.js@4.6.3)(react@19.3.1)
       react-device-detect:
         specifier: 2.2.3
         version: 2.2.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2752,8 +2752,8 @@ packages:
   character-reference-invalid@2.0.1:
     resolution: {integrity: sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw==}
 
-  chart.js@4.6.2:
-    resolution: {integrity: sha512-xachB+pPHjp0syJi7llUBA1w3kMYl6NF3o7eVrvjnWCT+IB2zMaF2pX5UYDiwbbfsioFEIRnAjreNOMsGj5TIA==}
+  chart.js@4.6.3:
+    resolution: {integrity: sha512-KbF9XJ3USE/eqhh5yNJh5fNIu/yDtVabYaNk2SueG86wpmN4XPAp+EAiOsTMQWdvnhUEDfvqd3RJuM37cWEKXg==}
     engines: {pnpm: '>=12'}
 
   chartjs-plugin-datalabels@2.2.0:
@@ -8003,13 +8003,13 @@ snapshots:
 
   character-reference-invalid@2.0.1: {}
 
-  chart.js@4.6.2:
+  chart.js@4.6.3:
     dependencies:
       '@kurkle/color': 0.6.6
 
-  chartjs-plugin-datalabels@2.2.0(chart.js@4.6.2):
+  chartjs-plugin-datalabels@2.2.0(chart.js@4.6.3):
     dependencies:
-      chart.js: 4.6.2
+      chart.js: 4.6.3
 
   chokidar@5.0.0:
     dependencies:
@@ -10190,9 +10190,9 @@ snapshots:
       defu: 6.1.7
       destr: 2.0.5
 
-  react-chartjs-2@5.3.1(chart.js@4.6.2)(react@19.3.1):
+  react-chartjs-2@5.3.1(chart.js@4.6.3)(react@19.3.1):
     dependencies:
-      chart.js: 4.6.2
+      chart.js: 4.6.3
       react: 19.3.1
 
   react-device-detect@2.2.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
