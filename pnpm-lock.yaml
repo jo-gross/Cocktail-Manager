@@ -149,8 +149,8 @@ importers:
         specifier: 0.0.15
         version: 0.0.15
       keyv:
-        specifier: ^6.1.0
-        version: 6.1.0
+        specifier: ^6.2.0
+        version: 6.2.0
       liquidjs:
         specifier: ^10.31.0
         version: 10.31.0
@@ -3577,8 +3577,8 @@ packages:
   hookified@2.2.0:
     resolution: {integrity: sha512-p/LgFzRN5FeoD3DLS6bkUapeye6E4SI6yJs6KetENd18S+FBthqYq2amJUWpt5z0EQwwHemidjY5OqJGEKm5uA==}
 
-  hookified@3.0.4:
-    resolution: {integrity: sha512-Uos6DSO6BKv4DeR1C22UosRpeUaaoQgEQ+eDCyoJRll2OGzGpZc708vL7orIvqrYLo6zhVV+pkwO9zKVCsq3PQ==}
+  hookified@3.3.0:
+    resolution: {integrity: sha512-7itCHBx6OrPuJRWo+0DpqQUg5D065a+njwbfZnjg6+Hkhvrsgbo5B9ZLRVn6EaAIzy94pqPp9YuOPPtfQsBg0Q==}
     engines: {node: '>=22.18.0'}
 
   html-encoding-sniffer@7.0.0:
@@ -3905,8 +3905,8 @@ packages:
   keyv@5.6.0:
     resolution: {integrity: sha512-CYDD3SOtsHtyXeEORYRx2qBtpDJFjRTGXUtmNEMGyzYOKj1TE3tycdlho7kA1Ufx9OYWZzg52QFBGALTirzDSw==}
 
-  keyv@6.1.0:
-    resolution: {integrity: sha512-0OO64DxKOITdyQljNCcO+vc+iyaPmm3OV5eKOWRxWCp3V0QnXenpqcKfjGjycNILUJNV+erm1ose6Hsgr1fNFA==}
+  keyv@6.2.0:
+    resolution: {integrity: sha512-stcmPgmJT57t6PEYcjgkYsNXz2f46tklCoT/fTTOR8MEEexWTbu836wYFHDXA5QbJPmYhcy8yAcJlbjEbLJkJw==}
     engines: {node: '>= 22.19.0'}
 
   kolorist@1.8.0:
@@ -8974,7 +8974,7 @@ snapshots:
 
   hookified@2.2.0: {}
 
-  hookified@3.0.4: {}
+  hookified@3.3.0: {}
 
   html-encoding-sniffer@7.0.0(@noble/hashes@2.3.0):
     dependencies:
@@ -9335,9 +9335,9 @@ snapshots:
     dependencies:
       '@keyv/serialize': 1.1.1
 
-  keyv@6.1.0:
+  keyv@6.2.0:
     dependencies:
-      hookified: 3.0.4
+      hookified: 3.3.0
 
   kolorist@1.8.0: {}
 
