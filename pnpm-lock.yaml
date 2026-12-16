@@ -59,8 +59,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/dm-sans':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource/inter':
         specifier: ^5.3.0
         version: 5.3.0
@@ -876,8 +876,8 @@ packages:
   '@fontsource/cormorant-garamond@5.3.1':
     resolution: {integrity: sha512-p4s1hwOL1LRi3yttsa53gytDm1PwcBI7ImJ5K/IRtLOxajZCCaQKLsNPE6VBs4e2YL3WkB6vEMon5ocHqPeO6w==}
 
-  '@fontsource/dm-sans@5.3.0':
-    resolution: {integrity: sha512-lYJtMXXO28q1z+yz+z8XKd0s4hXaa9QdkETzkyD760sidCv5heI86weYA0sx0Nc4pAMAQTUuyf4gO44cYKKS9g==}
+  '@fontsource/dm-sans@5.3.1':
+    resolution: {integrity: sha512-qe5M3z4+aqz7XsfqUCCNnLDnjb1K/NbejQMdgtEECgT2skQLzFpStZrJFPkNRUoNhZaejt6xba57uA+FRyEzJg==}
 
   '@fontsource/inter@5.3.0':
     resolution: {integrity: sha512-RofMylZmjlJEfELXeNHFWBRcSs75rGU/6bV2S2jfnvv/3rPXPGe0LgUJTklcHZ9lM4OZmAVFhcJPnACfb91A3g==}
@@ -6270,7 +6270,7 @@ snapshots:
 
   '@fontsource/cormorant-garamond@5.3.1': {}
 
-  '@fontsource/dm-sans@5.3.0': {}
+  '@fontsource/dm-sans@5.3.1': {}
 
   '@fontsource/inter@5.3.0': {}
 
