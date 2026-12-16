@@ -80,8 +80,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/playfair-display':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource/raleway':
         specifier: ^5.3.1
         version: 5.3.1
@@ -897,8 +897,8 @@ packages:
   '@fontsource/oswald@5.3.1':
     resolution: {integrity: sha512-O361rZh0GFNCui7R9o8i2meojQS0u5INNqZdSk5hQ0lRRmoz5Ua4Q8qu2Bl2F97R7rz7oupTsQPeUW4rEwFPSw==}
 
-  '@fontsource/playfair-display@5.3.0':
-    resolution: {integrity: sha512-uJSABalvdWc10fEPppQjQocamT21LEyRfzzWfRfqbkPz+sRv+kKpYDKyluBUskvJREkJTos9epj1WjQROGu99Q==}
+  '@fontsource/playfair-display@5.3.1':
+    resolution: {integrity: sha512-PiMKXAJBm2zIICOFnOMVF/RR4i3ebwyrS/YSMq6w1qLEkQchKAJjHuDG73ikB0VPQ5yZk/h2K6tUxX+oFrubiQ==}
 
   '@fontsource/raleway@5.3.1':
     resolution: {integrity: sha512-DD+vark8UwlwxrG0J5Ish9v+6JqCfE8WxqM1iVIWrsnV72Bes7TTDc4v/kavZU+KL4xEJnNmA4rVpfCisWSYbw==}
@@ -6284,7 +6284,7 @@ snapshots:
 
   '@fontsource/oswald@5.3.1': {}
 
-  '@fontsource/playfair-display@5.3.0': {}
+  '@fontsource/playfair-display@5.3.1': {}
 
   '@fontsource/raleway@5.3.1': {}
 
