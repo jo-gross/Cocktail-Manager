@@ -26,8 +26,8 @@ importers:
   .:
     dependencies:
       '@asteasolutions/zod-to-openapi':
-        specifier: ^9.2.0
-        version: 9.2.0(zod@4.6.7)
+        specifier: ^9.3.0
+        version: 9.3.0(zod@4.6.7)
       '@codemirror/autocomplete':
         specifier: ^6.20.4
         version: 6.20.4
@@ -360,8 +360,8 @@ packages:
     peerDependencies:
       '@types/json-schema': ^7.0.15
 
-  '@asteasolutions/zod-to-openapi@9.2.0':
-    resolution: {integrity: sha512-csyvUb+2q8kBYME4JkuCWDYC42Td+HUDz/GVo6LUqyv/GrswEjpuS4y7GoPRxqhE3KGO/U1y1VdflvMc4EMnDw==}
+  '@asteasolutions/zod-to-openapi@9.3.0':
+    resolution: {integrity: sha512-QjzeCHSiA2BXFtm/bO0260E+Pq/TaeyAm/fHBcE+tmrvRDjTjcGx5mWr62AJk/LMmfVKA9IahjzDTplRpUWZFA==}
     peerDependencies:
       zod: 4.6.7
 
@@ -5739,7 +5739,7 @@ snapshots:
       '@types/json-schema': 7.0.15
       js-yaml: 5.6.0
 
-  '@asteasolutions/zod-to-openapi@9.2.0(zod@4.6.7)':
+  '@asteasolutions/zod-to-openapi@9.3.0(zod@4.6.7)':
     dependencies:
       openapi3-ts: 4.6.1
       zod: 4.6.7
