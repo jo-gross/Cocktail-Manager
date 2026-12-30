@@ -56,8 +56,8 @@ importers:
         specifier: ^3.2.2
         version: 3.2.2(react@19.3.1)
       '@fontsource/cormorant-garamond':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/dm-sans':
         specifier: ^5.3.1
         version: 5.3.1
@@ -873,8 +873,8 @@ packages:
   '@floating-ui/utils@0.2.11':
     resolution: {integrity: sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg==}
 
-  '@fontsource/cormorant-garamond@5.3.1':
-    resolution: {integrity: sha512-p4s1hwOL1LRi3yttsa53gytDm1PwcBI7ImJ5K/IRtLOxajZCCaQKLsNPE6VBs4e2YL3WkB6vEMon5ocHqPeO6w==}
+  '@fontsource/cormorant-garamond@6.0.1':
+    resolution: {integrity: sha512-2Fv8USAmwJSgrZHpnIHZnGLraEhFJgkpA89DywCsxZUin1RqcHoDFEhnk+jorDWG/RaHipXhe78yt+B2Ob5J/g==}
 
   '@fontsource/dm-sans@5.3.1':
     resolution: {integrity: sha512-qe5M3z4+aqz7XsfqUCCNnLDnjb1K/NbejQMdgtEECgT2skQLzFpStZrJFPkNRUoNhZaejt6xba57uA+FRyEzJg==}
@@ -6274,7 +6274,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.11': {}
 
-  '@fontsource/cormorant-garamond@5.3.1': {}
+  '@fontsource/cormorant-garamond@6.0.1': {}
 
   '@fontsource/dm-sans@5.3.1': {}
 
