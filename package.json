@@ -135,7 +135,7 @@
     "eslint-plugin-unused-imports": "^4.4.1",
     "husky": "^9.1.7",
     "i18next-cli": "1.100.0",
-    "lint-staged": "^17.7.0",
+    "lint-staged": "^17.7.1",
     "playwright": "^1.66.1",
     "prettier": "3.10.3",
     "prettier-plugin-prisma": "5.0.0",
