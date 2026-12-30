@@ -77,8 +77,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/oswald':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/playfair-display':
         specifier: ^5.3.1
         version: 5.3.1
@@ -894,8 +894,8 @@ packages:
   '@fontsource/montserrat@5.3.1':
     resolution: {integrity: sha512-VdIu3cnNYsyqT7MNt6IV9vLdSjFnoI+ZoZwSoY6Rs28fWKsd9kZ76JcwE2i9ONC98Tkadvrhjy838WMnGa+NwQ==}
 
-  '@fontsource/oswald@5.3.1':
-    resolution: {integrity: sha512-O361rZh0GFNCui7R9o8i2meojQS0u5INNqZdSk5hQ0lRRmoz5Ua4Q8qu2Bl2F97R7rz7oupTsQPeUW4rEwFPSw==}
+  '@fontsource/oswald@6.0.1':
+    resolution: {integrity: sha512-vt44zLwqbgalsA6uAcAaH6EwWaj4acHJ7A7r7NmhBXC2lUQtmSzZSp7NdDRwx1EhIkQEYDK9CdgEpEca1G2c7Q==}
 
   '@fontsource/playfair-display@5.3.1':
     resolution: {integrity: sha512-PiMKXAJBm2zIICOFnOMVF/RR4i3ebwyrS/YSMq6w1qLEkQchKAJjHuDG73ikB0VPQ5yZk/h2K6tUxX+oFrubiQ==}
@@ -6288,7 +6288,7 @@ snapshots:
 
   '@fontsource/montserrat@5.3.1': {}
 
-  '@fontsource/oswald@5.3.1': {}
+  '@fontsource/oswald@6.0.1': {}
 
   '@fontsource/playfair-display@5.3.1': {}
 
