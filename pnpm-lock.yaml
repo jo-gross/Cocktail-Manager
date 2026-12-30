@@ -74,8 +74,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/montserrat':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/oswald':
         specifier: ^5.3.1
         version: 5.3.1
@@ -891,8 +891,8 @@ packages:
   '@fontsource/lora@5.3.1':
     resolution: {integrity: sha512-0hXt42iaD/kCVHxBi5Txxc09vHsaAvOAaaFkVNmEYRcrccfdbYyJjBts2A6HjTuD+2MkThQM3O7UVAoIBR3nXg==}
 
-  '@fontsource/montserrat@5.3.1':
-    resolution: {integrity: sha512-VdIu3cnNYsyqT7MNt6IV9vLdSjFnoI+ZoZwSoY6Rs28fWKsd9kZ76JcwE2i9ONC98Tkadvrhjy838WMnGa+NwQ==}
+  '@fontsource/montserrat@6.0.1':
+    resolution: {integrity: sha512-CpTUINe2M5NeKirAbKJR4mhifERsJ9x4GEfiprjjDWmMPvL+P7og0c12e0qyhs4+7+Gl+XzXLq900/Pc1b+x5w==}
 
   '@fontsource/oswald@5.3.1':
     resolution: {integrity: sha512-O361rZh0GFNCui7R9o8i2meojQS0u5INNqZdSk5hQ0lRRmoz5Ua4Q8qu2Bl2F97R7rz7oupTsQPeUW4rEwFPSw==}
@@ -6286,7 +6286,7 @@ snapshots:
 
   '@fontsource/lora@5.3.1': {}
 
-  '@fontsource/montserrat@5.3.1': {}
+  '@fontsource/montserrat@6.0.1': {}
 
   '@fontsource/oswald@5.3.1': {}
 
