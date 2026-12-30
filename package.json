@@ -84,7 +84,7 @@
     "motion": "^15.0.3",
     "next": "16.4.5",
     "node-html-parser": "9.0.23",
-    "nodemailer": "10.6.8",
+    "nodemailer": "11.4.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
