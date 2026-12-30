@@ -65,8 +65,8 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       '@fontsource/josefin-sans':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/libre-baskerville':
         specifier: ^5.3.1
         version: 5.3.1
@@ -882,8 +882,8 @@ packages:
   '@fontsource/inter@5.3.2':
     resolution: {integrity: sha512-I+pXQo1WKffhFiryhbijhnUhoTYAy5WXaAXrRWe7VzMFEKUyQEnSrbNB3IogsYpw1rD0RUNm5SzrV5CCuBMQ7w==}
 
-  '@fontsource/josefin-sans@5.3.1':
-    resolution: {integrity: sha512-wjzZhlR2KVpMXxNiWjF89TpAKiPbz6IRcpJE/7cb9qTb+t8l0dQdLodaLiuTcH5+z/TvqOIHbFIqu5CbuCNXRA==}
+  '@fontsource/josefin-sans@6.0.1':
+    resolution: {integrity: sha512-7km9gZoxkmkcarcFWgeKxNSP/E6SA1oACS6sG4zAL3WyXkj4/JE9i8iS8VMBmZ6HOxHVoKRm97oijZUkQmyd6Q==}
 
   '@fontsource/libre-baskerville@5.3.1':
     resolution: {integrity: sha512-U+fZ5mF52rvVFLKxrijvwPV6PBgZ2h5eD1ULvzc16RXnv0d6zX935qkTx0b684VuF04dN/t20WQXGHdr4F4Onw==}
@@ -6280,7 +6280,7 @@ snapshots:
 
   '@fontsource/inter@5.3.2': {}
 
-  '@fontsource/josefin-sans@5.3.1': {}
+  '@fontsource/josefin-sans@6.0.1': {}
 
   '@fontsource/libre-baskerville@5.3.1': {}
 
