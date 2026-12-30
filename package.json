@@ -140,7 +140,7 @@
     "prettier": "3.10.3",
     "prettier-plugin-prisma": "5.0.0",
     "prettier-plugin-tailwindcss": "0.8.1",
-    "prisma": "7.10.1",
+    "prisma": "8.0.1",
     "tailwindcss": "^4.3.2",
     "tsx": "^4.23.16",
     "typescript": "6.0.3",
