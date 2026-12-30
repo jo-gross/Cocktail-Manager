@@ -79,7 +79,7 @@
     "jsonwebtoken": "^9.0.3",
     "jssoup": "0.0.15",
     "keyv": "^6.2.0",
-    "liquidjs": "^10.31.0",
+    "liquidjs": "^10.31.1",
     "lodash": "4.18.1",
     "motion": "^15.0.3",
     "next": "16.4.5",

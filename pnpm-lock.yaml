@@ -152,8 +152,8 @@ importers:
         specifier: ^6.2.0
         version: 6.2.0
       liquidjs:
-        specifier: ^10.31.0
-        version: 10.31.0
+        specifier: ^10.31.1
+        version: 10.31.1
       lodash:
         specifier: 4.18.1
         version: 4.18.1
@@ -4016,8 +4016,8 @@ packages:
     engines: {node: '>=22.22.1'}
     hasBin: true
 
-  liquidjs@10.31.0:
-    resolution: {integrity: sha512-6yfvjC3XjxwKDeT/nrHXNlz2bO62RM+bHtbadf4f3o1nGkCQbBfWKh8rg1WIPfc59Te4BJOpY337GvmfaizeHA==}
+  liquidjs@10.31.1:
+    resolution: {integrity: sha512-JALKucOUATIZIkG17NVL/bVwuzpuWP99JJpjUAwJuzJJJ32oOOV6+VXCDbamdkzWX432ajXnPo3aXl9fAS6Zwg==}
     engines: {node: '>=16'}
     hasBin: true
 
@@ -9435,7 +9435,7 @@ snapshots:
     optionalDependencies:
       yaml: 2.9.1
 
-  liquidjs@10.31.0:
+  liquidjs@10.31.1:
     dependencies:
       commander: 10.0.1
 
