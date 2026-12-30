@@ -83,8 +83,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/raleway':
-        specifier: ^5.3.1
-        version: 5.3.1
+        specifier: ^6.0.1
+        version: 6.0.1
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
@@ -900,8 +900,8 @@ packages:
   '@fontsource/playfair-display@5.3.1':
     resolution: {integrity: sha512-PiMKXAJBm2zIICOFnOMVF/RR4i3ebwyrS/YSMq6w1qLEkQchKAJjHuDG73ikB0VPQ5yZk/h2K6tUxX+oFrubiQ==}
 
-  '@fontsource/raleway@5.3.1':
-    resolution: {integrity: sha512-DD+vark8UwlwxrG0J5Ish9v+6JqCfE8WxqM1iVIWrsnV72Bes7TTDc4v/kavZU+KL4xEJnNmA4rVpfCisWSYbw==}
+  '@fontsource/raleway@6.0.1':
+    resolution: {integrity: sha512-MBWY7irkQSYoeTfQUMRkbOE5f9Z20w/99kIYJPrZNJ/1k5V7o1UUCxMHGyiGQ5LusNlXudzfnYu3IrTVM51O6g==}
 
   '@formatjs/icu-messageformat-parser@3.5.23':
     resolution: {integrity: sha512-iB1fYfhtSGd8uH9A8b1m01Ujcv6QtQnJasefP3jPApmz72L/zNipzf3BdoinTMd1xuviVChjUJWL60iTwjUQ+w==}
@@ -6292,7 +6292,7 @@ snapshots:
 
   '@fontsource/playfair-display@5.3.1': {}
 
-  '@fontsource/raleway@5.3.1': {}
+  '@fontsource/raleway@6.0.1': {}
 
   '@formatjs/icu-messageformat-parser@3.5.23':
     dependencies:
